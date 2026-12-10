@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { historicalDateKey, localTimestampForDate, localTimestampForDateAndTime, shiftLocalDateKey, toLocalDateKey } from './time.ts';
+import { dayRouteParams, historicalDateKey, localTimestampForDate, localTimestampForDateAndTime, shiftLocalDateKey, toLocalDateKey } from './time.ts';
 
 test('creates a local timestamp on the selected calendar day', () => {
   const timestamp = localTimestampForDate('2026-07-12', new Date(2026, 7, 14, 18, 25, 30));
@@ -37,4 +37,19 @@ test('food history accepts only valid today-or-earlier route dates', () => {
   assert.equal(historicalDateKey('2026-08-20', '2026-08-21'), '2026-08-20');
   assert.equal(historicalDateKey('2026-08-22', '2026-08-21'), '2026-08-21');
   assert.equal(historicalDateKey('not-a-date', '2026-08-21'), '2026-08-21');
+});
+
+test('a day route leaves today out so the view follows the clock across midnight (#146)', () => {
+  // Friday 22:15: food saved for today must not pin the URL to Friday.
+  assert.deepEqual(dayRouteParams('2026-12-04', '2026-12-04'), {});
+  // A day the user chose stays pinned.
+  assert.deepEqual(dayRouteParams('2026-12-03', '2026-12-04'), { date: '2026-12-03' });
+  // Saturday 07:40 reload of a route written on Friday night: nothing pinned, so Food
+  // resolves to the new today rather than Friday.
+  const savedOnFriday = dayRouteParams('2026-12-04', '2026-12-04');
+  assert.equal(historicalDateKey(savedOnFriday.date, '2026-12-05'), '2026-12-05');
+});
+
+test('a day route defaults to the local clock for today', () => {
+  assert.deepEqual(dayRouteParams(toLocalDateKey()), {});
 });

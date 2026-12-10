@@ -41,7 +41,7 @@ import {
   type ServingMacros,
 } from '@/lib/nutrition/serving';
 import { radii, spacing, typography, useJienTheme } from '@/theme';
-import { formatShortDate, localTimestampForDate, toLocalDateKey } from '@/lib/time';
+import { dayRouteParams, formatShortDate, localTimestampForDate, toLocalDateKey } from '@/lib/time';
 import { MAX_WEB_MEAL_PHOTO_BASE64_LENGTH, resolveMealPhotoPickerResult } from '@/lib/media/image-picker';
 import { useJienCameraPermissions } from '@/lib/media/camera-permission';
 import {
@@ -141,6 +141,9 @@ export default function NewMealScreen() {
     [date, photoJob, templateMealId],
   );
   const draftSummary = useMemo(() => summarizeMealDraft(foods), [foods]);
+  const addBlankFood = useCallback(() => {
+    setFoods((current) => [...current, emptyFood()]);
+  }, []);
 
   useEffect(() => {
     if (process.env.EXPO_OS !== 'web') return;
@@ -423,13 +426,20 @@ export default function NewMealScreen() {
     foodRowYRefs.current[key] = y;
     if (pendingFocusFoodKeyRef.current !== key) return;
     pendingFocusFoodKeyRef.current = null;
-    setTimeout(() => {
+    const focusFoodRow = () => {
+      foodInputRefs.current[key]?.focus();
       screenRef.current?.scrollTo({
         y: Math.max(0, mealItemsYRef.current + (foodRowYRefs.current[key] ?? 0) - spacing.md),
-        animated: true,
+        // WebKit can leave the focused input above the viewport when a focus
+        // scroll races an in-progress animated ScrollView scroll.
+        animated: Platform.OS !== 'web',
       });
-      foodInputRefs.current[key]?.focus();
-    }, 80);
+    };
+    // Web refs are attached before onLayout fires. Focusing immediately keeps
+    // the handoff inside the button press instead of stealing focus from the
+    // next field while a fast keyboard user is already typing.
+    if (Platform.OS === 'web') focusFoodRow();
+    else setTimeout(focusFoodRow, 80);
   };
 
   const toggleFoodDetails = (key: string) => {
@@ -447,6 +457,8 @@ export default function NewMealScreen() {
         await stopSharingPrivateFood(db, food.catalogId);
         setFoods((current) => current.map((draft) => draft.catalogId === food.catalogId
           ? { ...draft, isShared: false, sourceLabel: 'Private food' } : draft));
+        setSavingPrivateFoodKey(null);
+        await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
         setToolMessage(`${food.name} is private on this device. Removal from community search is queued for sync; previously saved meal entries are unchanged.`);
         return;
       }
@@ -488,6 +500,11 @@ export default function NewMealScreen() {
           fibreG: item.fibreG ?? 0,
         },
       } : draft));
+      // Commit the enabled button state before announcing completion. On web,
+      // callers commonly act on the success message immediately; separating
+      // these renders prevents a press from landing during the busy-state swap.
+      setSavingPrivateFoodKey(null);
+      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
       setToolMessage(item.isShared
         ? `${item.name} saved on this device. Community sharing is queued for account sync; it becomes searchable by other accounts after sync succeeds. Your meal history stays private.`
         : `${item.name} saved to your private foods on this device and queued for account sync. It is not shared with other users.`);
@@ -837,7 +854,7 @@ export default function NewMealScreen() {
       void reconcileMealGapNotification(db).catch(() => {
         // A reminder failure must never turn a committed meal into a retry that creates a duplicate.
       });
-      router.replace({ pathname: '/food', params: { date: toLocalDateKey(new Date(eatenAt)) } });
+      router.replace({ pathname: '/food', params: dayRouteParams(toLocalDateKey(new Date(eatenAt))) });
     } catch (cause) {
       setFormError(cause instanceof Error ? cause.message : 'Please check the meal and try again.');
     } finally {
@@ -866,7 +883,7 @@ export default function NewMealScreen() {
         </View>
       ) : undefined}
     >
-      {date ? <Card style={{ backgroundColor: colors.surfaceMuted }}><AppText>Logging for <AppText style={{ fontWeight: '800' }}>{formatShortDate(`${date}T12:00:00`)}</AppText></AppText></Card> : null}
+      {date ? <Card style={{ backgroundColor: colors.surfaceMuted }}><AppText>Logging for <AppText style={{ fontWeight: '700' }}>{formatShortDate(`${date}T12:00:00`)}</AppText></AppText></Card> : null}
       {draftRecovered ? <View accessibilityLiveRegion="polite" style={[styles.message, { backgroundColor: colors.successSoft }]}><AppText>Your unfinished meal was restored. The draft remains available until you save it.</AppText></View> : null}
       {templateLoaded && !draftRecovered ? <View accessibilityLiveRegion="polite" style={[styles.message, { backgroundColor: colors.successSoft }]}><AppText>Saved meal copied. Adjust any portion or macro, then save it as a new log.</AppText></View> : null}
       {templateError ? <View accessibilityRole="alert" style={[styles.message, { backgroundColor: colors.warningSoft }]}><AppText style={{ color: colors.warning }}>{templateError}</AppText></View> : null}
@@ -1187,7 +1204,12 @@ export default function NewMealScreen() {
           {food.source === 'ai_photo' ? <AppText style={[styles.attribution, { color: colors.warning }]}>AI estimate—review before saving. Not medical advice.</AppText> : null}
         </Card>
       ))}
-      <Button label="Add a blank food" onPress={() => setFoods((current) => [...current, emptyFood()])} variant="secondary" />
+      <Button
+        label="Add a blank food"
+        onPress={addBlankFood}
+        disabled={savingPrivateFoodKey != null}
+        variant="secondary"
+      />
       </View>
       <SectionHeading title="Finish" detail="Review exactly what will be saved locally, even without a connection" />
       <Card style={{ backgroundColor: draftSummary.needsAttentionCount ? colors.warningSoft : colors.surfaceMuted, borderColor: draftSummary.needsAttentionCount ? colors.warning : colors.border }}>
@@ -1367,10 +1389,10 @@ const styles = StyleSheet.create({
   barcodeRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-end', gap: spacing.sm },
   results: { gap: 0 },
   resultHeading: { gap: spacing.xs, paddingTop: spacing.sm, paddingBottom: spacing.xs },
-  resultHeadingTitle: { ...typography.label, fontWeight: '800' },
+  resultHeadingTitle: { ...typography.label, fontWeight: '700' },
   resultRow: { minHeight: 68, flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingVertical: spacing.sm, borderBottomWidth: StyleSheet.hairlineWidth },
   resultName: { fontWeight: '700' },
-  resultCalories: { fontWeight: '800', textAlign: 'right' },
+  resultCalories: { fontWeight: '700', textAlign: 'right' },
   attribution: { ...typography.caption },
   privateFoodPrompt: { minHeight: 76, borderWidth: StyleSheet.hairlineWidth, borderRadius: radii.control, padding: spacing.md, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm },
   cameraFrame: { width: '100%', maxWidth: 640, alignSelf: 'center', aspectRatio: 4 / 3, overflow: 'hidden', borderRadius: radii.card },
@@ -1378,14 +1400,14 @@ const styles = StyleSheet.create({
   cameraSheet: { width: '100%', maxWidth: 760, maxHeight: '96%', alignSelf: 'center', borderBottomLeftRadius: 0, borderBottomRightRadius: 0, padding: spacing.lg },
   cameraLoading: { position: 'absolute', inset: 0, alignItems: 'center', justifyContent: 'center', pointerEvents: 'none' },
   scannerStatus: { gap: spacing.xs },
-  detectedBarcode: { ...typography.bodyLarge, fontWeight: '800', fontVariant: ['tabular-nums'] },
+  detectedBarcode: { ...typography.bodyLarge, fontWeight: '700', fontVariant: ['tabular-nums'] },
   photoPreview: { width: '100%', maxWidth: 640, alignSelf: 'center', aspectRatio: 4 / 3, borderRadius: radii.card },
   photoSheetScroll: { width: '100%' },
   photoSheetContent: { gap: spacing.sm, paddingBottom: spacing.xs },
   photoReviewNotes: { gap: spacing.xs },
   photoReviewActions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   photoSuccess: { minHeight: 72, borderWidth: StyleSheet.hairlineWidth, borderRadius: radii.control, padding: spacing.md, flexDirection: 'row', alignItems: 'center', gap: spacing.md },
-  photoSuccessCount: { ...typography.title, fontWeight: '800', minWidth: 36, textAlign: 'center', fontVariant: ['tabular-nums'] },
+  photoSuccessCount: { ...typography.title, fontWeight: '700', minWidth: 36, textAlign: 'center', fontVariant: ['tabular-nums'] },
   message: { padding: spacing.md, borderRadius: radii.control },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
   foodTitle: { ...typography.section, fontWeight: '700' },
@@ -1400,10 +1422,10 @@ const styles = StyleSheet.create({
   draftSummaryHeader: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   mealSummaryGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   mealSummaryMetric: { flexGrow: 1, flexBasis: 112 },
-  mealSummaryValue: { ...typography.section, fontWeight: '800', fontVariant: ['tabular-nums'] },
+  mealSummaryValue: { ...typography.section, fontWeight: '700', fontVariant: ['tabular-nums'] },
   stickySubmitRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.md },
   stickySubmitCopy: { flex: 1, minWidth: 0 },
-  stickySubmitTitle: { ...typography.label, fontWeight: '800' },
+  stickySubmitTitle: { ...typography.label, fontWeight: '700' },
   mealItemsSection: { gap: spacing.lg },
   gridField: { flexGrow: 1, flexBasis: 240, minWidth: 140 },
   macroField: { flexGrow: 1, flexBasis: 150, minWidth: 118 },
