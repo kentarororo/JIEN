@@ -168,7 +168,9 @@ Deno.serve(async (request) => {
             : failure('AI_PROVIDER_CONFIGURATION_INVALID', 'The app owner needs to reconnect the shared AI key.', false, 503, requestId);
         }
         if (cause.providerStatus === 429) {
-          return failure('AI_KEY_QUOTA_EXCEEDED', 'AI quota is unavailable. Check provider quota and billing, then retry.', true, 429, requestId);
+          return provider.credentialSource === 'personal'
+            ? failure('AI_KEY_QUOTA_EXCEEDED', 'AI quota is unavailable. Check provider quota and billing, then retry.', true, 429, requestId)
+            : failure('AI_PROVIDER_UNAVAILABLE', 'AI is busy right now. Try again later.', true, 429, requestId);
         }
         return failure(
           cause.code,
