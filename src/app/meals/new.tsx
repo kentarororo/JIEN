@@ -297,7 +297,10 @@ export default function NewMealScreen() {
     setFoods((current) => current.map((food) => food.key === key ? { ...food, [field]: value } : food));
   };
 
+  // Rows whose quantity the person typed: a unit switch keeps their amount as it is.
+  const typedQuantityKeys = useRef(new Set<string>());
   const updateQuantity = (key: string, value: string) => {
+    typedQuantityKeys.current.add(key);
     setFormError(null);
     setFoods((current) => current.map((food) => {
       if (food.key !== key) return food;
@@ -318,7 +321,7 @@ export default function NewMealScreen() {
       }
       // A different kind of unit (1 serving → g): keep the typed calories and macros as the
       // reference for the new unit's quantity, so later quantity changes scale from there.
-      const quantity = unitSwitchQuantity(currentQuantity, food.unit, value);
+      const quantity = unitSwitchQuantity(currentQuantity, food.unit, value, typedQuantityKeys.current.has(food.key));
       return {
         ...food,
         unit: value,

@@ -53,6 +53,9 @@ test('typed foods can use grams or millilitres, and a unit switch keeps an hones
   assert.equal(unitSwitchQuantity(250, 'serving', 'g'), 250);
   // Weighed food then scales exactly: 100 g reference, 250 g portion.
   assert.equal(servingScale(250, 'g', unitSwitchQuantity(1, 'serving', 'g'), 'g'), 2.5);
+  // Ken, 10 Dec: the person's last typed amount wins, even 1.
+  assert.equal(unitSwitchQuantity(1, 'serving', 'g', true), 1);
+  assert.equal(unitSwitchQuantity(100, 'g', 'bowl', true), 100);
 });
 
 test('portion chips on a logged bowl go back to one bowl after a mis-tapped 2x (#127)', () => {
