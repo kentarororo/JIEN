@@ -34,9 +34,10 @@ export async function addFoodCatalogItemsToDay(
   db: SQLiteDatabase,
   date: string,
   foods: FoodCatalogItem[],
-): Promise<void> {
+): Promise<string[]> {
   if (!foods.length) throw new Error('Select at least one food.');
-  await saveMeals(db, [{
+  // Returns the new meal ids so Quick add can offer a one-tap Undo (issue 69).
+  return saveMeals(db, [{
     name: foods.length === 1 ? foods[0]!.name : 'Quick add',
     type: 'other',
     eatenAt: localTimestampForDate(mealDateQueryKey(date)),
@@ -123,7 +124,7 @@ export async function copyFoodHistoryToDay(db: SQLiteDatabase, input: {
   sourceDate?: string;
   mealId?: string;
   itemIds?: string[];
-}): Promise<number> {
+}): Promise<{ count: number; mealIds: string[] }> {
   const targetDate = mealDateQueryKey(input.targetDate);
   if (targetDate > toLocalDateKey()) throw new Error('Copied food must use today or an earlier date.');
   const clauses = ['m.deleted_at IS NULL', 'f.deleted_at IS NULL'];
@@ -151,8 +152,35 @@ export async function copyFoodHistoryToDay(db: SQLiteDatabase, input: {
   );
   if (!rows.length) throw new Error('That past food is no longer available.');
   const meals = buildFoodCopyMeals(rows, targetDate);
-  await saveMeals(db, meals);
-  return rows.length;
+  const mealIds = await saveMeals(db, meals);
+  return { count: rows.length, mealIds };
+}
+
+/**
+ * Undo one copy: tombstone exactly the meals that copy created, in one transaction.
+ * Meals already removed are skipped, so a retry after a failure is safe.
+ */
+export async function undoFoodCopy(db: SQLiteDatabase, mealIds: string[]): Promise<number> {
+  let removed = 0;
+  await withExclusiveTransaction(db, async (tx) => {
+    const now = new Date().toISOString();
+    for (const mealId of mealIds) {
+      const meal = await tx.getFirstAsync<Record<string, unknown>>(
+        `SELECT id, name, type, eaten_on, eaten_at, source, notes, is_user_edited, created_at
+         FROM meals WHERE id = ? AND deleted_at IS NULL`, [mealId],
+      );
+      if (!meal) continue;
+      const items = await tx.getAllAsync<FoodRow>('SELECT * FROM food_items WHERE meal_id = ? AND deleted_at IS NULL', [mealId]);
+      for (const row of items) {
+        await tx.runAsync('UPDATE food_items SET deleted_at = ?, updated_at = ?, client_updated_at = ? WHERE id = ?', [now, now, now, row.id]);
+        await enqueueUpsert(tx, 'food_items', row.id, { ...foodPayload(row), client_updated_at: now, deleted_at: now });
+      }
+      await tx.runAsync('UPDATE meals SET deleted_at = ?, updated_at = ?, client_updated_at = ? WHERE id = ?', [now, now, now, mealId]);
+      await enqueueUpsert(tx, 'meals', mealId, { ...meal, is_user_edited: Boolean(meal.is_user_edited), client_updated_at: now, deleted_at: now });
+      removed += items.length;
+    }
+  });
+  return removed;
 }
 
 /** One query across both old multi-item meals and new individual entries. */

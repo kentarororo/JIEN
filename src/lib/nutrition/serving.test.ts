@@ -6,6 +6,8 @@ import {
   multipliedPortion,
   typedFoodUnitOptions,
   unitSwitchQuantity,
+  portionChipLabel,
+  portionReference,
   PORTION_MULTIPLIERS,
   scaleServingMacros,
   servingScale,
@@ -51,4 +53,18 @@ test('typed foods can use grams or millilitres, and a unit switch keeps an hones
   assert.equal(unitSwitchQuantity(250, 'serving', 'g'), 250);
   // Weighed food then scales exactly: 100 g reference, 250 g portion.
   assert.equal(servingScale(250, 'g', unitSwitchQuantity(1, 'serving', 'g'), 'g'), 2.5);
+});
+
+test('portion chips on a logged bowl go back to one bowl after a mis-tapped 2x (#127)', () => {
+  const reference = portionReference(2, 'bowl');
+  assert.equal(reference, 1);
+  assert.equal(multipliedPortion(reference, 1), 1);
+  assert.equal(portionChipLabel(1, reference, 'bowl'), '1× · 1 bowl');
+  assert.equal(portionChipLabel(0.5, reference, 'serving'), '½× · 0.5 serving');
+});
+
+test('gram portions scale the saved amount and show the result on the chip (#127)', () => {
+  const reference = portionReference(200, 'g');
+  assert.equal(reference, 200);
+  assert.equal(portionChipLabel(1.5, reference, 'g'), '1½× · 300 g');
 });

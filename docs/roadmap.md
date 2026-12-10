@@ -4,7 +4,7 @@ JIEN remains a lifting-first, local-first training and nutrition product. Milest
 close one complete user loop at a time; new activity types do not enter the product
 until their measurements and progression rules are explicit.
 
-## Status at a glance — 1 November 2026
+## Status at a glance — 1 November 2026 (queue refreshed 9 December)
 
 Every milestone carries exactly one status. Move it up only when the evidence exists.
 
@@ -44,29 +44,35 @@ Every milestone carries exactly one status. Move it up only when the evidence ex
 
 Nothing is Phone-tested yet, so nothing is Beta-ready.
 
-### Next up
+### Next up — 9 December 2026
 
 Agents work this list top to bottom (see "Keeping the queue moving" in `AGENTS.md`).
+Nothing merged between 10 November and 9 December; this list restarts the queue.
+
+**Waiting on Ken (passed testing, Ken merges)**
+1. PR #149 (#120) — tester sign-in at `/qa-sign-in`, then the 5-minute Supabase setup in `docs/qa-sign-in.md`. Unblocks Grok on the live app.
+2. PR #83 (#45) — weigh-in shortcut on Today (taste)
+3. PR #48 (#21) — Singapore food starter set (taste: eyeball the dataset)
+4. PR #46 (#20) — import from Hevy or Strong (new dependency)
+5. PR #42 (#14) — recipes (migration: apply it in Supabase first)
+6. PR #106 — design direction; PR #131 is superseded by this list
+
+**Claude (cloud, three runs a day)**
+1. Back-up verdicts on PRs waiting 24 h for Grok
+2. Most severe unclaimed bugs it can finish in one run, starting with the S2s: #146, #127, #129, #69, #94, #125, #73, #119, #124
 
 **Codex**
-1. PR #39 (#29) — fix Grok's findings (back-fill day chip)
-2. PR #48 (#21) — fix the USDA ids and proxy dishes; take the next free database version
-3. PR #42 (recipes) and PR #46 (Hevy/Strong) — bring `main` in, resolve conflicts, renumber the recipes migration (version 19 is now taken by #41)
-4. #50 — nightly browser run, red every night since 25 October (ios-webkit "Cloud restore needs attention" at startup; triage on the issue)
-5. #45 — morning weigh-in shortcut on Today
-6. #52 — supersets and circuits
-7. #53 — export to a real Google Sheet
-8. #23 — import from MacroFactor (waiting on Ken's export headers)
+1. #78 [S1] — a fully filled workout won't save. Grok's failing test is PR #122; build the fix on that branch.
+2. #117 [S1] — AI guidance not working on the live app
+3. PR #93 (#53 Google Sheets export), PR #92 (#52 supersets), PR #90 (#58 in-app feedback) — fix Grok's CHANGES findings and bring `main` in
+4. #121 — Singapore food coverage (after PR #48 merges)
+5. #118 — exercise measurement types (time, distance, reps-only)
+6. UI batch from the audit: #61–#67
 
-Merges: Claude merges "easy" PASS PRs; migrations and taste calls go to Ken (see the merge rule in `AGENTS.md`).
-Waiting on Ken: PR #55 (Grok's persona run 2 and the founder spec fix; test files only, check green).
-
-**Grok**
-1. Test every `needs-test` PR (routine); tag each verdict easy or taste
-2. PR #33 — bring `main` in and get the browser check green
-3. #27 — persona run 3 once PR #55 (run 2) merges
-4. #38 — daily live-app runs as the founder-type lifter
-5. #15 — close with findings
+**Grok (Ken's desktop)**
+1. Once PR #149 is set up: daily live-app runs as the three personas (#38), on the real app, not the local harness
+2. Nightly browser run: refresh the one stale screenshot (`training-history-390`, red since 10 Nov) with `pnpm e2e:web:update` for that spec, check the image, commit (#123)
+3. Test every `needs-test` PR; tag each verdict easy or taste
 
 ## Road to daily driver
 

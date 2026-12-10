@@ -14,7 +14,8 @@ export function FoodCopyActions({
   onOpenChange,
 }: {
   date: string;
-  onCopied: (message: string) => void;
+  /** Receives the meals this copy created, so the screen can offer Undo for exactly those. */
+  onCopied: (message: string, copiedMealIds: string[]) => void;
   onOpenChange?: (open: boolean) => void;
 }) {
   const db = useSQLiteContext();
@@ -49,8 +50,8 @@ export function FoodCopyActions({
   const copy = async (input: { sourceDate?: string; mealId?: string; itemIds?: string[] }, label: string) => {
     setBusy(true); setError(null);
     try {
-      const count = await copyFoodHistoryToDay(db, { targetDate: date, ...input });
-      onCopied(`${count} food${count === 1 ? '' : 's'} copied from ${label}.`);
+      const { count, mealIds } = await copyFoodHistoryToDay(db, { targetDate: date, ...input });
+      onCopied(`${count} food${count === 1 ? '' : 's'} copied from ${label}.`, mealIds);
       changeOpen(false); setSelectedIds([]);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'The food could not be copied. Try again.');

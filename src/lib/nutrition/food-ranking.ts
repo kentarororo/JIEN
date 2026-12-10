@@ -39,16 +39,71 @@ export function rankFoodCandidates<T extends FoodRankingCandidate>(
   return candidates
     .map((candidate) => ({ candidate, score: foodCandidateScore(candidate, normalizedQuery, now) }))
     .filter((ranked) => !normalizedQuery || ranked.score > 0)
-    .sort((a, b) => localFoodPriority(b.candidate) - localFoodPriority(a.candidate)
-      || b.score - a.score
+    .sort((a, b) => personalFoodPriority(b.candidate) - personalFoodPriority(a.candidate)
+      || (b.score + regionalFoodPriority(b.candidate)) - (a.score + regionalFoodPriority(a.candidate))
       || (b.candidate.lastUsedAt ?? '').localeCompare(a.candidate.lastUsedAt ?? '')
       || a.candidate.name.localeCompare(b.candidate.name))
     .slice(0, Math.max(0, limit))
     .map(({ candidate }) => candidate);
 }
 
-function localFoodPriority(candidate: FoodRankingCandidate): number {
+function personalFoodPriority(candidate: FoodRankingCandidate): number {
   return candidate.isFromHistory || candidate.source === 'custom' ? 1 : 0;
+}
+
+function regionalFoodPriority(candidate: FoodRankingCandidate): number {
+  return candidate.source === 'sg_estimate' ? 300 : 0;
+}
+
+// Food search (issues 70, 84, 98, 110, 136, 137): match at word starts, forgive one
+// typo per word, treat UK and US spellings alike, ignore order words ("no egg",
+// "less gravy"), and put the plain staple first for a one-word search.
+const SPELLINGS: Record<string, string> = {
+  yoghurt: 'yogurt', yoghurts: 'yogurt', yogurts: 'yogurt',
+  flavour: 'flavor', flavoured: 'flavored', flavours: 'flavor',
+  colour: 'color', fibre: 'fiber', wholemeal: 'wholewheat',
+  oatmeal: 'oats', oat: 'oats', porridge_oats: 'oats',
+  chilli: 'chili', chillies: 'chili', tomatoes: 'tomato', potatoes: 'potato',
+  eggs: 'egg', noodle: 'noodles', biscuits: 'biscuit', prawns: 'prawn',
+};
+// Words people add to say how they ordered. They narrow the dish but don't name it.
+const ORDER_WORDS = new Set(['no', 'less', 'extra', 'more', 'with', 'without', 'add', 'kosong']);
+const NEGATIONS = new Set(['no', 'without']);
+// The plain food most people mean by a one-word search.
+const STAPLES: Record<string, string> = { rice: 'white rice' };
+
+function canonicalWords(value: string): string[] {
+  return normalizeFoodSearch(value).split(' ').filter(Boolean).map((word) => SPELLINGS[word] ?? word);
+}
+
+/** Words a food really contains: "Mee siam, no egg" doesn't contain egg. */
+function containedWords(words: string[]): string[] {
+  return words.filter((word, index) => !NEGATIONS.has(word) && !NEGATIONS.has(words[index - 1] ?? ''));
+}
+
+function coreQueryWords(words: string[]): string[] {
+  const firstOrderWord = words.findIndex((word) => ORDER_WORDS.has(word));
+  const core = firstOrderWord > 0 ? words.slice(0, firstOrderWord) : words.filter((word) => !ORDER_WORDS.has(word));
+  return core.length ? core : words;
+}
+
+function typoAllowance(term: string): number {
+  return term.length >= 7 ? 2 : term.length >= 4 ? 1 : 0;
+}
+
+type TermMatch = 'exact' | 'prefix' | 'fuzzy' | null;
+
+function matchTerm(term: string, words: string[]): TermMatch {
+  if (words.includes(term)) return 'exact';
+  if (term.length >= 2 && words.some((word) => word.startsWith(term))) return 'prefix';
+  const allowance = typoAllowance(term);
+  if (allowance === 0) return null;
+  if (words.some((word) => editDistanceWithin(word, term, allowance))) return 'fuzzy';
+  // A typo of a word with a known spelling or synonym ("oatmel" for oatmeal → oats).
+  for (const [variant, canonical] of Object.entries(SPELLINGS)) {
+    if (words.includes(canonical) && editDistanceWithin(variant, term, allowance)) return 'fuzzy';
+  }
+  return null;
 }
 
 function foodCandidateScore(candidate: FoodRankingCandidate, query: string, now: Date): number {
@@ -58,42 +113,45 @@ function foodCandidateScore(candidate: FoodRankingCandidate, query: string, now:
   const recencyBoost = recencyScore(candidate.lastUsedAt, now);
   if (!query) return historyBoost + frequencyBoost + timeBoost + recencyBoost;
 
-  const name = normalizeFoodSearch(candidate.name);
-  const brand = normalizeFoodSearch(candidate.brand ?? '');
-  const haystacks = new Set([name, brand, `${name} ${brand}`.trim()]);
-  const queryVariants = new Set([query, ...(LOCAL_SEARCH_ALIASES[query] ?? [])].map(normalizeFoodSearch));
-  let match = 0;
-  for (const variant of queryVariants) {
-    for (const haystack of haystacks) {
-      if (!haystack) continue;
-      if (haystack === variant) match = Math.max(match, 1_000);
-      else if (haystack.startsWith(variant)) match = Math.max(match, 820);
-      else if (haystack.includes(variant)) match = Math.max(match, 660);
-      else if (wordsMatch(haystack, variant)) match = Math.max(match, 560);
-      else if (acronym(haystack) === variant) match = Math.max(match, 720);
-      else if (isCloseSpelling(haystack, variant)) match = Math.max(match, 430);
-    }
-  }
-  return match ? match + historyBoost + frequencyBoost + timeBoost + recencyBoost : 0;
-}
+  const nameWords = canonicalWords(candidate.name);
+  const brandWords = canonicalWords(candidate.brand ?? '');
+  const fullName = nameWords.join(' ');
+  const fullText = [...nameWords, ...brandWords].join(' ');
+  const contained = containedWords([...nameWords, ...brandWords]);
+  const containedText = contained.join(' ');
+  const queryWords = canonicalWords(query);
+  const core = coreQueryWords(queryWords);
+  const phrases = new Set([queryWords.join(' '), core.join(' '), ...(LOCAL_SEARCH_ALIASES[query] ?? []).map((alias) => canonicalWords(alias).join(' '))]);
 
-function wordsMatch(value: string, query: string): boolean {
-  const words = value.split(' ');
-  return query.split(' ').every((term) => words.some((word) => word.startsWith(term)));
+  let match = 0;
+  for (const phrase of phrases) {
+    if (!phrase) continue;
+    if (fullName === phrase || fullText === phrase) match = Math.max(match, 1_000);
+    else if (containedText.startsWith(phrase)) match = Math.max(match, 820);
+    else if (` ${containedText}`.includes(` ${phrase}`)) match = Math.max(match, 700);
+  }
+  if (acronym(fullText) === query.replace(/\s/g, '') && query.length >= 2) match = Math.max(match, 720);
+  if (!match) {
+    const termMatches = core.map((term) => matchTerm(term, contained));
+    if (termMatches.every(Boolean)) match = termMatches.includes('fuzzy') ? 430 : 560;
+  }
+  if (!match) return 0;
+
+  if (core.length === 1) {
+    const term = core[0]!;
+    const headWords = containedWords(canonicalWords(candidate.name.split(',')[0] ?? ''));
+    const withIndex = headWords.indexOf('with');
+    const beforeWith = withIndex >= 0 ? headWords.slice(0, withIndex) : headWords;
+    if (beforeWith.at(-1) === term) match += 200;
+    else if (withIndex >= 0 && headWords.slice(withIndex + 1).includes(term) && !beforeWith.includes(term)) match -= 100;
+    const staple = STAPLES[term];
+    if (staple && headWords.join(' ') === staple) match += 400;
+  }
+  return match + historyBoost + frequencyBoost + timeBoost + recencyBoost;
 }
 
 function acronym(value: string): string {
   return value.split(' ').filter(Boolean).map((word) => word[0]).join('');
-}
-
-function isCloseSpelling(value: string, query: string): boolean {
-  const values = [value, ...value.split(' ')];
-  const queries = [query, ...query.split(' ')];
-  return queries.every((term) => values.some((candidate) => {
-    if (Math.abs(candidate.length - term.length) > 2) return false;
-    const allowance = term.length >= 7 ? 2 : term.length >= 4 ? 1 : 0;
-    return allowance > 0 && editDistanceWithin(candidate, term, allowance);
-  }));
 }
 
 function editDistanceWithin(left: string, right: string, maximum: number): boolean {

@@ -17,9 +17,15 @@ adds what is specific to Claude.
 - **Guards the core decisions.** If a request conflicts with `AGENTS.md`, flag it to Ken
   before writing the issue.
 
-## What Claude doesn't do (unless Ken asks)
-- Write feature code (Codex's lane) or test code (Grok's lane)
-- Merge PRs or push to `main`
+- **Builds** (Ken's call, 9 Dec 2026): three cloud runs a day. Each run merges what the
+  merge rule allows, gives a backup verdict on PRs Grok hasn't reached in 24 h, then
+  claims one issue (`agent:claude`), builds it with unit tests, and opens a PR labelled
+  `needs-test`. It picks the most severe unclaimed issue it can finish in one run and
+  leaves migrations, new dependencies and taste calls to Codex and Ken.
+
+## What Claude doesn't do
+- Verify its own PRs, or touch test files on another agent's branch
+- Push to `main`, or merge outside the merge rule in `AGENTS.md`
 
 ## Context outside the repo
 Ken's notes, decisions and time budget for JIEN live in his KentaroOS folder at
