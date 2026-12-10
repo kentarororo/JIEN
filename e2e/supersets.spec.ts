@@ -11,7 +11,7 @@ test('superset: alternate two rounds offline, rest only after the round, group s
   await page.getByLabel('Session name').fill('Superset QA');
   await page.getByLabel('Find exercise for exercise 1').fill('Goblet Squat');
   await page.getByRole('button', { name: /^Goblet Squat .*Choose$/ }).click();
-  const loads = page.getByRole('textbox', { name: /^Set \d+ load in kg$/ });
+  const loads = page.getByRole('textbox', { name: /^(Set \d+ load in kg|Load \(kg\))$/ });
   const reps = page.getByRole('textbox', { name: 'Reps', exact: true });
   const firstRows = await loads.count();
   await page.getByRole('button', { name: 'Add another exercise', exact: true }).click();
