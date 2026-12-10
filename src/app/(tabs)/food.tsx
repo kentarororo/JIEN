@@ -22,7 +22,7 @@ import {
   setNutritionDayState,
   type FoodCatalogItem,
 } from '@/lib/db';
-import { historicalDateKey, shiftLocalDateKey, toLocalDateKey, formatTime } from '@/lib/time';
+import { dayRouteParams, historicalDateKey, shiftLocalDateKey, toLocalDateKey, formatTime } from '@/lib/time';
 import {
   isPlausibleCompleteDay,
   MIN_PLAUSIBLE_COMPLETE_DAY_KCAL,
@@ -123,7 +123,7 @@ export default function FoodScreen() {
     router.replace({
       pathname: '/food',
       params: {
-        ...(nextDate === todayKey ? {} : { date: nextDate }),
+        ...dayRouteParams(nextDate, todayKey),
         ...(nextDate < todayKey ? { repeatTargetDate: selectedDate } : {}),
       },
     } as never);

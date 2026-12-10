@@ -41,7 +41,7 @@ import {
   type ServingMacros,
 } from '@/lib/nutrition/serving';
 import { radii, spacing, typography, useJienTheme } from '@/theme';
-import { formatShortDate, localTimestampForDate, toLocalDateKey } from '@/lib/time';
+import { dayRouteParams, formatShortDate, localTimestampForDate, toLocalDateKey } from '@/lib/time';
 import { MAX_WEB_MEAL_PHOTO_BASE64_LENGTH, resolveMealPhotoPickerResult } from '@/lib/media/image-picker';
 import { useJienCameraPermissions } from '@/lib/media/camera-permission';
 import {
@@ -854,7 +854,7 @@ export default function NewMealScreen() {
       void reconcileMealGapNotification(db).catch(() => {
         // A reminder failure must never turn a committed meal into a retry that creates a duplicate.
       });
-      router.replace({ pathname: '/food', params: { date: toLocalDateKey(new Date(eatenAt)) } });
+      router.replace({ pathname: '/food', params: dayRouteParams(toLocalDateKey(new Date(eatenAt))) });
     } catch (cause) {
       setFormError(cause instanceof Error ? cause.message : 'Please check the meal and try again.');
     } finally {
