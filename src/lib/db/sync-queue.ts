@@ -120,9 +120,9 @@ export function syncPendingChanges(
   options: { trigger?: SyncRetryTrigger; now?: () => number; random?: () => number } = {},
 ): Promise<SyncResult> {
   const running = runningSyncs.get(db);
-  if (running) return running;
-  const pending = drainPendingChanges(db, options).finally(() => {
-    runningSyncs.delete(db);
+  const pending = (running ? running.catch(() => undefined) : Promise.resolve())
+    .then(() => drainPendingChanges(db, options)).finally(() => {
+    if (runningSyncs.get(db) === pending) runningSyncs.delete(db);
   });
   runningSyncs.set(db, pending);
   return pending;
