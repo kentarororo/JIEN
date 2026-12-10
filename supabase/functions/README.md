@@ -37,6 +37,8 @@ It never accepts a user ID from the request body.
 - `GITHUB_FEEDBACK_TOKEN` is a fine-grained server-only token that can create issues
   in the feedback repository. `GITHUB_FEEDBACK_REPOSITORY` is its `owner/repository`
   target. Neither value belongs in Expo public configuration.
+  Point it at a **private** repository (JIEN uses `kentarororo/jien-feedback`): this
+  repo is public, and reports carry testers' messages and device details (PDPA).
 
 An explicit provider never falls through when its key or model is missing. `auto` is
 deterministic: it uses a complete Gemini configuration first, then a complete
