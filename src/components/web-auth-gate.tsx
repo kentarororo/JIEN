@@ -1,9 +1,14 @@
 import type { Session, SupabaseClient } from '@supabase/supabase-js';
 import { useEffect, useState, type PropsWithChildren } from 'react';
-import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, useColorScheme, View } from 'react-native';
+import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, TextInput, useColorScheme, View } from 'react-native';
 
-import { signInWithGoogle } from '@/lib/auth';
-import { authKindAfterGoingOffline } from '@/lib/auth/web-auth-state';
+import { signInWithGoogle, signInWithPassword } from '@/lib/auth';
+import {
+  authKindAfterGoingOffline,
+  isQaSignInPath,
+  qaSignInFailureMessage,
+  qaSignInInputError,
+} from '@/lib/auth/web-auth-state';
 import { getSupabaseClient } from '@/lib/db';
 import { radii, resolveTheme, spacing, typography } from '@/theme/tokens';
 
@@ -76,6 +81,7 @@ function WebAccountPanel({ state, onRetry }: { state: Exclude<GateState, { kind:
   const loading = state.kind === 'loading';
   const offline = state.kind === 'offline';
   const error = authError ?? (state.kind === 'error' ? state.message : null);
+  const qaEntry = typeof window !== 'undefined' && isQaSignInPath(window.location.pathname);
 
   const signIn = async () => {
     setBusy(true);
@@ -96,10 +102,13 @@ function WebAccountPanel({ state, onRetry }: { state: Exclude<GateState, { kind:
         <Text style={[styles.body, { color: colors.textMuted }]}>
           {offline
             ? 'Reconnect to verify this browser’s account.'
-            : 'The web tester stores one account-scoped local database and syncs it after Google sign-in.'}
+            : qaEntry
+              ? 'Tester sign-in. Use the account Ken set up for you.'
+              : 'The web tester stores one account-scoped local database and syncs it after Google sign-in.'}
         </Text>
         {error ? <Text accessibilityRole="alert" style={[styles.error, { color: colors.danger }]}>{error}</Text> : null}
-        {!loading && !offline ? (
+        {!loading && !offline && qaEntry ? <QaPasswordSignIn /> : null}
+        {!loading && !offline && !qaEntry ? (
           <Pressable accessibilityRole="button" disabled={busy} onPress={() => void signIn()} style={({ pressed }) => [styles.button, { backgroundColor: colors.accent }, pressed && styles.pressed]}>
             {busy ? <ActivityIndicator color={colors.textOnAccent} /> : <Text style={[styles.buttonLabel, { color: colors.textOnAccent }]}>Continue with Google</Text>}
           </Pressable>
@@ -114,10 +123,68 @@ function WebAccountPanel({ state, onRetry }: { state: Exclude<GateState, { kind:
   );
 }
 
+// Unlisted tester sign-in (issue 120). The session listener above picks up the new
+// session, so a successful sign-in simply mounts the app.
+function QaPasswordSignIn() {
+  const { colors } = resolveTheme(useColorScheme());
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const submit = async () => {
+    const inputError = qaSignInInputError(email, password);
+    if (inputError) { setError(inputError); return; }
+    setBusy(true);
+    setError(null);
+    try { await signInWithPassword(email, password); }
+    catch (cause) { setError(qaSignInFailureMessage(cause)); }
+    finally { setBusy(false); }
+  };
+
+  const inputStyle = [styles.input, { color: colors.text, borderColor: colors.border, backgroundColor: colors.canvas }];
+  return (
+    <View style={styles.form}>
+      <Text nativeID="qa-email-label" style={[styles.label, { color: colors.text }]}>Email</Text>
+      <TextInput
+        accessibilityLabel="Email"
+        aria-labelledby="qa-email-label"
+        autoCapitalize="none"
+        autoComplete="email"
+        inputMode="email"
+        value={email}
+        onChangeText={setEmail}
+        editable={!busy}
+        style={inputStyle}
+      />
+      <Text nativeID="qa-password-label" style={[styles.label, { color: colors.text }]}>Password</Text>
+      <TextInput
+        accessibilityLabel="Password"
+        aria-labelledby="qa-password-label"
+        autoCapitalize="none"
+        autoComplete="current-password"
+        secureTextEntry
+        value={password}
+        onChangeText={setPassword}
+        onSubmitEditing={() => void submit()}
+        editable={!busy}
+        style={inputStyle}
+      />
+      {error ? <Text accessibilityRole="alert" style={[styles.error, { color: colors.danger }]}>{error}</Text> : null}
+      <Pressable accessibilityRole="button" accessibilityLabel="Sign in" disabled={busy} onPress={() => void submit()} style={({ pressed }) => [styles.button, { backgroundColor: colors.accent }, pressed && styles.pressed]}>
+        {busy ? <ActivityIndicator color={colors.textOnAccent} /> : <Text style={[styles.buttonLabel, { color: colors.textOnAccent }]}>Sign in</Text>}
+      </Pressable>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
+  form: { gap: spacing.sm },
+  label: { ...typography.label, fontWeight: '600' },
+  input: { ...typography.body, minHeight: 48, borderWidth: StyleSheet.hairlineWidth, borderRadius: radii.control, paddingHorizontal: spacing.md },
   screen: { flex: 1, padding: spacing.lg, justifyContent: 'center' },
   card: { width: '100%', maxWidth: 520, alignSelf: 'center', borderWidth: StyleSheet.hairlineWidth, borderRadius: radii.card, padding: spacing.xl, gap: spacing.md },
-  brand: { ...typography.bodyLarge, fontWeight: '800', letterSpacing: 1.2 },
+  brand: { ...typography.bodyLarge, fontWeight: '700', letterSpacing: 1.2 },
   title: { ...typography.title, fontWeight: '700' },
   body: { ...typography.body },
   error: { ...typography.label, fontWeight: '600' },

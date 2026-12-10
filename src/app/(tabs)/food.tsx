@@ -1,5 +1,5 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { useLocalSearchParams, useRouter, type Href } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSQLiteContext } from '@/lib/db/database-context';
 import { useCallback, useState } from 'react';
 import { Alert, Platform, Pressable, StyleSheet, View } from 'react-native';
@@ -22,7 +22,7 @@ import {
   setNutritionDayState,
   type FoodCatalogItem,
 } from '@/lib/db';
-import { historicalDateKey, shiftLocalDateKey, toLocalDateKey, formatTime } from '@/lib/time';
+import { dayRouteParams, historicalDateKey, shiftLocalDateKey, toLocalDateKey, formatTime } from '@/lib/time';
 import {
   isPlausibleCompleteDay,
   MIN_PLAUSIBLE_COMPLETE_DAY_KCAL,
@@ -90,7 +90,7 @@ function MacroSnapshot({ label, value }: { label: string; value: number }) {
 export default function FoodScreen() {
   const db = useSQLiteContext();
   const router = useRouter();
-  const { date } = useLocalSearchParams<{ date?: string }>();
+  const { date, repeatTargetDate } = useLocalSearchParams<{ date?: string; repeatTargetDate?: string }>();
   const { colors } = useJienTheme();
   const todayKey = toLocalDateKey();
   const selectedDate = historicalDateKey(date, todayKey);
@@ -111,6 +111,8 @@ export default function FoodScreen() {
   const [dayStateBusy, setDayStateBusy] = useState(false);
   const [dayStateError, setDayStateError] = useState<string | null>(null);
   const [dayStateMessage, setDayStateMessage] = useState<string | null>(null);
+  const [copyPickerOpen, setCopyPickerOpen] = useState(false);
+  const [quickAddResetKey, setQuickAddResetKey] = useState(0);
   const addFood = (query = '') => router.push({ pathname: '/meals/new', params: { date: selectedDate, query } });
   const nutrition = data?.nutrition.date === selectedDate ? data.nutrition : null;
   const openDate = (nextDate: string) => {
@@ -118,7 +120,13 @@ export default function FoodScreen() {
     setFoodMessage(null);
     setDayStateError(null);
     setDayStateMessage(null);
-    router.replace({ pathname: '/food', params: nextDate === todayKey ? {} : { date: nextDate } } as never);
+    router.replace({
+      pathname: '/food',
+      params: {
+        ...dayRouteParams(nextDate, todayKey),
+        ...(nextDate < todayKey ? { repeatTargetDate: selectedDate } : {}),
+      },
+    } as never);
   };
 
   const savedFastFood = async (foods: FoodCatalogItem[]) => {
@@ -311,9 +319,13 @@ export default function FoodScreen() {
             ) : null}
           </Card>
 
-          <DailyFoodQuickAdd key={selectedDate + data.items.length} onSelect={setSelection}
-            onQuickAdd={(food) => savedFastFood([food])} onMultiAdd={savedFastFood} onMore={addFood} />
-          <FoodCopyActions key={`copy-${selectedDate}-${data.items.length}`} date={selectedDate} onCopied={refreshAfterFastWrite} />
+          {copyPickerOpen ? null : (
+            <DailyFoodQuickAdd key={selectedDate} refreshKey={data.items.length} resetKey={quickAddResetKey} onSelect={setSelection}
+              onQuickAdd={(food) => savedFastFood([food])} onMultiAdd={savedFastFood} onMore={addFood}
+              onActionStart={() => setFoodMessage(null)} />
+          )}
+          <FoodCopyActions key={`copy-${selectedDate}-${data.items.length}`} date={selectedDate}
+            onCopied={refreshAfterFastWrite} onOpenChange={setCopyPickerOpen} />
           <QuickMacros date={selectedDate} onSaved={refreshAfterFastWrite} />
           {foodMessage ? <AppText accessibilityLiveRegion="polite">{foodMessage}</AppText> : null}
           <SectionHeading title="Daily food log" detail={`${data.items.length} item${data.items.length === 1 ? '' : 's'} · Tap an item to adjust its portion`} />
@@ -342,10 +354,16 @@ export default function FoodScreen() {
       {selection ? <DailyFoodEntry key={selection.kind + selection.food.id} selection={selection} date={selectedDate}
         onClose={() => setSelection(null)}
         onSaved={(message) => {
-          setSelection(null); setFoodMessage(message); void reload();
+          setSelection(null); setQuickAddResetKey((current) => current + 1); setFoodMessage(message); void reload();
           void reconcileMealGapNotification(db).catch(() => undefined);
         }}
-        onDetails={(mealId) => { setSelection(null); router.push(`/meals/${mealId}` as Href); }} /> : null}
+        onDetails={(mealId) => {
+          setSelection(null);
+          router.push({
+            pathname: '/meals/[id]',
+            params: { id: mealId, repeatDate: selectedDate, repeatTargetDate },
+          });
+        }} /> : null}
     </Screen>
   );
 }
