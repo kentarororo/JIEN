@@ -6,7 +6,6 @@ import { Alert, Linking, Platform, StyleSheet, Switch, View } from 'react-native
 import { AppText, Button, Card, Field, Pill, Screen, ScreenHeading, SectionHeading, StatePanel } from '@/components/ui';
 import { useScreenData } from '@/hooks/use-screen-data';
 import { getAccountState, signOut } from '@/lib/auth';
-import { prepareGoogleDriveAuthorization } from '@/lib/auth/google-drive';
 import { AccountDeletionDeviceError, finishAccountDeletionOnDevice } from '@/lib/account-deletion';
 import { exportAllJson, exportNutritionCsv, exportToGoogleSheets, exportWorkoutsCsv, GoogleSheetsExportError } from '@/lib/export';
 import { clearRuntimeDiagnostics, deleteCloudAccount, getAccountSyncHealth, getRuntimeDiagnostics, getSyncStatus, getUserProfile, listNotificationPreferences, saveNotificationPreference, subscribeToAccountSyncHealth, syncAccountData } from '@/lib/db';
@@ -48,9 +47,6 @@ export default function SettingsScreen() {
   >({ state: 'idle' });
 
   useEffect(() => subscribeToAccountSyncHealth(() => { void reload(); }), [reload]);
-  useEffect(() => {
-    if (Platform.OS === 'web') void prepareGoogleDriveAuthorization().catch(() => undefined);
-  }, []);
 
   const selectSettingsView = (view: 'general' | 'reminders' | 'data') => {
     setSettingsView(view);
@@ -325,6 +321,7 @@ export default function SettingsScreen() {
           <View style={[styles.divider, { backgroundColor: theme.colors.border }]} />
           <View style={styles.copy}>
             <AppText style={styles.cardTitle}>Google Sheets</AppText>
+            {Platform.OS !== 'web' ? <AppText style={{ color: theme.colors.textMuted }}>Google Sheets export is available in the web app.</AppText> : null}
             {sheetExport.state === 'idle' ? <AppText style={{ color: theme.colors.textMuted }}>Not connected. Google will ask for access to files created by JIEN only. The export contains Workouts and Nutrition tabs.</AppText> : null}
             {sheetExport.state === 'exporting' ? <AppText style={{ color: theme.colors.textMuted }}>Exporting local training and nutrition records to JIEN export…</AppText> : null}
             {sheetExport.state === 'done' ? <AppText style={{ color: theme.colors.success }}>{sheetExport.created ? 'JIEN export was created in Google Drive.' : 'JIEN export was updated without duplicate rows.'}</AppText> : null}

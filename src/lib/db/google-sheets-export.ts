@@ -5,11 +5,11 @@ import type { WorkoutExportRow } from './types';
 
 export type GoogleSheetsNutritionExportRow = {
   date: string;
-  dayState: 'partial' | 'complete';
-  caloriesKcal: number;
-  proteinG: number;
-  carbohydrateG: number;
-  fatG: number;
+  dayState: 'partial' | 'complete' | null;
+  caloriesKcal: number | null;
+  proteinG: number | null;
+  carbohydrateG: number | null;
+  fatG: number | null;
   bodyWeightKg: number | null;
 };
 
@@ -23,11 +23,11 @@ export async function getGoogleSheetsExportData(db: SQLiteDatabase): Promise<Goo
     listWorkoutExportRows(db),
     db.getAllAsync<{
       logged_on: string;
-      day_state: 'partial' | 'complete';
-      calories_kcal: number;
-      protein_g: number;
-      carbohydrate_g: number;
-      fat_g: number;
+      day_state: 'partial' | 'complete' | null;
+      calories_kcal: number | null;
+      protein_g: number | null;
+      carbohydrate_g: number | null;
+      fat_g: number | null;
       body_weight_kg: number | null;
     }>(
       `WITH export_dates AS (
@@ -49,11 +49,16 @@ export async function getGoogleSheetsExportData(db: SQLiteDatabase): Promise<Goo
          GROUP BY m.eaten_on
        )
        SELECT d.logged_on,
-         CASE WHEN s.state = 'complete' THEN 'complete' ELSE 'partial' END AS day_state,
-         COALESCE(t.calories_kcal, 0) AS calories_kcal,
-         COALESCE(t.protein_g, 0) AS protein_g,
-         COALESCE(t.carbohydrate_g, 0) AS carbohydrate_g,
-         COALESCE(t.fat_g, 0) AS fat_g,
+         CASE WHEN s.state IS NOT NULL THEN s.state
+           WHEN t.logged_on IS NOT NULL THEN 'partial' ELSE NULL END AS day_state,
+         CASE WHEN s.state IS NOT NULL THEN COALESCE(t.calories_kcal, 0)
+           ELSE t.calories_kcal END AS calories_kcal,
+         CASE WHEN s.state IS NOT NULL THEN COALESCE(t.protein_g, 0)
+           ELSE t.protein_g END AS protein_g,
+         CASE WHEN s.state IS NOT NULL THEN COALESCE(t.carbohydrate_g, 0)
+           ELSE t.carbohydrate_g END AS carbohydrate_g,
+         CASE WHEN s.state IS NOT NULL THEN COALESCE(t.fat_g, 0)
+           ELSE t.fat_g END AS fat_g,
          (SELECT w.body_weight_kg
             FROM wellness_logs w
            WHERE w.deleted_at IS NULL
