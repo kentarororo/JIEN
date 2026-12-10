@@ -483,9 +483,18 @@ export default function NewWorkoutScreen() {
       return;
     }
     const groupId = Crypto.randomUUID();
-    setBlocks((current) => normalizeDraftGroups(current.map((block) => groupSelection.includes(block.key)
-      ? { ...block, groupId }
-      : block)));
+    setBlocks((current) => {
+      const grouped = normalizeDraftGroups(current.map((block) => groupSelection.includes(block.key)
+        ? { ...block, groupId }
+        : block));
+      const placedGroups = new Set<string>();
+      return grouped.flatMap((block) => {
+        if (!block.groupId) return [block];
+        if (placedGroups.has(block.groupId)) return [];
+        placedGroups.add(block.groupId);
+        return grouped.filter((member) => member.groupId === block.groupId);
+      });
+    });
     setGroupSelection([]);
     setFormError(null);
   }
