@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { completionFlow, supersetLabels } from './superset.ts';
+import { completionFlow, moveSupersetMembersTogether, supersetLabels } from './superset.ts';
 
 const g1 = '11111111-1111-4111-8111-111111111111';
 const g2 = '22222222-2222-4222-8222-222222222222';
@@ -53,4 +53,17 @@ test('group order follows exercise order even when an ungrouped exercise sits be
   const blocks = [{ key: 'squat', groupId: g1 }, { key: 'curl', groupId: null }, { key: 'press', groupId: g1 }];
   assert.deepEqual(completionFlow(blocks, 'squat'), { nextBlockKey: 'press', startsRest: false });
   assert.equal(supersetLabels(blocks).get('press')!.label, 'A2');
+});
+
+test('moveSupersetMembersTogether pulls non-adjacent members next to the first one and keeps ungrouped order', () => {
+  const blocks = [
+    { key: 'a', groupId: g1 },
+    { key: 'x', groupId: null },
+    { key: 'b', groupId: g1 },
+    { key: 'c', groupId: g2 },
+    { key: 'y', groupId: null },
+    { key: 'd', groupId: g2 },
+  ];
+  assert.deepEqual(moveSupersetMembersTogether(blocks).map((block) => block.key), ['a', 'b', 'x', 'c', 'd', 'y']);
+  assert.deepEqual(moveSupersetMembersTogether([]), []);
 });
