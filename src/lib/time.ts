@@ -81,3 +81,13 @@ export function formatTime(value: string): string {
     new Date(value),
   );
 }
+
+/**
+ * Route params for a day view (Food, Today's food link). Today is left out of the URL
+ * so the view follows the clock across midnight; only a day the user actually chose
+ * stays pinned. A pinned "today" became yesterday after a reload next morning, and
+ * breakfast was logged onto the previous day (#146).
+ */
+export function dayRouteParams(dateKey: string, today: string = toLocalDateKey()): { date?: string } {
+  return dateKey === today ? {} : { date: dateKey };
+}
