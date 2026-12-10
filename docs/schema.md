@@ -500,7 +500,7 @@ are pooled into a public food database.
 
 ## Private recipes
 
-Migration `20261024000200_recipes.sql` adds owner-only `recipes` and
+Migration `20261211000100_recipes.sql` adds owner-only `recipes` and
 `recipe_ingredients`. A recipe stores its name and positive total serving count;
 ordered ingredients store a nutrition snapshot, source label, source reference and
 the number of source servings used. Per-serving nutrition is derived as the sum of
