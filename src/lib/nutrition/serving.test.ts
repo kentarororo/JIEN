@@ -3,6 +3,7 @@ import test from 'node:test';
 
 import {
   convertServingQuantity,
+  parsePortionQuantity,
   multipliedPortion,
   typedFoodUnitOptions,
   unitSwitchQuantity,
@@ -70,4 +71,21 @@ test('gram portions scale the saved amount and show the result on the chip (#127
   const reference = portionReference(200, 'g');
   assert.equal(reference, 200);
   assert.equal(portionChipLabel(1.5, reference, 'g'), '1½× · 300 g');
+});
+
+test('typed portions accept a comma decimal from the phone keypad (#77)', () => {
+  assert.equal(parsePortionQuantity('0,75'), 0.75);
+  assert.equal(parsePortionQuantity('1,5'), 1.5);
+  assert.equal(parsePortionQuantity(',5'), 0.5);
+  assert.equal(parsePortionQuantity('0,125'), 0.125);
+  assert.equal(parsePortionQuantity(' 1.5 '), 1.5);
+  assert.equal(parsePortionQuantity('2'), 2);
+  assert.equal(parsePortionQuantity('.5'), 0.5);
+  assert.equal(parsePortionQuantity('3.'), 3);
+});
+
+test('a portion that is not a positive number is not read as 0 (#77)', () => {
+  for (const text of ['', '  ', 'o.5', '0', '0,0', '-1', '1,500', '1.2.3', '1,2,3', '1/2', 'abc', '1e3']) {
+    assert.equal(parsePortionQuantity(text), null, text);
+  }
 });
