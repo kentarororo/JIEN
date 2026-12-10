@@ -54,3 +54,13 @@ function alphaLabel(index: number): string {
   }
   return label;
 }
+
+export function moveSupersetMembersTogether<T extends GroupableExerciseBlock>(blocks: T[]): T[] {
+  const placedGroups = new Set<string>();
+  return blocks.flatMap((block) => {
+    if (!block.groupId) return [block];
+    if (placedGroups.has(block.groupId)) return [];
+    placedGroups.add(block.groupId);
+    return blocks.filter((member) => member.groupId === block.groupId);
+  });
+}

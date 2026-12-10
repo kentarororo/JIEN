@@ -4,6 +4,7 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 import { withExclusiveTransaction } from './exclusive-transaction.ts';
 import type { FoodCatalogItem } from './types.ts';
 import { enqueueUpsert } from './sync-queue.ts';
+import { rankFoodCandidates } from '../nutrition/food-ranking';
 
 export type SavePrivateFoodInput = {
   id?: string | null;
@@ -47,24 +48,21 @@ export async function listPrivateFoods(
 ): Promise<FoodCatalogItem[]> {
   const clean = query.trim();
   if (clean.length === 1) return [];
-  const where = clean.length === 0
-    ? 'deleted_at IS NULL'
-    : `deleted_at IS NULL AND (
-      name LIKE ? COLLATE NOCASE OR brand LIKE ? COLLATE NOCASE OR barcode = ?
-    )`;
-  const parameters = clean.length === 0
-    ? []
-    : [`%${clean}%`, `%${clean}%`, clean.replace(/[\s-]/g, '')];
   const rows = await db.getAllAsync<PrivateFoodRow>(
     `SELECT id, catalog_id, name, brand, barcode, serving_quantity, serving_unit,
       calories_kcal, protein_g, carbohydrate_g, fat_g, fibre_g, created_at,
       updated_at, client_updated_at, deleted_at, is_shared
      FROM private_foods
-     WHERE ${where}
+     WHERE deleted_at IS NULL
      ORDER BY created_at DESC, id DESC`,
-    parameters,
   );
-  return rows.map(mapPrivateFood);
+  const foods = rows.map(mapPrivateFood);
+  if (!clean) return foods;
+  // Same word-start, typo- and spelling-tolerant matching as Add food (issue 137).
+  const barcode = clean.replace(/[\s-]/g, '');
+  const byBarcode = foods.filter((food) => food.barcode === barcode);
+  if (byBarcode.length) return byBarcode;
+  return rankFoodCandidates(foods, clean, foods.length);
 }
 
 export async function savePrivateFood(

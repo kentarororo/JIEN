@@ -16,6 +16,7 @@ import {
   getWorkoutDetail,
   getUserProfile,
   listExercises,
+  listPlannedWorkoutsForDate,
   saveWorkout,
   saveWorkoutDraft,
   updateWorkout,
@@ -43,8 +44,8 @@ import { hasStoredJointConsideration } from '@/lib/planning/workout-plan';
 import { liveSetTarget, type LiveSetTarget } from '@/lib/progression/live-set-target';
 import { isSessionApproach } from '@/lib/planning/session-approach';
 import { radii, spacing, typography, useJienTheme } from '@/theme';
-import { formatShortDate, localTimestampForDate } from '@/lib/time';
-import { completionFlow, supersetLabels } from '@/lib/training/superset';
+import { formatShortDate, localTimestampForDate, toLocalDateKey } from '@/lib/time';
+import { completionFlow, moveSupersetMembersTogether, supersetLabels } from '@/lib/training/superset';
 import {
   fillBlankWorkoutLoads,
   latestValidWorkoutLoad,
@@ -113,6 +114,17 @@ export default function NewWorkoutScreen() {
   const [catalog, setCatalog] = useState<Exercise[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
+  // A plan due today, offered when Log workout was tapped instead of Start (issue 125).
+  const [todayPlan, setTodayPlan] = useState<{ id: string; title: string; exerciseCount: number } | null>(null);
+  const freeLogToday = !planWorkoutId && !editWorkoutId && !templateWorkoutId && (!date || date === toLocalDateKey());
+  useEffect(() => {
+    if (!freeLogToday) return;
+    let active = true;
+    void listPlannedWorkoutsForDate(db, toLocalDateKey()).then((plans) => {
+      if (active && plans[0]) setTodayPlan({ id: plans[0].id, title: plans[0].title, exerciseCount: plans[0].exerciseCount });
+    }).catch(() => undefined);
+    return () => { active = false; };
+  }, [db, freeLogToday]);
   const [title, setTitle] = useState('Training session');
   const [unit, setUnit] = useState<LoadUnit>('kg');
   const [hasJointConsideration, setHasJointConsideration] = useState(false);
@@ -172,7 +184,8 @@ export default function NewWorkoutScreen() {
           : editWorkoutId ? blocksFromEdit(template) : blocksFromTemplate(template, approach));
       } else {
         if (planWorkoutId || editWorkoutId || templateWorkoutId) throw new Error('Workout not found. Return to Training and choose another workout.');
-        setBlocks((current) => current.length ? current : [newBlock(exercises[0]?.id ?? '')]);
+        // A blank workout starts with the exercise search, not a guessed exercise (issue 125).
+        setBlocks((current) => current.length ? current : [newBlock('')]);
       }
     } catch (cause) {
       setLoadError(cause instanceof Error ? cause.message : 'Could not load exercises.');
@@ -487,13 +500,7 @@ export default function NewWorkoutScreen() {
       const grouped = normalizeDraftGroups(current.map((block) => groupSelection.includes(block.key)
         ? { ...block, groupId }
         : block));
-      const placedGroups = new Set<string>();
-      return grouped.flatMap((block) => {
-        if (!block.groupId) return [block];
-        if (placedGroups.has(block.groupId)) return [];
-        placedGroups.add(block.groupId);
-        return grouped.filter((member) => member.groupId === block.groupId);
-      });
+      return moveSupersetMembersTogether(grouped);
     });
     setGroupSelection([]);
     setFormError(null);
@@ -722,6 +729,13 @@ export default function NewWorkoutScreen() {
       footer={<Button label={editWorkoutId ? 'Save workout changes' : planWorkoutId ? 'Complete planned workout' : 'Save completed workout'} onPress={() => void submit()} busy={saving} />}
     >
       {date ? <Card style={{ backgroundColor: colors.surfaceMuted }}><AppText>Logging for <AppText style={{ fontWeight: '700' }}>{formatShortDate(`${date}T12:00:00`)}</AppText></AppText></Card> : null}
+      {todayPlan && !blocks.some((block) => block.sets.some((set) => !isRowEmpty(set))) ? (
+        <Card style={{ backgroundColor: colors.accentSoft, borderColor: colors.accent }}>
+          <AppText style={styles.suggestionTitle}>Today's plan: {todayPlan.title}</AppText>
+          <AppText style={{ color: colors.textMuted }}>{todayPlan.exerciseCount} exercise{todayPlan.exerciseCount === 1 ? '' : 's'} with their targets. Nothing is logged until you enter sets.</AppText>
+          <Button label={`Load ${todayPlan.title} into this workout`} onPress={() => router.replace({ pathname: '/workouts/new', params: { planWorkoutId: todayPlan.id } })} />
+        </Card>
+      ) : null}
       {draftRecovered ? <Card style={{ backgroundColor: colors.successSoft, borderColor: colors.success }}><AppText style={{ color: colors.success, fontWeight: '700' }}>Unfinished workout restored</AppText><AppText style={{ color: colors.textMuted }}>Set entries, completion state, set types, and the rest timer were restored from this device.</AppText></Card> : null}
       {planWorkoutId || templateWorkoutId ? <Button label={showWorkoutOptions ? 'Hide workout options' : 'Workout options'} expanded={showWorkoutOptions} onPress={() => setShowWorkoutOptions((value) => !value)} variant="quiet" /> : null}
       {showWorkoutOptions ? <View style={[styles.sessionFields, !compact && styles.sessionFieldsWide]}>
