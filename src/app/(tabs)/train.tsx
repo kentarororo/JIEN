@@ -8,9 +8,9 @@ import { FeedbackLauncher } from '@/components/feedback-launcher';
 import { useScreenData } from '@/hooks/use-screen-data';
 import { TrainingProgrammeCard } from '@/components/training-programme-card';
 import { getTrainingAdherence, getTrainingProgrammeProgress } from '@/lib/db';
-import { getWorkoutProgressComparison, listRecentWorkouts, listUpcomingPlannedWorkouts, listVolumeHistory } from '@/lib/db';
+import { getWorkoutProgressComparison, listPlannedWorkoutsForDate, listRecentWorkouts, listUpcomingPlannedWorkouts, listVolumeHistory } from '@/lib/db';
 import { aggregateWeeklyVolume, buildMuscleGroupAdvisory, buildMuscleGroupTrends, buildMuscleVolumeDropFlags, muscleGroupLabel, type MuscleGroupAdvisory, type MuscleGroupTrend, type WeeklyVolume } from '@/lib/progression';
-import { formatShortDate, formatTime } from '@/lib/time';
+import { formatShortDate, formatTime, toLocalDateKey } from '@/lib/time';
 import { filterWorkoutHistory, groupWorkoutHistoryByMonth } from '@/lib/training/history';
 import { buildMuscleWeeklyTrend, progressChartMuscles, PROGRESS_CHART_RANGES, type MuscleWeeklyTrendPoint, type ProgressChartRange } from '@/lib/training/progress-charts';
 import { radii, spacing, typography, useJienTheme } from '@/theme';
@@ -29,18 +29,21 @@ export default function TrainScreen() {
   const [muscleChartGroup, setMuscleChartGroup] = useState<string | null>(null);
   const feedbackCaptureRef = useRef<View>(null);
   const loader = useCallback(async () => {
-    const [workouts, planned, volumeSets, progress, programme, adherence] = await Promise.all([
+    const [workouts, planned, volumeSets, progress, programme, adherence, todayPlans] = await Promise.all([
       listRecentWorkouts(db, 100),
       listUpcomingPlannedWorkouts(db),
       listVolumeHistory(db, new Date(Date.now() - 370 * 86_400_000)),
       getWorkoutProgressComparison(db),
       getTrainingProgrammeProgress(db),
       getTrainingAdherence(db),
+      // Today's plan even after its time has passed, so the gym session is one tap (issue 125).
+      listPlannedWorkoutsForDate(db, toLocalDateKey()),
     ]);
     const weeks = aggregateWeeklyVolume(volumeSets);
     return {
       workouts,
       planned,
+      todayPlan: todayPlans[0] ?? null,
       volumeSets,
       weeks,
       advisory: buildMuscleGroupAdvisory(volumeSets),
@@ -89,7 +92,8 @@ export default function TrainScreen() {
     <Screen>
       <ScreenHeading title="Training" action={<FeedbackLauncher screenName="Training" captureTarget={feedbackCaptureRef} />} />
       <View accessibilityLabel="Log training" style={styles.trainingTools}>
-        <View style={styles.primaryAction}><Button icon="barbell-outline" label="Log workout" accessibilityLabel="Log workout" onPress={() => router.push('/workouts/new')} /></View>
+        {data?.todayPlan ? <View style={styles.primaryAction}><Button icon="play-outline" label={`Start today's workout · ${data.todayPlan.title}`} onPress={() => router.push({ pathname: '/workouts/new', params: { planWorkoutId: data.todayPlan!.id } })} /></View> : null}
+        <View style={styles.primaryAction}><Button icon="barbell-outline" label="Log workout" accessibilityLabel="Log workout" onPress={() => router.push('/workouts/new')} variant={data?.todayPlan ? 'secondary' : undefined} /></View>
         <View style={styles.primaryAction}><Button icon="walk-outline" label="Log cardio" accessibilityLabel="Log cardio" onPress={() => router.push('/cardio' as never)} variant="secondary" /></View>
       </View>
       <View style={styles.trainingTools}>
@@ -357,25 +361,25 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   progressCard: { padding: spacing.lg },
   advisoryCard: { padding: spacing.lg, gap: spacing.sm },
-  advisoryTitle: { ...typography.title, fontWeight: '800', letterSpacing: -0.4 },
+  advisoryTitle: { ...typography.title, fontWeight: '700', letterSpacing: -0.4 },
   advisoryFocus: { gap: spacing.xxs },
   advisoryRow: { minHeight: 56, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm, borderTopWidth: StyleSheet.hairlineWidth, paddingTop: spacing.xs },
-  kicker: { ...typography.caption, fontWeight: '800', letterSpacing: 0.6 },
-  progressValue: { ...typography.display, fontWeight: '800', letterSpacing: -0.7 },
+  kicker: { ...typography.caption, fontWeight: '700', letterSpacing: 0.6 },
+  progressValue: { ...typography.display, fontWeight: '700', letterSpacing: -0.7 },
   exerciseProgressList: { gap: spacing.xs, marginTop: spacing.xs },
   exerciseHistoryRow: { minHeight: 58, flexDirection: 'row', alignItems: 'center', gap: spacing.sm, borderTopWidth: StyleSheet.hairlineWidth, paddingVertical: spacing.xs },
   exerciseHistoryEnd: { alignItems: 'flex-end' },
   comparisonGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginTop: spacing.xs },
   comparisonMetric: { flexGrow: 1, flexBasis: 220, minWidth: 180, borderRadius: radii.control, padding: spacing.md },
   comparisonLabel: { ...typography.caption, fontWeight: '700' },
-  comparisonValue: { ...typography.bodyLarge, fontWeight: '800', fontVariant: ['tabular-nums'] },
+  comparisonValue: { ...typography.bodyLarge, fontWeight: '700', fontVariant: ['tabular-nums'] },
   exerciseWork: { ...typography.caption, fontVariant: ['tabular-nums'] },
   volumeFlags: { gap: spacing.xs },
   volumeFlag: { borderRadius: radii.control, padding: spacing.sm, gap: spacing.xxs },
   muscleGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   muscleCard: { flexGrow: 1, flexBasis: 250, minWidth: 220, padding: spacing.md, borderWidth: StyleSheet.hairlineWidth, borderRadius: radii.control, gap: spacing.sm },
   muscleHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
-  muscleMetric: { ...typography.section, fontWeight: '800', fontVariant: ['tabular-nums'] },
+  muscleMetric: { ...typography.section, fontWeight: '700', fontVariant: ['tabular-nums'] },
   muscleBars: { gap: spacing.xs },
   muscleBarRow: { gap: spacing.xxs },
   muscleBarLabel: { ...typography.caption, fontVariant: ['tabular-nums'] },
@@ -532,7 +536,7 @@ function MuscleAdvisoryCard({ advisory, onPlan, onLog }: { advisory: MuscleGroup
       </View> : null}
       <View style={styles.trainingTools}>
         <Button label={advisory.status === 'focus' ? 'Plan from this focus' : 'Plan next workout'} onPress={onPlan} variant="secondary" />
-        <Button label="Log workout" onPress={onLog} variant="quiet" />
+        <Button accessibilityLabel="Log workout from muscle guidance" label="Log workout" onPress={onLog} variant="quiet" />
       </View>
       <AppText style={[styles.chartNote, { color: colors.textMuted }]}>Muscle guidance uses set credits, not cross-exercise weight totals. Primary targets count 1.0 and assisting targets 0.5.</AppText>
     </Card>

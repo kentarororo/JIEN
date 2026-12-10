@@ -37,7 +37,7 @@ test('Today leads with the reusable Warm Utility hero and factual daily signals'
   assert.match(today, /todayActivity\?\.workoutCount/);
   assert.match(today, /summary\.nutrition\.meals\.length/);
   assert.match(today, /todayActivity\?\.sleepLogCount/);
-  assert.match(today, /<ActionCard tone="accent" title="Log workout"/);
+  assert.match(today, /<ActionCard tone=\{data\?\.todayPlan \? undefined : 'accent'\} title="Log workout"/);
   assert.match(ui, /export function HeroPanel/);
   assert.match(ui, /tone\?: 'default' \| 'accent'/);
   assert.doesNotMatch(today, /#[\da-fA-F]{6}/, 'screen colors must come from semantic theme tokens');

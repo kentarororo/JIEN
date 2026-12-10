@@ -76,7 +76,7 @@ Full feature spec: `PROJECT_BRIEF.md`. Current milestones: `docs/roadmap.md`.
 | Who | Role | Owns | Branch prefix |
 |---|---|---|---|
 | **Ken** | Product owner | Priorities, taste, final call, **merging "taste" PRs** | — |
-| **Claude** | Project manager | Issues, acceptance criteria, `docs/roadmap.md`, weekly review, **merging "easy" PRs** | `claude/` |
+| **Claude** | Project manager + cloud dev + backup tester | Issues, acceptance criteria, `docs/roadmap.md`, weekly review, **merging "easy" PRs**, building the issues it claims (`agent:claude`), verdicts on PRs that waited 24 h for Grok | `claude/` |
 | **Codex** | Dev | Feature code, migrations, `docs/schema.md` | `codex/` |
 | **Grok** | Tester + assistant dev | Test code (`**/*.test.ts`, `**/*.test.mjs`, `e2e/`), PR verification, small assigned tickets | `grok/` |
 
@@ -88,10 +88,14 @@ If it isn't written on the issue or PR, the next agent doesn't know it.
 1. **Ken → Claude.** Ken describes what he wants. Claude opens an issue from the
    *Task* template: goal, acceptance criteria, files in scope, out of scope. Labels:
    `agent:codex` (or `agent:grok` for a test/assistant ticket).
-2. **Codex builds.** Branch `codex/<issue#>-<short-slug>` from latest `main`.
+2. **Codex or Claude builds.** Whoever starts an issue claims it first: label
+   `agent:claude` (Claude) or comment "Taking this" (Codex), and skips issues someone
+   else has claimed. Branch `codex/<issue#>-<short-slug>` (or `claude/…`) from latest `main`.
    Implement, run `pnpm typecheck` and `pnpm test`, open a PR with `Closes #<issue#>`,
    fill the PR template, add label `needs-test`.
-3. **Grok verifies.** Check out the PR branch. Run `pnpm typecheck`, `pnpm test`, and
+3. **Grok verifies; Claude backs up.** If a PR has waited 24 h for a verdict, Claude may
+   verify it instead, never a PR Claude wrote. Claude's cloud runs can't open a browser,
+   so its verdict leans on the PR's own browser check. Check out the PR branch. Run `pnpm typecheck`, `pnpm test`, and
    the relevant `pnpm e2e:web` spec if UI changed. Check every acceptance criterion and
    the rules above. Add missing tests as `test:` commits on the same branch (test
    files only). Post one PR review comment with the verdict (format below).
@@ -101,8 +105,8 @@ If it isn't written on the issue or PR, the next agent doesn't know it.
    milestone moved.
 
 ### Merge rule
-**Claude merges** a PR when all of these hold: Grok's latest verdict is PASS on the
-latest commit; the PR check is green; no database migration (`supabase/migrations/`);
+**Claude merges** a PR when all of these hold: the latest verdict (Grok's, or Claude's
+on a PR Claude didn't write) is PASS on the latest commit; the PR check is green; no database migration (`supabase/migrations/`);
 no new npm dependency; no change to the core rules in this file; and it does only what
 its issue's acceptance criteria already agreed. Claude merges oldest first, in batches,
 and posts one line per merge for Ken.
@@ -115,6 +119,8 @@ decisions. If in doubt, it goes to Ken.
 ### Keeping the queue moving
 - The work order lives in `docs/roadmap.md` under **Next up**. Pull from it; don't wait
   to be assigned.
+- **Claude** runs on its own three times a day in the cloud (merge, back-up verdicts,
+  build one claimed issue). Nobody needs to start it.
 - **Codex:** before starting anything new, fix any of your PRs with a CHANGES verdict.
   Then take the next open, unblocked item in your list. After opening a PR, go straight
   to the next item; don't stop until the list is empty or blocked.
@@ -157,13 +163,14 @@ Findings (most severe first):
 - [ ] `docs/schema.md` updated if tables changed
 - [ ] Any new AI output shows the "not medical advice" disclaimer
 - [ ] No secrets or personal data committed
-- [ ] Grok's verdict is PASS
+- [ ] The latest verdict (Grok's, or Claude's backup) is PASS
 
 ## How Ken starts each agent
 From the repo folder on his desktop, one line is enough because this file carries the
 rest:
 - **Codex:** `Work issue #<n> as dev per AGENTS.md.`
 - **Grok:** `Test PR #<n> as tester per AGENTS.md.`
-- **Claude:** `Turn this into an issue: <idea>` or `Weekly JIEN review.`
+- **Claude:** runs on its own; ask it directly for `Turn this into an issue: <idea>` or
+  `Weekly JIEN review.`
 
 Local tool setup and how to check what's installed: `docs/agents/local-setup.md`.

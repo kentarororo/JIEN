@@ -28,6 +28,7 @@ export {
   lookupFoodBarcode,
   lookupLocalFoodBarcode,
   markFoodCatalogItemUsed,
+  rankFoodCatalogMatches,
   searchFoodDatabase,
   searchLocalFoodCatalog,
 } from './food-catalog';
@@ -79,6 +80,7 @@ export {
   listDailyFoodItems,
   listRecentFoodCopyDays,
   removeDailyFoodItem,
+  undoFoodCopy,
   type DailyFoodItem,
   type FoodCopyDay,
   type FoodCopyMeal,

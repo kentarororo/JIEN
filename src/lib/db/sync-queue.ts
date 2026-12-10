@@ -113,7 +113,22 @@ export type SyncResult =
   | { state: 'partial'; processed: number; error: string; retryAt: string }
   | { state: 'action_required'; processed: number; error: string; code: string };
 
-export async function syncPendingChanges(
+const runningSyncs = new WeakMap<SQLiteDatabase, Promise<SyncResult>>();
+
+export function syncPendingChanges(
+  db: SQLiteDatabase,
+  options: { trigger?: SyncRetryTrigger; now?: () => number; random?: () => number } = {},
+): Promise<SyncResult> {
+  const running = runningSyncs.get(db);
+  if (running) return running;
+  const pending = drainPendingChanges(db, options).finally(() => {
+    runningSyncs.delete(db);
+  });
+  runningSyncs.set(db, pending);
+  return pending;
+}
+
+async function drainPendingChanges(
   db: SQLiteDatabase,
   options: { trigger?: SyncRetryTrigger; now?: () => number; random?: () => number } = {},
 ): Promise<SyncResult> {
