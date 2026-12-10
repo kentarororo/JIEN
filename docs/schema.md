@@ -199,6 +199,7 @@ baselines; warm-ups and drops do not. Failure holds increase cues without erasin
 | `id`, `user_id` | `uuid` | PK and owner FK |
 | `workout_id`, `exercise_id` | `uuid` | User-scoped parent FKs |
 | `sort_order` | `integer` | Zero-based order, unique within an active workout |
+| `group_id` | `uuid` | Optional client-generated superset/circuit identifier; presentation and logging order only |
 | `kind` | `set_kind` | `working`, `warmup`, `drop`, or `failure` |
 | `reps` | `smallint` | Positive completed reps |
 | `load_value`, `load_unit` | `numeric`, `load_unit` | Non-negative observed load and `kg`/`lb` |
@@ -212,6 +213,9 @@ baselines; warm-ups and drops do not. Failure holds increase cues without erasin
 Muscle analytics prefer the set snapshots and fall back to the current exercise row
 only for legacy or rolling-deployment rows where a snapshot is absent. Exercise
 target edits therefore change future logs without silently rewriting history.
+Sets that share a non-null `group_id` render as one superset or circuit block. The
+identifier does not change per-exercise volume, progression, or set accounting.
+Exercise order within the group is derived from each exercise's first `sort_order`.
 
 ### `meals`
 
@@ -493,6 +497,22 @@ The explicit Save/Update private food action controls reusable catalogue changes
 saving or editing a meal alone does not overwrite product definitions. Meal history
 remains a separate nutrition snapshot. No personal meal, photo, context or notes
 are pooled into a public food database.
+
+## Private recipes
+
+Migration `20261211000100_recipes.sql` adds owner-only `recipes` and
+`recipe_ingredients`. A recipe stores its name and positive total serving count;
+ordered ingredients store a nutrition snapshot, source label, source reference and
+the number of source servings used. Per-serving nutrition is derived as the sum of
+ingredient snapshots divided by the recipe serving count. Editing a recipe never
+rewrites a `food_items` row already logged from it.
+
+Both tables use UUID owner keys, logical sync timestamps and soft-delete tombstones.
+`recipe_ingredients` belongs to both its recipe and owner, with a composite foreign
+key preventing cross-account attachment. Owner-only RLS is enabled and forced;
+recipes have no community projection or sharing column. SQLite version 20 mirrors
+the tables, writes recipe plus ingredient outbox records in one transaction, and
+includes them in cloud restore, account reset and complete JSON export.
 
 An explicit `is_shared` boolean defaults to false and syncs with the owner's row.
 `search_community_foods` is a deliberate RLS exception: an authenticated, bounded
