@@ -12,6 +12,7 @@ import * as SQLite from '../../../node_modules/expo-sqlite/web/wa-sqlite/sqlite-
 // @ts-expect-error Expo bundles these JavaScript modules without public declarations.
 import { SQLITE_DONE, SQLITE_OPEN_CREATE, SQLITE_OPEN_READWRITE, SQLITE_ROW } from '../../../node_modules/expo-sqlite/web/wa-sqlite/sqlite-constants.js';
 import { migrateDatabase } from './migrate.ts';
+import { SINGAPORE_FOOD_ESTIMATES } from '../../data/singapore-food-estimates.ts';
 import { getTrainingProgrammeProgress, saveTrainingProgramme } from './training-programme.ts';
 import { getUserProfile, saveUserProfile } from './profile.ts';
 import { applyRemoteProfile, applyRemoteRows } from './cloud-sync.ts';
@@ -50,6 +51,7 @@ import {
   listDailyFoodItems,
   listRecentFoodCopyDays,
   removeDailyFoodItem,
+  undoFoodCopy,
 } from './daily-food.ts';
 import { getWellnessHubSummary } from './wellness.ts';
 import { listCalendarActivity } from './calendar.ts';
@@ -128,8 +130,32 @@ test('daily food items preserve meal history, isolate edits and atomically sync 
     assert.deepEqual(copyDays.map((day) => day.date), ['2026-01-02', '2026-01-01']);
     assert.equal(copyDays[0]?.items.length, 2);
     assert.equal((await getLatestFoodCopyMeal(db, '2026-01-02'))?.id, id, 'previous meal includes the selected day');
-    assert.equal(await copyFoodHistoryToDay(db, { targetDate: '2026-01-03', mealId: id }), 2);
+    const mealCopy = await copyFoodHistoryToDay(db, { targetDate: '2026-01-03', mealId: id });
+    assert.equal(mealCopy.count, 2);
+    assert.equal(mealCopy.mealIds.length, 1, 'a one-meal copy creates one meal');
     assert.equal((await listDailyFoodItems(db, '2026-01-03')).length, 2);
+    // Undo removes exactly what one copy added (#129): a second copy and earlier food stay.
+    await saveMeal(db, { name: 'Breakfast', type: 'breakfast', eatenAt: new Date(2026, 0, 4, 7).toISOString(), items: [{ ...food, name: 'Oats' }] });
+    const dayCopy = await copyFoodHistoryToDay(db, { targetDate: '2026-01-04', sourceDate: '2026-01-02' });
+    const keptCopy = await copyFoodHistoryToDay(db, { targetDate: '2026-01-04', sourceDate: '2026-01-01' });
+    assert.equal((await listDailyFoodItems(db, '2026-01-04')).length, 4);
+    const queuedBeforeUndo = (await db.getFirstAsync<{ count: number }>('SELECT COUNT(*) AS count FROM sync_queue'))!.count;
+    assert.equal(await undoFoodCopy(db, dayCopy.mealIds), 2);
+    assert.deepEqual((await listDailyFoodItems(db, '2026-01-04')).map((item) => item.name).sort(), ['Oats', 'Rice']);
+    assert.equal((await getDailyNutrition(db, '2026-01-04')).totals.caloriesKcal, 260, 'undone copy no longer counts');
+    const undoneMeal = await db.getFirstAsync<{ deleted_at: string | null }>('SELECT deleted_at FROM meals WHERE id = ?', [dayCopy.mealIds[0]!]);
+    assert.ok(undoneMeal?.deleted_at, 'undo tombstones the copied meal locally');
+    const undoQueue = await db.getAllAsync<{ table_name: string; payload_json: string }>(
+      'SELECT table_name, payload_json FROM sync_queue WHERE entity_id = ? OR entity_id IN (SELECT id FROM food_items WHERE meal_id = ?)',
+      [dayCopy.mealIds[0]!, dayCopy.mealIds[0]!],
+    );
+    assert.ok(undoQueue.length >= 3 && undoQueue.every((row) => JSON.parse(row.payload_json).deleted_at), 'undo queues tombstones for the meal and its foods');
+    assert.ok((await db.getFirstAsync<{ count: number }>('SELECT COUNT(*) AS count FROM sync_queue'))!.count >= queuedBeforeUndo);
+    assert.equal(await undoFoodCopy(db, dayCopy.mealIds), 0, 'a repeated undo is a safe no-op');
+    assert.equal((await listDailyFoodItems(db, '2026-01-04')).length, 2);
+    assert.equal(keptCopy.count, 1);
+    await removeDailyFoodItem(db, (await listDailyFoodItems(db, '2026-01-04')).find((item) => item.name === 'Rice')!.id);
+    await removeDailyFoodItem(db, (await listDailyFoodItems(db, '2026-01-04')).find((item) => item.name === 'Oats')!.id);
     await db.execAsync(`CREATE TEMP TRIGGER reject_copy_outbox BEFORE INSERT ON sync_queue
       BEGIN SELECT RAISE(ABORT, 'copy queue rejected'); END;`);
     await assert.rejects(copyFoodHistoryToDay(db, { targetDate: '2026-01-04', sourceDate: '2026-01-01' }), /copy queue rejected/);
@@ -138,6 +164,11 @@ test('daily food items preserve meal history, isolate edits and atomically sync 
     const banana = (await searchLocalFoodCatalog(db, 'banana'))[0]!;
     await addFoodCatalogItemsToDay(db, '2026-01-05', [banana]);
     assert.equal((await listDailyFoodItems(db, '2026-01-05'))[0]?.name, 'Banana');
+    // A double-tapped Quick add is one Undo away from right (issue 69).
+    const duplicateIds = await addFoodCatalogItemsToDay(db, '2026-01-05', [banana]);
+    assert.equal((await listDailyFoodItems(db, '2026-01-05')).length, 2);
+    assert.equal(await undoFoodCopy(db, duplicateIds), 1);
+    assert.deepEqual((await listDailyFoodItems(db, '2026-01-05')).map((item) => item.name), ['Banana']);
     assert.equal(rice?.mealId, id);
     assert.equal(chicken?.name, 'Chicken');
     assert.equal((await getDailyNutrition(db, '2026-01-02')).totals.caloriesKcal, 330);
@@ -249,7 +280,7 @@ test('main-thread database persists committed work and isolates delayed transact
     const foodColumns = await database.getAllAsync<{ name: string }>('PRAGMA table_info(food_items)');
     const targetColumns = await database.getAllAsync<{ name: string }>('PRAGMA table_info(nutrition_targets)');
     const setColumns = await database.getAllAsync<{ name: string }>('PRAGMA table_info(workout_sets)');
-    assert.equal(version?.user_version, 19);
+    assert.equal(version?.user_version, 21);
     const cardioInput = { activity: 'run' as const, minutes: 20, distanceKm: 3, effort: null };
     const cardioNow = new Date().toISOString();
     const cardioId = await saveCardioSession(database, cardioInput, cardioNow);
@@ -404,6 +435,48 @@ test('main-thread database persists committed work and isolates delayed transact
       { name: 'Belt Squat', primaryMuscleGroup: 'quads' },
       'the v15 upgrade should add the expanded catalog to an existing database',
     );
+    const sgCount = async () => (await database.getFirstAsync<{ count: number }>(
+      `SELECT COUNT(*) AS count FROM food_catalog_cache WHERE source = 'sg_estimate'`,
+    ))?.count;
+    assert.equal(await sgCount(), SINGAPORE_FOOD_ESTIMATES.length, 'v21 seeds every Singapore estimate');
+    await database.runAsync(`DELETE FROM food_catalog_cache WHERE source = 'sg_estimate'`);
+    await database.execAsync('PRAGMA user_version = 19;');
+    await migrateDatabase(database);
+    assert.equal(await sgCount(), SINGAPORE_FOOD_ESTIMATES.length, 'the v21 upgrade should add the SG starter set to an existing database');
+    const chickenRiceMeta = await database.getFirstAsync<{ metadata_json: string; brand: string }>(
+      `SELECT metadata_json, brand FROM food_catalog_cache WHERE id = 'sg-estimate-chicken-rice-steamed'`,
+    );
+    assert.equal(chickenRiceMeta?.brand, 'SG');
+    const metadata = JSON.parse(chickenRiceMeta!.metadata_json) as { source: string; ingredients: { grams: number; fdcId: string | null }[] };
+    assert.match(metadata.source, /FoodData Central/);
+    assert.ok(metadata.ingredients.length > 0 && metadata.ingredients.every((item) => item.grams > 0 && item.fdcId));
+    // A generic provider row with the same name, even recently used, must rank below the SG estimate.
+    await database.runAsync(
+      `INSERT INTO food_catalog_cache (id, name, serving_quantity, serving_unit, calories_kcal,
+        protein_g, carbohydrate_g, fat_g, fibre_g, source, source_ref, updated_at, last_used_at)
+       VALUES ('off-chicken-rice', 'Chicken rice', 100, 'g', 160, 7, 22, 4, NULL, 'open_food_facts', 'off-1', ?, ?)`,
+      [new Date().toISOString(), new Date().toISOString()],
+    );
+    const chickenRiceResults = await searchLocalFoodCatalog(database, 'chicken rice', 12);
+    assert.equal(chickenRiceResults[0]?.source, 'sg_estimate');
+    assert.ok(chickenRiceResults.some((item) => item.id === 'off-chicken-rice'));
+    assert.ok(chickenRiceResults.findIndex((item) => item.id === 'off-chicken-rice')
+      > chickenRiceResults.findIndex((item) => item.source === 'sg_estimate'));
+    for (const query of ['kopi c', 'roti prata', 'KOPI O kosong']) {
+      const results = await searchLocalFoodCatalog(database, query);
+      assert.equal(results[0]?.source, 'sg_estimate', `${query} should find an SG estimate offline`);
+      assert.equal(results[0]?.brand, 'SG');
+    }
+    await database.runAsync(`DELETE FROM food_catalog_cache WHERE id = 'off-chicken-rice'`);
+    // The SG set must not crowd out the starter staples people search for by name.
+    const quickAddDefaults = await searchLocalFoodCatalog(database, '', 6);
+    assert.ok(quickAddDefaults.every((item) => item.source === 'starter'), 'a new account\'s Quick add list shows starter staples, not SG dishes');
+    assert.ok(quickAddDefaults.some((item) => item.name === 'Banana'));
+    const eggResults = await searchLocalFoodCatalog(database, 'egg', 8);
+    assert.equal(eggResults[0]?.name, 'Whole egg', 'egg finds Whole egg first');
+    assert.ok(eggResults.slice(1).some((item) => item.source === 'sg_estimate'), 'SG egg dishes still follow');
+    const chickenResults = await searchLocalFoodCatalog(database, 'chicken', 12);
+    assert.equal(chickenResults[0]?.name, 'Chicken breast, cooked', 'chicken finds the plain staple first');
     assert.equal(exerciseTargetsNeedReview({ primaryMuscleGroup: 'arms', secondaryMuscleGroups: [] }), true);
     assert.equal(exerciseTargetsNeedReview({ primaryMuscleGroup: 'biceps', secondaryMuscleGroups: ['forearms'] }), false);
 
@@ -1004,15 +1077,20 @@ test('main-thread database persists committed work and isolates delayed transact
     );
     assert.deepEqual(
       await database.getFirstAsync('SELECT COUNT(*) AS count FROM food_catalog_cache'),
-      { count: 18 },
-      'the built-in global and regional food catalogs must be restored',
+      { count: 18 + SINGAPORE_FOOD_ESTIMATES.length },
+      'the built-in global, regional and Singapore food catalogs must be restored',
+    );
+    assert.deepEqual(
+      await database.getFirstAsync(`SELECT COUNT(*) AS count FROM food_catalog_cache WHERE source = 'usda'`),
+      { count: 0 },
+      'restored regional foods must keep the usda_fdc source',
     );
     assert.equal(
       await database.getFirstAsync('SELECT id FROM food_catalog_cache WHERE id = ?', ['custom-protein-cereal']),
       null,
       'private foods must be removed with the account',
     );
-    assert.deepEqual(await database.getFirstAsync('PRAGMA user_version'), { user_version: 19 });
+    assert.deepEqual(await database.getFirstAsync('PRAGMA user_version'), { user_version: 21 });
     assert.deepEqual(await database.getFirstAsync('PRAGMA integrity_check'), { integrity_check: 'ok' });
     assert.deepEqual(await database.getAllAsync('PRAGMA foreign_key_check'), []);
 

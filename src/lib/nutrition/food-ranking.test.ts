@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { rankFoodCandidates } from './food-ranking.ts';
+import { rankFoodCandidates, type FoodRankingCandidate } from './food-ranking.ts';
 
 const candidates = [
   { id: 'provider', name: 'Char Kway Teow', brand: 'Provider', source: 'open_food_facts' },
@@ -23,4 +23,54 @@ test('ranks personal history above provider matches and learns the current time 
 test('matches local abbreviations and ordinary typos without sending a network query', () => {
   assert.deepEqual(rankFoodCandidates(candidates, 'ckt').map((food) => food.id), ['history', 'provider']);
   assert.deepEqual(rankFoodCandidates(candidates, 'chiken rice').map((food) => food.id), ['saved']);
+});
+
+const food = (id: string, name: string, extra: Partial<FoodRankingCandidate> = {}): FoodRankingCandidate => ({
+  id, name, brand: null, source: 'usda', ...extra,
+});
+const names = (results: FoodRankingCandidate[]) => results.map((item) => item.name);
+
+test('a one-word staple search puts the plain staple first (#98)', () => {
+  const ranked = rankFoodCandidates([
+    food('1', 'Rice noodles, cooked'),
+    food('2', 'Brown rice, cooked', { source: 'starter' }),
+    food('3', 'Chicken curry with rice'),
+    food('4', 'White rice, cooked', { source: 'starter' }),
+    food('5', 'Chicken rice', { source: 'sg_estimate' }),
+  ], 'rice');
+  assert.equal(ranked[0]!.name, 'White rice, cooked');
+  assert.ok(names(ranked).indexOf('Chicken curry with rice') > names(ranked).indexOf('Rice noodles, cooked'));
+});
+
+test('short searches match word starts, not the middle of a word (#137)', () => {
+  const ranked = rankFoodCandidates([
+    food('1', 'Steamed chicken rice', { isFromHistory: true }),
+    food('2', 'Chinese tea', { source: 'sg_estimate' }),
+  ], 'tea');
+  assert.deepEqual(names(ranked), ['Chinese tea']);
+});
+
+test('a dish ordered without an ingredient does not match that ingredient (#137)', () => {
+  const ranked = rankFoodCandidates([
+    food('1', 'Mee siam, no egg', { isFromHistory: true }),
+    food('2', 'Egg, hard-boiled', { source: 'starter' }),
+  ], 'egg');
+  assert.deepEqual(names(ranked), ['Egg, hard-boiled']);
+});
+
+test('order words after the dish name still find your saved dish (#136)', () => {
+  const saved = [food('1', 'Mee rebus', { source: 'custom' }), food('2', 'Mee siam', { source: 'custom' })];
+  for (const query of ['mee rebus no egg', 'mee rebus extra taukwa', 'mee rebus kosong', 'mee rebus less gravy', 'mee rebus with satay sauce']) {
+    assert.equal(rankFoodCandidates(saved, query)[0]?.name, 'Mee rebus', query);
+  }
+});
+
+test('UK and Singapore spellings find the same food (#84)', () => {
+  assert.deepEqual(names(rankFoodCandidates([food('1', 'Greek yogurt, plain nonfat', { source: 'starter' })], 'greek yoghurt')), ['Greek yogurt, plain nonfat']);
+});
+
+test('one-letter typos and swapped letters still find the food (#70, #110)', () => {
+  assert.deepEqual(names(rankFoodCandidates([food('1', 'Whey protein shake', { source: 'custom' })], 'whey protien')), ['Whey protein shake']);
+  assert.deepEqual(names(rankFoodCandidates([food('1', 'Rolled oats, dry', { source: 'starter' })], 'oatmel')), ['Rolled oats, dry']);
+  assert.deepEqual(names(rankFoodCandidates([food('1', 'Rolled oats, dry', { source: 'starter' })], 'oatmeal')), ['Rolled oats, dry']);
 });
