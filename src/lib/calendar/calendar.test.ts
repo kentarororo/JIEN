@@ -55,7 +55,8 @@ test('the calendar day workspace keeps itemized training and food edit routes da
   assert.match(source, /if \(dayWorkspaceOpen \|\| !dayDestination\) return/);
   assert.match(source, /router\.push\(dayDestination\)/);
   assert.match(source, /pathname: '\/workouts\/new', params: \{ date: selectedDate \}/);
-  assert.match(source, /pathname: '\/food', params: \{ date: selectedDate \}/);
+  // Food leaves today out of the URL so it follows the clock across midnight (#146).
+  assert.match(source, /pathname: '\/food', params: dayRouteParams\(selectedDate\)/);
   assert.match(source, /pathname: '\/workouts\/\[id\]'/);
   assert.match(source, /href=\{`\/meals\/\$\{meal\.id\}` as Href\}/);
   assert.match(source, /Review · Edit/);

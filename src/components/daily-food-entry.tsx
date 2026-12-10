@@ -9,15 +9,18 @@ import {
 } from '@/lib/db';
 import { localTimestampForDate } from '@/lib/time';
 import { convertServingQuantity, multipliedPortion, PORTION_MULTIPLIERS, servingScale, servingUnitOptions } from '@/lib/nutrition/serving';
-import { spacing, typography, useJienTheme } from '@/theme';
+import { radii, spacing, typography, useJienTheme } from '@/theme';
 
 export type FoodSelection = { kind: 'logged'; food: DailyFoodItem } | { kind: 'catalog'; food: FoodCatalogItem };
 
-export function DailyFoodQuickAdd({ onSelect, onQuickAdd, onMultiAdd, onMore }: {
+export function DailyFoodQuickAdd({ onSelect, onQuickAdd, onMultiAdd, onMore, onActionStart, refreshKey, resetKey }: {
   onSelect: (selection: FoodSelection) => void;
   onQuickAdd: (food: FoodCatalogItem) => Promise<void>;
   onMultiAdd: (foods: FoodCatalogItem[]) => Promise<void>;
   onMore: (query: string) => void;
+  onActionStart?: () => void;
+  refreshKey?: number;
+  resetKey?: number;
 }) {
   const db = useSQLiteContext();
   const { colors } = useJienTheme();
@@ -27,34 +30,43 @@ export function DailyFoodQuickAdd({ onSelect, onQuickAdd, onMultiAdd, onMore }: 
   const [error, setError] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [savingId, setSavingId] = useState<string | null>(null);
+  const previousResetKey = useRef(resetKey);
+  useEffect(() => {
+    if (previousResetKey.current === resetKey) return;
+    previousResetKey.current = resetKey;
+    setQuery('');
+    setSelectedIds([]);
+  }, [resetKey]);
   useEffect(() => {
     let active = true;
     setLoading(true);
     setError(null);
     setSelectedIds([]);
     const timer = setTimeout(() => {
-      void searchLocalFoodCatalog(db, query, query.trim() ? 8 : 3).then((rows) => {
+      void searchLocalFoodCatalog(db, query, query.trim() ? 8 : 6).then((rows) => {
         if (active) setFoods(rows);
       }).catch(() => {
         if (active) { setFoods([]); setError('Saved foods could not be loaded. You can still add food below.'); }
       }).finally(() => { if (active) setLoading(false); });
     }, 150);
     return () => { active = false; clearTimeout(timer); };
-  }, [db, query]);
+  }, [db, query, refreshKey]);
   const toggle = (id: string) => setSelectedIds((current) => current.includes(id)
     ? current.filter((value) => value !== id)
     : [...current, id]);
   const quickAdd = async (food: FoodCatalogItem) => {
+    onActionStart?.();
     setSavingId(food.id); setError(null);
-    try { await onQuickAdd(food); } catch (cause) {
+    try { await onQuickAdd(food); setQuery(''); } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'The food could not be added. Try again.');
     } finally { setSavingId(null); }
   };
   const multiAdd = async () => {
     const selected = foods.filter((food) => selectedIds.includes(food.id));
     if (!selected.length) return;
+    onActionStart?.();
     setSavingId('multi'); setError(null);
-    try { await onMultiAdd(selected); setSelectedIds([]); } catch (cause) {
+    try { await onMultiAdd(selected); setSelectedIds([]); setQuery(''); } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'The selected foods could not be added. Try again.');
     } finally { setSavingId(null); }
   };
@@ -85,7 +97,7 @@ export function DailyFoodQuickAdd({ onSelect, onQuickAdd, onMultiAdd, onMore }: 
             <Button label={`Add ${food.name}`} accessibilityLabel={`Add ${food.name}`} variant="secondary"
               busy={savingId === food.id} disabled={savingId != null} onPress={() => void quickAdd(food)} />
             <Button label="Portion" accessibilityLabel={`Adjust ${food.name} portion`} variant="quiet"
-              disabled={savingId != null} onPress={() => onSelect({ kind: 'catalog', food })} />
+              disabled={savingId != null} onPress={() => { onActionStart?.(); onSelect({ kind: 'catalog', food }); }} />
           </View>
         </View>;
       })}</View>
@@ -206,7 +218,7 @@ const styles = StyleSheet.create({
   suggestionCopy: { flex: 1, minWidth: 0 },
   suggestionName: { fontWeight: '700' },
   suggestionActions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs },
-  check: { width: 24, height: 24, borderWidth: 1.5, borderRadius: 6, alignItems: 'center', justifyContent: 'center' },
+  check: { width: 24, height: 24, borderWidth: 1.5, borderRadius: radii.compact, alignItems: 'center', justifyContent: 'center' },
   multiplierRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs },
   pressed: { opacity: 0.68 },
 });
