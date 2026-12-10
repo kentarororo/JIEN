@@ -8,7 +8,7 @@ import {
   type DailyFoodItem, type FoodCatalogItem,
 } from '@/lib/db';
 import { localTimestampForDate } from '@/lib/time';
-import { convertServingQuantity, multipliedPortion, PORTION_MULTIPLIERS, portionChipLabel, portionReference, servingScale, servingUnitOptions } from '@/lib/nutrition/serving';
+import { convertServingQuantity, multipliedPortion, parsePortionQuantity, PORTION_MULTIPLIERS, portionChipLabel, portionReference, servingScale, servingUnitOptions } from '@/lib/nutrition/serving';
 import { radii, spacing, typography, useJienTheme } from '@/theme';
 
 export type FoodSelection = { kind: 'logged'; food: DailyFoodItem } | { kind: 'catalog'; food: FoodCatalogItem };
@@ -123,8 +123,10 @@ export function DailyFoodEntry({ selection, date, onClose, onSaved, onDetails }:
   const lock = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const [confirmRemove, setConfirmRemove] = useState(false);
-  const valid = quantity.trim() !== '' && Number.isFinite(Number(quantity)) && Number(quantity) > 0 && originalQuantity > 0;
-  const scale = valid ? servingScale(Number(quantity), unit, originalQuantity, originalUnit) ?? 0 : 0;
+  const portion = parsePortionQuantity(quantity);
+  const valid = portion != null && originalQuantity > 0;
+  const scale = valid ? servingScale(portion, unit, originalQuantity, originalUnit) ?? 0 : 0;
+  const portionHint = quantity.trim() && portion == null ? 'Enter a portion above 0, like 1.5 or 0.5.' : undefined;
   const food = selection.food;
   const totals = {
     caloriesKcal: food.caloriesKcal * scale, proteinG: food.proteinG * scale,
@@ -138,7 +140,7 @@ export function DailyFoodEntry({ selection, date, onClose, onSaved, onDetails }:
     if (next != null) { setUnit(originalUnit); setQuantity(String(next)); }
   };
   const changeUnit = (nextUnit: string) => {
-    const converted = convertServingQuantity(Number(quantity), unit, nextUnit);
+    const converted = portion == null ? null : convertServingQuantity(portion, unit, nextUnit);
     setUnit(nextUnit);
     if (converted != null) setQuantity(String(Math.round(converted * 100) / 100));
   };
@@ -148,12 +150,15 @@ export function DailyFoodEntry({ selection, date, onClose, onSaved, onDetails }:
     try {
       if (selection.kind === 'logged') {
         if (remove) await removeDailyFoodItem(db, food.id);
-        else await changeDailyFoodPortion(db, food.id, Number(quantity), unit);
+        else {
+          if (portion == null) throw new Error('Enter a portion above 0, like 1.5 or 0.5.');
+          await changeDailyFoodPortion(db, food.id, portion, unit);
+        }
       } else {
         if (!valid || Object.values(totals).some((value) => value != null && !Number.isFinite(value))) throw new Error('Enter a valid portion.');
         await saveMeal(db, {
           name: food.name, type: 'other', eatenAt: localTimestampForDate(date),
-          items: [{ name: food.name, quantity: Number(quantity), unit, ...totals,
+          items: [{ name: food.name, quantity: portion!, unit, ...totals,
             source: food.source === 'starter' || food.source === 'custom' ? 'manual' : 'imported', confidence: null }],
         });
         // A cache failure must not turn a committed food into a duplicate on retry.
@@ -179,6 +184,7 @@ export function DailyFoodEntry({ selection, date, onClose, onSaved, onDetails }:
             fatsecret: 'FatSecret Platform', ai_photo: 'Photo estimate',
           })[selection.food.source]}</AppText> : null}
           <Field label="Portion" hint={unit} value={quantity} onChangeText={setQuantity} keyboardType="decimal-pad" editable={!busy} />
+          {portionHint ? <AppText accessibilityLiveRegion="polite" style={{ color: colors.warning }}>{portionHint}</AppText> : null}
           <View style={styles.multiplierRow}>{servingUnitOptions(unit).map((option) => <Pill key={option}
             label={option} active={unit === option} onPress={() => changeUnit(option)} />)}</View>
           <View style={styles.multiplierRow}>
