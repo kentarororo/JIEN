@@ -162,6 +162,14 @@ Deno.serve(async (request) => {
       });
     } catch (cause) {
       if (cause instanceof WellnessProviderError) {
+        if (cause.providerStatus === 401 || cause.providerStatus === 403) {
+          return provider.credentialSource === 'personal'
+            ? failure('AI_KEY_INVALID', 'Your AI key was rejected: reconnect it in Settings / AI connection.', false, 502, requestId)
+            : failure('AI_PROVIDER_CONFIGURATION_INVALID', 'The app owner needs to reconnect the shared AI key.', false, 503, requestId);
+        }
+        if (cause.providerStatus === 429) {
+          return failure('AI_KEY_QUOTA_EXCEEDED', 'AI quota is unavailable. Check provider quota and billing, then retry.', true, 429, requestId);
+        }
         return failure(
           cause.code,
           cause.message,

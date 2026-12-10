@@ -1,3 +1,5 @@
+export { getAiGuidanceHealth } from './ai-guidance-health';
+export type { AiGuidanceHealth } from './ai-guidance-health';
 export { getDashboardSummary } from './dashboard';
 export { describeAiConnectionIssue, getAiConnectionStatus, removePersonalGeminiKey, savePersonalGeminiKey } from './ai-settings';
 export type { AiConnectionIssue, AiConnectionStatus } from './ai-settings';

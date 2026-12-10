@@ -4,6 +4,8 @@ import { Linking, StyleSheet, Switch, View } from 'react-native';
 
 import { AppText, Button, Card, Field, Pill, Screen, ScreenHeading, SectionHeading, StatePanel } from '@/components/ui';
 import {
+  getAiGuidanceHealth,
+  type AiGuidanceHealth,
   describeAiConnectionIssue,
   getAiConnectionStatus,
   removePersonalGeminiKey,
@@ -11,6 +13,7 @@ import {
   type AiConnectionIssue,
   type AiConnectionStatus,
 } from '@/lib/db';
+import { useSQLiteContext } from '@/lib/db/database-context';
 import { radii, spacing, typography, useJienTheme } from '@/theme';
 
 const GEMINI_KEY_URL = 'https://aistudio.google.com/apikey';
@@ -19,6 +22,9 @@ const GEMINI_SPEND_URL = 'https://aistudio.google.com/app/billing/spend';
 export default function AiSettingsScreen() {
   const { colors } = useJienTheme();
   const router = useRouter();
+  const db = useSQLiteContext();
+  const [health, setHealth] = useState<AiGuidanceHealth | null>(null);
+  const [healthError, setHealthError] = useState(false);
   const [status, setStatus] = useState<AiConnectionStatus | null>(null);
   const [apiKey, setApiKey] = useState('');
   const [acknowledgesFreeTierDataUse, setAcknowledgesFreeTierDataUse] = useState(false);
@@ -33,6 +39,10 @@ export default function AiSettingsScreen() {
   const load = async () => {
     setLoading(true);
     setLoadIssue(null);
+    setHealthError(false);
+    try {
+      setHealth(await getAiGuidanceHealth(db));
+    } catch { setHealthError(true); }
     try {
       setStatus(await getAiConnectionStatus());
     } catch (cause) {
@@ -118,6 +128,15 @@ export default function AiSettingsScreen() {
           onAction={() => void load()}
         />
       ) : null}
+
+      <Card>
+        <AppText style={styles.cardTitle}>Guidance health on this device</AppText>
+        {healthError ? <AppText>Could not read local diagnostics. Check again.</AppText> : health ? <>
+          <AppText>Last successful reply: {health.lastSuccess ? new Date(health.lastSuccess).toLocaleString() : 'No successful calls recorded'}</AppText>
+          <AppText>Last error: {health.lastError ? `${health.lastError.message} (${new Date(health.lastError.at).toLocaleString()})` : 'None recorded'}</AppText>
+        </> : <AppText>Reading local diagnostics...</AppText>}
+        <Button label="Check again" onPress={() => void load()} disabled={loading || busy} variant="secondary" />
+      </Card>
 
       {status ? (
         <Card>
