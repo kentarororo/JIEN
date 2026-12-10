@@ -58,6 +58,26 @@ export function servingUnitOptions(value: string): string[] {
   return Array.from(new Set([definition.label, 'piece', 'bowl', 'plate', 'scoop', 'serving']));
 }
 
+/** Units a typed (manually entered) food can use, so a weighed food can be entered per 100 g (#73). */
+export const TYPED_FOOD_UNITS = ['serving', 'piece', 'bowl', 'plate', 'scoop', 'g', 'ml'] as const;
+
+export function typedFoodUnitOptions(value: string): string[] {
+  return Array.from(new Set<string>([...TYPED_FOOD_UNITS, unitDefinition(value).label]));
+}
+
+/**
+ * Quantity to show when a food moves to a different kind of unit (count ↔ weight ↔ volume).
+ * The calories stay as typed, so an untouched default (1 serving, 100 g) moves to the new
+ * unit's default instead of reading as 1 g of the whole serving.
+ */
+export function unitSwitchQuantity(currentQuantity: number, fromUnit: string, toUnit: string): number {
+  const defaultFor = (unit: string) => unitDefinition(unit).dimension === 'count' ? 1 : 100;
+  if (!Number.isFinite(currentQuantity) || currentQuantity <= 0 || currentQuantity === defaultFor(fromUnit)) {
+    return defaultFor(toUnit);
+  }
+  return currentQuantity;
+}
+
 export const PORTION_MULTIPLIERS = [0.5, 1, 1.5, 2] as const;
 
 export function multipliedPortion(referenceQuantity: number, multiplier: number): number | null {

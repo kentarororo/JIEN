@@ -4,6 +4,8 @@ import test from 'node:test';
 import {
   convertServingQuantity,
   multipliedPortion,
+  typedFoodUnitOptions,
+  unitSwitchQuantity,
   PORTION_MULTIPLIERS,
   scaleServingMacros,
   servingScale,
@@ -34,4 +36,19 @@ test('offers natural count units and inline multipliers from the saved portion',
   assert.deepEqual(PORTION_MULTIPLIERS, [0.5, 1, 1.5, 2]);
   assert.equal(multipliedPortion(1.5, 0.5), 0.75);
   assert.equal(multipliedPortion(0, 2), null);
+});
+
+test('typed foods can use grams or millilitres, and a unit switch keeps an honest reference (#73)', () => {
+  assert.deepEqual(typedFoodUnitOptions('serving'), ['serving', 'piece', 'bowl', 'plate', 'scoop', 'g', 'ml']);
+  assert.deepEqual(typedFoodUnitOptions('grams'), ['serving', 'piece', 'bowl', 'plate', 'scoop', 'g', 'ml']);
+  assert.ok(typedFoodUnitOptions('cup').includes('cup'), 'an unusual saved unit stays selectable');
+  assert.deepEqual(servingUnitOptions('g'), ['g', 'oz', 'kg', 'lb'], 'catalogue foods keep same-kind units only');
+  // The untouched default (1 serving) becomes 100 g, never 1 g carrying the whole serving's calories.
+  assert.equal(unitSwitchQuantity(1, 'serving', 'g'), 100);
+  assert.equal(unitSwitchQuantity(100, 'g', 'serving'), 1);
+  assert.equal(unitSwitchQuantity(Number.NaN, 'serving', 'ml'), 100);
+  // A quantity the person typed is kept.
+  assert.equal(unitSwitchQuantity(250, 'serving', 'g'), 250);
+  // Weighed food then scales exactly: 100 g reference, 250 g portion.
+  assert.equal(servingScale(250, 'g', unitSwitchQuantity(1, 'serving', 'g'), 'g'), 2.5);
 });
