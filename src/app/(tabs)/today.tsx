@@ -8,7 +8,7 @@ import { useScreenData } from '@/hooks/use-screen-data';
 import { buildMonthGrid, calendarSelectionForDate, isRepeatedCalendarDayActivation, moveMonthSelection, type CalendarDayActivation } from '@/lib/calendar';
 import { getDashboardSummary, listBodyMeasurementsForDate, listCalendarActivity, listMealsForDate, listPlannedWorkoutsForDate, listSleepLogsForDate, listWorkoutsForDate, skipPlannedWorkout } from '@/lib/db';
 import { muscleGroupLabel, type MuscleGroupAdvisory } from '@/lib/progression';
-import { formatShortDate, formatTime, shiftLocalDateKey, toLocalDateKey } from '@/lib/time';
+import { dayRouteParams, formatShortDate, formatTime, shiftLocalDateKey, toLocalDateKey } from '@/lib/time';
 import { formatSleepDuration } from '@/lib/wellness/sleep-record';
 import { radii, spacing, typography, useJienTheme } from '@/theme';
 import { listCardioSessions } from '@/lib/db/cardio';
@@ -269,7 +269,7 @@ export default function TodayScreen() {
               </View>
               <View style={[styles.actionGroup, { backgroundColor: colors.surfaceRaised }]}>
                 <AppText style={styles.actionGroupTitle}>Food</AppText>
-                <Button icon="restaurant-outline" label="Open food log" onPress={() => openFromDay({ pathname: '/food', params: { date: selectedDate } })} disabled={selectedInFuture} variant="secondary" />
+                <Button icon="restaurant-outline" label="Open food log" onPress={() => openFromDay({ pathname: '/food', params: dayRouteParams(selectedDate) })} disabled={selectedInFuture} variant="secondary" />
               </View>
               <View style={[styles.actionGroup, { backgroundColor: colors.surfaceRaised }]}>
                 <AppText style={styles.actionGroupTitle}>Wellness</AppText>
