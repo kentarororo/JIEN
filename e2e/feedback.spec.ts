@@ -49,9 +49,11 @@ test('feedback from the Food menu queues offline and sends only message and show
   await page.getByRole('button', { name: 'Send feedback', exact: true }).last().click();
   await expect(page.getByText(/^Feedback sent\./)).toBeVisible();
 
-  // Count distinct reports: the same report can currently be POSTed twice (see the #90 verdict).
+  // Each report must reach the function exactly once (no duplicate POST from racing syncs).
   const bodies = sent as { version: number; data: Record<string, any> }[];
   await expect.poll(() => new Set(bodies.map((b) => b.data.id)).size).toBe(2);
+  await page.waitForTimeout(1500);
+  expect(sent).toHaveLength(2);
   const queued = bodies.find((b) => b.data.type === 'confusing')!;
   expect(queued.version).toBe(1);
   expect(Object.keys(queued.data).sort()).toEqual(['context', 'createdAt', 'id', 'message', 'screenshotBase64', 'type']);
