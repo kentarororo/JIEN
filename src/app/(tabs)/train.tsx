@@ -89,7 +89,7 @@ export default function TrainScreen() {
     <Screen>
       <ScreenHeading title="Training" />
       <View accessibilityLabel="Log training" style={styles.trainingTools}>
-        {data?.todayPlan ? <View style={styles.primaryAction}><Button icon="play-outline" label={`Start ${data.todayPlan.title}`} onPress={() => router.push({ pathname: '/workouts/new', params: { planWorkoutId: data.todayPlan!.id } })} /></View> : null}
+        {data?.todayPlan ? <View style={styles.primaryAction}><Button icon="play-outline" label={`Start today's workout · ${data.todayPlan.title}`} onPress={() => router.push({ pathname: '/workouts/new', params: { planWorkoutId: data.todayPlan!.id } })} /></View> : null}
         <View style={styles.primaryAction}><Button icon="barbell-outline" label="Log workout" accessibilityLabel="Log workout" onPress={() => router.push('/workouts/new')} variant={data?.todayPlan ? 'secondary' : undefined} /></View>
         <View style={styles.primaryAction}><Button icon="walk-outline" label="Log cardio" accessibilityLabel="Log cardio" onPress={() => router.push('/cardio' as never)} variant="secondary" /></View>
       </View>

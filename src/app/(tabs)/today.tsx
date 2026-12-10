@@ -147,7 +147,7 @@ export default function TodayScreen() {
           </View>
         </View>
         <View style={styles.actions}>
-          {data?.todayPlan ? <ActionCard tone="accent" title={`Start ${data.todayPlan.title}`} detail={`${data.todayPlan.exerciseCount} exercise${data.todayPlan.exerciseCount === 1 ? '' : 's'}${data.todayPlan.scheduledAt ? ` · planned ${formatTime(data.todayPlan.scheduledAt)}` : ''}`} icon="play-outline" onPress={() => router.push({ pathname: '/workouts/new', params: { planWorkoutId: data.todayPlan!.id } })} /> : null}
+          {data?.todayPlan ? <ActionCard tone="accent" title="Start today's workout" detail={`${data.todayPlan.title} · ${data.todayPlan.exerciseCount} exercise${data.todayPlan.exerciseCount === 1 ? '' : 's'} open in the logger${data.todayPlan.scheduledAt ? ` · planned ${formatTime(data.todayPlan.scheduledAt)}` : ''}`} icon="play-outline" onPress={() => router.push({ pathname: '/workouts/new', params: { planWorkoutId: data.todayPlan!.id } })} /> : null}
           <ActionCard tone={data?.todayPlan ? undefined : 'accent'} title="Log workout" detail="Sets, reps and load" icon="barbell-outline" onPress={() => router.push('/workouts/new')} />
           <ActionCard title="Food log" detail="Today’s food and macros" icon="restaurant-outline" onPress={() => router.push('/food')} />
           <ActionCard title="Weigh in" detail="Weight and body trend" icon="scale-outline" onPress={() => router.push('/wellness/body' as never)} />

@@ -687,8 +687,8 @@ export default function NewWorkoutScreen() {
       {todayPlan && !blocks.some((block) => block.sets.some((set) => !isRowEmpty(set))) ? (
         <Card style={{ backgroundColor: colors.accentSoft, borderColor: colors.accent }}>
           <AppText style={styles.suggestionTitle}>Today's plan: {todayPlan.title}</AppText>
-          <AppText style={{ color: colors.textMuted }}>{todayPlan.exerciseCount} exercise{todayPlan.exerciseCount === 1 ? '' : 's'} ready to go.</AppText>
-          <Button label={`Start ${todayPlan.title}`} onPress={() => router.replace({ pathname: '/workouts/new', params: { planWorkoutId: todayPlan.id } })} />
+          <AppText style={{ color: colors.textMuted }}>{todayPlan.exerciseCount} exercise{todayPlan.exerciseCount === 1 ? '' : 's'} with their targets. Nothing is logged until you enter sets.</AppText>
+          <Button label={`Load ${todayPlan.title} into this workout`} onPress={() => router.replace({ pathname: '/workouts/new', params: { planWorkoutId: todayPlan.id } })} />
         </Card>
       ) : null}
       {draftRecovered ? <Card style={{ backgroundColor: colors.successSoft, borderColor: colors.success }}><AppText style={{ color: colors.success, fontWeight: '700' }}>Unfinished workout restored</AppText><AppText style={{ color: colors.textMuted }}>Set entries, completion state, set types, and the rest timer were restored from this device.</AppText></Card> : null}
