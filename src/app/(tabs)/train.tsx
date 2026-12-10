@@ -7,9 +7,9 @@ import { AppText, Button, Card, Field, Pill, ProgressBar, Screen, ScreenHeading,
 import { useScreenData } from '@/hooks/use-screen-data';
 import { TrainingProgrammeCard } from '@/components/training-programme-card';
 import { getTrainingAdherence, getTrainingProgrammeProgress } from '@/lib/db';
-import { getWorkoutProgressComparison, listRecentWorkouts, listUpcomingPlannedWorkouts, listVolumeHistory } from '@/lib/db';
+import { getWorkoutProgressComparison, listPlannedWorkoutsForDate, listRecentWorkouts, listUpcomingPlannedWorkouts, listVolumeHistory } from '@/lib/db';
 import { aggregateWeeklyVolume, buildMuscleGroupAdvisory, buildMuscleGroupTrends, buildMuscleVolumeDropFlags, muscleGroupLabel, type MuscleGroupAdvisory, type MuscleGroupTrend, type WeeklyVolume } from '@/lib/progression';
-import { formatShortDate, formatTime } from '@/lib/time';
+import { formatShortDate, formatTime, toLocalDateKey } from '@/lib/time';
 import { filterWorkoutHistory, groupWorkoutHistoryByMonth } from '@/lib/training/history';
 import { buildMuscleWeeklyTrend, progressChartMuscles, PROGRESS_CHART_RANGES, type MuscleWeeklyTrendPoint, type ProgressChartRange } from '@/lib/training/progress-charts';
 import { radii, spacing, typography, useJienTheme } from '@/theme';
@@ -27,18 +27,21 @@ export default function TrainScreen() {
   const [muscleChartRange, setMuscleChartRange] = useState<ProgressChartRange>(12);
   const [muscleChartGroup, setMuscleChartGroup] = useState<string | null>(null);
   const loader = useCallback(async () => {
-    const [workouts, planned, volumeSets, progress, programme, adherence] = await Promise.all([
+    const [workouts, planned, volumeSets, progress, programme, adherence, todayPlans] = await Promise.all([
       listRecentWorkouts(db, 100),
       listUpcomingPlannedWorkouts(db),
       listVolumeHistory(db, new Date(Date.now() - 370 * 86_400_000)),
       getWorkoutProgressComparison(db),
       getTrainingProgrammeProgress(db),
       getTrainingAdherence(db),
+      // Today's plan even after its time has passed, so the gym session is one tap (issue 125).
+      listPlannedWorkoutsForDate(db, toLocalDateKey()),
     ]);
     const weeks = aggregateWeeklyVolume(volumeSets);
     return {
       workouts,
       planned,
+      todayPlan: todayPlans[0] ?? null,
       volumeSets,
       weeks,
       advisory: buildMuscleGroupAdvisory(volumeSets),
@@ -86,7 +89,8 @@ export default function TrainScreen() {
     <Screen>
       <ScreenHeading title="Training" />
       <View accessibilityLabel="Log training" style={styles.trainingTools}>
-        <View style={styles.primaryAction}><Button icon="barbell-outline" label="Log workout" accessibilityLabel="Log workout" onPress={() => router.push('/workouts/new')} /></View>
+        {data?.todayPlan ? <View style={styles.primaryAction}><Button icon="play-outline" label={`Start today's workout · ${data.todayPlan.title}`} onPress={() => router.push({ pathname: '/workouts/new', params: { planWorkoutId: data.todayPlan!.id } })} /></View> : null}
+        <View style={styles.primaryAction}><Button icon="barbell-outline" label="Log workout" accessibilityLabel="Log workout" onPress={() => router.push('/workouts/new')} variant={data?.todayPlan ? 'secondary' : undefined} /></View>
         <View style={styles.primaryAction}><Button icon="walk-outline" label="Log cardio" accessibilityLabel="Log cardio" onPress={() => router.push('/cardio' as never)} variant="secondary" /></View>
       </View>
       <View style={styles.trainingTools}>
