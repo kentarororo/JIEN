@@ -195,11 +195,11 @@ function formatImportDateRange(firstDate: string, lastDate: string): string {
 }
 
 const styles = StyleSheet.create({
-  cardTitle: { ...typography.bodyLarge, fontWeight: '800' },
+  cardTitle: { ...typography.bodyLarge, fontWeight: '700' },
   metrics: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   metric: { flexGrow: 1, flexBasis: 150, minWidth: 130, gap: spacing.xxs },
   metricLabel: { ...typography.caption, fontWeight: '700' },
-  metricValue: { ...typography.section, fontWeight: '800', fontVariant: ['tabular-nums'] },
+  metricValue: { ...typography.section, fontWeight: '700', fontVariant: ['tabular-nums'] },
   list: { gap: spacing.sm },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs },
   matchList: { alignItems: 'flex-start', gap: spacing.xxs },
