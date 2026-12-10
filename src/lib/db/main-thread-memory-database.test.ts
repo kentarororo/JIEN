@@ -468,6 +468,15 @@ test('main-thread database persists committed work and isolates delayed transact
       assert.equal(results[0]?.brand, 'SG');
     }
     await database.runAsync(`DELETE FROM food_catalog_cache WHERE id = 'off-chicken-rice'`);
+    // The SG set must not crowd out the starter staples people search for by name.
+    const quickAddDefaults = await searchLocalFoodCatalog(database, '', 6);
+    assert.ok(quickAddDefaults.every((item) => item.source === 'starter'), 'a new account\'s Quick add list shows starter staples, not SG dishes');
+    assert.ok(quickAddDefaults.some((item) => item.name === 'Banana'));
+    const eggResults = await searchLocalFoodCatalog(database, 'egg', 8);
+    assert.equal(eggResults[0]?.name, 'Whole egg', 'egg finds Whole egg first');
+    assert.ok(eggResults.slice(1).some((item) => item.source === 'sg_estimate'), 'SG egg dishes still follow');
+    const chickenResults = await searchLocalFoodCatalog(database, 'chicken', 12);
+    assert.equal(chickenResults[0]?.name, 'Chicken breast, cooked', 'chicken finds the plain staple first');
     assert.equal(exerciseTargetsNeedReview({ primaryMuscleGroup: 'arms', secondaryMuscleGroups: [] }), true);
     assert.equal(exerciseTargetsNeedReview({ primaryMuscleGroup: 'biceps', secondaryMuscleGroups: ['forearms'] }), false);
 

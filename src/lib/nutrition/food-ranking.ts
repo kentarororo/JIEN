@@ -40,7 +40,7 @@ export function rankFoodCandidates<T extends FoodRankingCandidate>(
     .map((candidate) => ({ candidate, score: foodCandidateScore(candidate, normalizedQuery, now) }))
     .filter((ranked) => !normalizedQuery || ranked.score > 0)
     .sort((a, b) => personalFoodPriority(b.candidate) - personalFoodPriority(a.candidate)
-      || (b.score + regionalFoodPriority(b.candidate)) - (a.score + regionalFoodPriority(a.candidate))
+      || (b.score + regionalFoodPriority(b.candidate, normalizedQuery)) - (a.score + regionalFoodPriority(a.candidate, normalizedQuery))
       || (b.candidate.lastUsedAt ?? '').localeCompare(a.candidate.lastUsedAt ?? '')
       || a.candidate.name.localeCompare(b.candidate.name))
     .slice(0, Math.max(0, limit))
@@ -51,8 +51,22 @@ function personalFoodPriority(candidate: FoodRankingCandidate): number {
   return candidate.isFromHistory || candidate.source === 'custom' ? 1 : 0;
 }
 
-function regionalFoodPriority(candidate: FoodRankingCandidate): number {
-  return candidate.source === 'sg_estimate' ? 300 : 0;
+/**
+ * JIEN's own foods (Singapore estimates and the starter set) rank above generic provider
+ * rows for the same search. Between the two, a Singapore estimate only wins a close call:
+ * a starter food whose own name fits the search ("egg" → Whole egg) stays above a dish that
+ * merely starts with the word. With no search (Quick add's recent list), the person's own
+ * use decides, then the starter staples, so new Singapore dishes never crowd out what they eat.
+ */
+const JIEN_FOOD_BOOST = 270;
+const REGIONAL_TIE_BREAK = 30;
+
+function regionalFoodPriority(candidate: FoodRankingCandidate, query: string): number {
+  // With no search and no use yet, the starter staples come before the SG dishes.
+  if (!query) return candidate.source === 'starter' ? 1 : 0;
+  if (candidate.source === 'sg_estimate') return JIEN_FOOD_BOOST + REGIONAL_TIE_BREAK;
+  if (candidate.source === 'starter') return JIEN_FOOD_BOOST;
+  return 0;
 }
 
 // Food search (issues 70, 84, 98, 110, 136, 137): match at word starts, forgive one
@@ -70,7 +84,7 @@ const SPELLINGS: Record<string, string> = {
 const ORDER_WORDS = new Set(['no', 'less', 'extra', 'more', 'with', 'without', 'add', 'kosong']);
 const NEGATIONS = new Set(['no', 'without']);
 // The plain food most people mean by a one-word search.
-const STAPLES: Record<string, string> = { rice: 'white rice' };
+const STAPLES: Record<string, string> = { rice: 'white rice', egg: 'whole egg', chicken: 'chicken breast' };
 
 function canonicalWords(value: string): string[] {
   return normalizeFoodSearch(value).split(' ').filter(Boolean).map((word) => SPELLINGS[word] ?? word);
