@@ -8,7 +8,7 @@ import {
   type DailyFoodItem, type FoodCatalogItem,
 } from '@/lib/db';
 import { localTimestampForDate } from '@/lib/time';
-import { convertServingQuantity, multipliedPortion, PORTION_MULTIPLIERS, servingScale, servingUnitOptions } from '@/lib/nutrition/serving';
+import { convertServingQuantity, multipliedPortion, PORTION_MULTIPLIERS, portionChipLabel, portionReference, servingScale, servingUnitOptions } from '@/lib/nutrition/serving';
 import { radii, spacing, typography, useJienTheme } from '@/theme';
 
 export type FoodSelection = { kind: 'logged'; food: DailyFoodItem } | { kind: 'catalog'; food: FoodCatalogItem };
@@ -131,8 +131,10 @@ export function DailyFoodEntry({ selection, date, onClose, onSaved, onDetails }:
     carbohydrateG: food.carbohydrateG * scale, fatG: food.fatG * scale,
     fibreG: food.fibreG == null ? null : food.fibreG * scale,
   };
+  // Logged rows: 1× is one bowl/serving, not "keep what's saved" (issue 127).
+  const multiplierReference = selection.kind === 'logged' ? portionReference(originalQuantity, originalUnit) : originalQuantity;
   const useMultiplier = (multiplier: number) => {
-    const next = multipliedPortion(originalQuantity, multiplier);
+    const next = multipliedPortion(multiplierReference, multiplier);
     if (next != null) { setUnit(originalUnit); setQuantity(String(next)); }
   };
   const changeUnit = (nextUnit: string) => {
@@ -181,8 +183,8 @@ export function DailyFoodEntry({ selection, date, onClose, onSaved, onDetails }:
             label={option} active={unit === option} onPress={() => changeUnit(option)} />)}</View>
           <View style={styles.multiplierRow}>
             {PORTION_MULTIPLIERS.map((multiplier) => <Button key={multiplier}
-              label={multiplier === 0.5 ? '½×' : multiplier === 1.5 ? '1½×' : `${multiplier}×`}
-              accessibilityLabel={`${multiplier} times the saved portion`}
+              label={portionChipLabel(multiplier, multiplierReference, originalUnit)}
+              accessibilityLabel={`Set portion to ${multipliedPortion(multiplierReference, multiplier) ?? multiplier} ${originalUnit}`}
               onPress={() => useMultiplier(multiplier)} disabled={busy} variant="quiet" />)}
           </View>
           <AppText style={{ color: colors.textMuted }}>Calories and macros scale with the portion.</AppText>
