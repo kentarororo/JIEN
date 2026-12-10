@@ -38,6 +38,8 @@ import {
   scaleServingMacros,
   servingScale,
   servingUnitOptions,
+  typedFoodUnitOptions,
+  unitSwitchQuantity,
   type ServingMacros,
 } from '@/lib/nutrition/serving';
 import { radii, spacing, typography, useJienTheme } from '@/theme';
@@ -295,7 +297,10 @@ export default function NewMealScreen() {
     setFoods((current) => current.map((food) => food.key === key ? { ...food, [field]: value } : food));
   };
 
+  // Rows whose quantity the person typed: a unit switch keeps their amount as it is.
+  const typedQuantityKeys = useRef(new Set<string>());
   const updateQuantity = (key: string, value: string) => {
+    typedQuantityKeys.current.add(key);
     setFormError(null);
     setFoods((current) => current.map((food) => {
       if (food.key !== key) return food;
@@ -314,10 +319,14 @@ export default function NewMealScreen() {
       if (converted != null) {
         return { ...food, unit: value, quantity: formatFoodNumber(converted) };
       }
+      // A different kind of unit (1 serving → g): keep the typed calories and macros as the
+      // reference for the new unit's quantity, so later quantity changes scale from there.
+      const quantity = unitSwitchQuantity(currentQuantity, food.unit, value, typedQuantityKeys.current.has(food.key));
       return {
         ...food,
         unit: value,
-        referenceQuantity: Number.isFinite(currentQuantity) && currentQuantity > 0 ? currentQuantity : 1,
+        quantity: formatFoodNumber(quantity),
+        referenceQuantity: quantity,
         referenceUnit: value,
         referenceMacros: currentMacros(food),
       };
@@ -1157,7 +1166,7 @@ export default function NewMealScreen() {
             <Field label="Quantity" value={food.quantity} onChangeText={(value) => updateQuantity(food.key, value)} keyboardType="decimal-pad" containerStyle={styles.quantityField} />
             <View style={styles.unitSection}>
               <AppText style={styles.unitLabel}>Unit</AppText>
-              <View style={styles.typeWrap}>{servingUnitOptions(food.unit).map((unit) => <Pill key={unit} label={unit} active={food.unit === unit} onPress={() => updateUnit(food.key, unit)} />)}</View>
+              <View style={styles.typeWrap}>{(isTypedFood(food) ? typedFoodUnitOptions(food.unit) : servingUnitOptions(food.unit)).map((unit) => <Pill key={unit} label={unit} active={food.unit === unit} onPress={() => updateUnit(food.key, unit)} />)}</View>
             </View>
           </View>
           <View style={styles.typeWrap}>{PORTION_MULTIPLIERS.map((multiplier) => <Pill key={multiplier}
@@ -1343,6 +1352,8 @@ function readFileAsDataUrl(file: Blob): Promise<string> {
 }
 
 const isBlankFood = isBlankMealDraftFood;
+/** Typed foods have no catalogue serving to protect, so they may switch between counts, g and ml. */
+const isTypedFood = (food: DraftFood) => food.catalogId == null && food.source === 'manual';
 
 function MealSummaryMetric({ label, value }: { label: string; value: string }) {
   const { colors } = useJienTheme();
