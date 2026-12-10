@@ -84,6 +84,26 @@ export function unitSwitchQuantity(currentQuantity: number, fromUnit: string, to
 export const PORTION_MULTIPLIERS = [0.5, 1, 1.5, 2] as const;
 
 /**
+ * Read a typed portion (issue 77). Phones set to a comma-decimal locale give "0,75" from
+ * the decimal keypad, so a lone comma is a decimal point. "1,500" is left unread because
+ * it could mean 1.5 or 1500; the sheet then asks for a plain number instead of guessing.
+ * Returns null for anything that is not a positive number.
+ */
+export function parsePortionQuantity(text: string): number | null {
+  let clean = text.trim().replace(/\s+/g, '');
+  if (!clean) return null;
+  const comma = /^(\d*),(\d+)$/.exec(clean);
+  if (comma) {
+    const [, whole, fraction] = comma;
+    if (fraction!.length === 3 && whole !== '' && Number(whole) !== 0) return null;
+    clean = `${whole || '0'}.${fraction}`;
+  }
+  if (!/^(\d+\.?\d*|\.\d+)$/.test(clean)) return null;
+  const quantity = Number(clean);
+  return Number.isFinite(quantity) && quantity > 0 ? quantity : null;
+}
+
+/**
  * What the portion chips multiply (issue 127). For a count unit (serving, bowl, piece)
  * 1× is always one of that unit, so tapping 1× after a mis-tapped 2× goes back to one
  * bowl. For grams or millilitres there is no "one", so the chips scale the saved amount
