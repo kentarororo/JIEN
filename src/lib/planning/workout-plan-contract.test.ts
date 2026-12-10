@@ -192,6 +192,7 @@ test('live workout summary matches the save boundary without inventing work', ()
   ] }]);
   assert.deepEqual(summary, {
     completedSetCount: 2,
+    untickedSetCount: 0,
     needsAttentionCount: 2,
     blankSetCount: 1,
     work: 640,

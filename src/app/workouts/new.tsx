@@ -49,7 +49,9 @@ import {
   fillBlankWorkoutLoads,
   latestValidWorkoutLoad,
   prefillWorkoutSetFromHistory,
+  isSavableWorkoutSet,
   parseWorkoutDraft,
+  resolveUntickedSets,
   legacyWorkoutDraftStorageKey,
   summarizeWorkoutDraft,
   workoutDraftContext,
@@ -110,6 +112,8 @@ export default function NewWorkoutScreen() {
   const [catalog, setCatalog] = useState<Exercise[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
+  // Filled-in rows nobody ticked: Save asks once instead of blocking (issue 78).
+  const [untickedPrompt, setUntickedPrompt] = useState<number | null>(null);
   // A plan due today, offered when Log workout was tapped instead of Start (issue 125).
   const [todayPlan, setTodayPlan] = useState<{ id: string; title: string; exerciseCount: number } | null>(null);
   const freeLogToday = !planWorkoutId && !editWorkoutId && !templateWorkoutId && (!date || date === toLocalDateKey());
@@ -452,7 +456,7 @@ export default function NewWorkoutScreen() {
   function setSetKind(blockKey: string, setKey: string, kind: SetKind) {
     setBlocks((current) => current.map((block) => block.key === blockKey ? {
       ...block,
-      sets: block.sets.map((set) => set.key === setKey ? { ...set, kind, completed: false } : set),
+      sets: block.sets.map((set) => set.key === setKey ? { ...set, kind } : set),
     } : block));
   }
 
@@ -515,7 +519,8 @@ export default function NewWorkoutScreen() {
     setFormError(null);
     setBlocks((current) => current.map((block) => block.key === blockKey ? {
       ...block,
-      sets: block.sets.map((set) => set.key === setKey ? { ...set, [field]: value, completed: false } : set),
+      // Correcting a ticked set keeps it ticked; Save still checks the numbers (issue 140).
+      sets: block.sets.map((set) => set.key === setKey ? { ...set, [field]: value } : set),
     } : block));
   };
 
@@ -602,18 +607,33 @@ export default function NewWorkoutScreen() {
     }
   };
 
-  const submit = async () => {
+  const submit = async (untickedChoice?: 'all' | 'ticked') => {
     if (!catalog || submitLockRef.current) return;
+    if (!untickedChoice) {
+      const pending = summarizeWorkoutDraft(blocks);
+      if (pending.needsAttentionCount === 0 && pending.untickedSetCount > 0) {
+        setFormError(null);
+        setUntickedPrompt(pending.untickedSetCount);
+        return;
+      }
+    }
+    setUntickedPrompt(null);
+    const sourceBlocks = untickedChoice ? resolveUntickedSets(blocks, untickedChoice) : blocks;
+    if (untickedChoice === 'all') setBlocks(sourceBlocks);
     submitLockRef.current = true;
     let saved = false;
     setSaving(true);
     setFormError(null);
     try {
-      const exercises = blocks.flatMap((block) => {
+      const exercises = sourceBlocks.flatMap((block) => {
         const startedRows = block.sets.filter((set) => !isRowEmpty(set));
         if (startedRows.length === 0) return [];
         const exercise = catalog.find((item) => item.id === block.exerciseId);
         if (!exercise) throw new Error('Choose an exercise for every completed set.');
+        const invalidIndex = block.sets.findIndex((set) => !isRowEmpty(set) && !isSavableWorkoutSet(set));
+        if (invalidIndex >= 0) {
+          throw new Error(`${exercise.name}, set ${invalidIndex + 1}: enter a load and whole-number reps, or clear the row.`);
+        }
         const unfinishedIndex = block.sets.findIndex((set) => !isRowEmpty(set) && !set.completed);
         if (unfinishedIndex >= 0) {
           throw new Error(`${exercise.name}, set ${unfinishedIndex + 1}: mark the set complete or clear the row.`);
@@ -681,7 +701,22 @@ export default function NewWorkoutScreen() {
   return (
     <Screen
       contentContainerStyle={styles.screenContent}
-      footer={<Button label={editWorkoutId ? 'Save workout changes' : planWorkoutId ? 'Complete planned workout' : 'Save completed workout'} onPress={() => void submit()} busy={saving} />}
+      footer={(
+        <View style={styles.footerStack}>
+          {untickedPrompt != null ? (
+            <Card style={[styles.untickedPrompt, { backgroundColor: colors.surfaceRaised, borderColor: colors.border }]}>
+              <AppText accessibilityRole="header" style={styles.suggestionTitle}>
+                {untickedPrompt === 1 ? '1 set is filled in but not ticked' : `${untickedPrompt} sets are filled in but not ticked`}
+              </AppText>
+              <AppText style={{ color: colors.textMuted }}>Save them all, or only the sets you ticked?</AppText>
+              <Button label="Mark all as done" onPress={() => void submit('all')} busy={saving} />
+              <Button label="Save only completed sets" onPress={() => void submit('ticked')} variant="secondary" disabled={saving} />
+              <Button label="Keep editing" onPress={() => setUntickedPrompt(null)} variant="quiet" disabled={saving} />
+            </Card>
+          ) : null}
+          <Button label={editWorkoutId ? 'Save workout changes' : planWorkoutId ? 'Complete planned workout' : 'Save completed workout'} onPress={() => void submit()} busy={saving} />
+        </View>
+      )}
     >
       {date ? <Card style={{ backgroundColor: colors.surfaceMuted }}><AppText>Logging for <AppText style={{ fontWeight: '700' }}>{formatShortDate(`${date}T12:00:00`)}</AppText></AppText></Card> : null}
       {todayPlan && !blocks.some((block) => block.sets.some((set) => !isRowEmpty(set))) ? (
@@ -1012,10 +1047,14 @@ export default function NewWorkoutScreen() {
           <View style={styles.flex}>
             <AppText style={styles.suggestionTitle}>{draftSummary.needsAttentionCount
               ? `${draftSummary.needsAttentionCount} set row${draftSummary.needsAttentionCount === 1 ? '' : 's'} need attention`
-              : draftSummary.completedSetCount ? 'Workout ready to save' : 'No completed sets'}</AppText>
+              : draftSummary.untickedSetCount
+                ? `${draftSummary.untickedSetCount} set${draftSummary.untickedSetCount === 1 ? '' : 's'} filled in, not ticked`
+                : draftSummary.completedSetCount ? 'Workout ready to save' : 'No completed sets'}</AppText>
             <AppText style={{ color: colors.textMuted }}>{draftSummary.needsAttentionCount
-              ? 'Every started row needs a valid load and whole-number reps. RPE is optional from 1–10.'
-              : `${draftSummary.blankSetCount} blank row${draftSummary.blankSetCount === 1 ? '' : 's'} will be ignored.`}</AppText>
+              ? 'A started row is missing its load or reps. RPE is optional from 1–10.'
+              : draftSummary.untickedSetCount
+                ? 'No need to tick each one. Save asks whether to include them.'
+                : `${draftSummary.blankSetCount} blank row${draftSummary.blankSetCount === 1 ? '' : 's'} will be ignored.`}</AppText>
           </View>
         </View>
         <View style={styles.draftSummaryMetrics}>
@@ -1029,6 +1068,8 @@ export default function NewWorkoutScreen() {
 }
 
 const styles = StyleSheet.create({
+  footerStack: { gap: spacing.sm },
+  untickedPrompt: { gap: spacing.sm },
   screenContent: { width: '100%', maxWidth: 980, alignSelf: 'center' },
   sessionFields: { gap: spacing.md },
   sessionFieldsWide: { flexDirection: 'row', alignItems: 'flex-end' },
