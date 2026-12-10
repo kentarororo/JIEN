@@ -50,6 +50,7 @@ import {
   listDailyFoodItems,
   listRecentFoodCopyDays,
   removeDailyFoodItem,
+  undoFoodCopy,
 } from './daily-food.ts';
 import { getWellnessHubSummary } from './wellness.ts';
 import { listCalendarActivity } from './calendar.ts';
@@ -128,8 +129,32 @@ test('daily food items preserve meal history, isolate edits and atomically sync 
     assert.deepEqual(copyDays.map((day) => day.date), ['2026-01-02', '2026-01-01']);
     assert.equal(copyDays[0]?.items.length, 2);
     assert.equal((await getLatestFoodCopyMeal(db, '2026-01-02'))?.id, id, 'previous meal includes the selected day');
-    assert.equal(await copyFoodHistoryToDay(db, { targetDate: '2026-01-03', mealId: id }), 2);
+    const mealCopy = await copyFoodHistoryToDay(db, { targetDate: '2026-01-03', mealId: id });
+    assert.equal(mealCopy.count, 2);
+    assert.equal(mealCopy.mealIds.length, 1, 'a one-meal copy creates one meal');
     assert.equal((await listDailyFoodItems(db, '2026-01-03')).length, 2);
+    // Undo removes exactly what one copy added (#129): a second copy and earlier food stay.
+    await saveMeal(db, { name: 'Breakfast', type: 'breakfast', eatenAt: new Date(2026, 0, 4, 7).toISOString(), items: [{ ...food, name: 'Oats' }] });
+    const dayCopy = await copyFoodHistoryToDay(db, { targetDate: '2026-01-04', sourceDate: '2026-01-02' });
+    const keptCopy = await copyFoodHistoryToDay(db, { targetDate: '2026-01-04', sourceDate: '2026-01-01' });
+    assert.equal((await listDailyFoodItems(db, '2026-01-04')).length, 4);
+    const queuedBeforeUndo = (await db.getFirstAsync<{ count: number }>('SELECT COUNT(*) AS count FROM sync_queue'))!.count;
+    assert.equal(await undoFoodCopy(db, dayCopy.mealIds), 2);
+    assert.deepEqual((await listDailyFoodItems(db, '2026-01-04')).map((item) => item.name).sort(), ['Oats', 'Rice']);
+    assert.equal((await getDailyNutrition(db, '2026-01-04')).totals.caloriesKcal, 260, 'undone copy no longer counts');
+    const undoneMeal = await db.getFirstAsync<{ deleted_at: string | null }>('SELECT deleted_at FROM meals WHERE id = ?', [dayCopy.mealIds[0]!]);
+    assert.ok(undoneMeal?.deleted_at, 'undo tombstones the copied meal locally');
+    const undoQueue = await db.getAllAsync<{ table_name: string; payload_json: string }>(
+      'SELECT table_name, payload_json FROM sync_queue WHERE entity_id = ? OR entity_id IN (SELECT id FROM food_items WHERE meal_id = ?)',
+      [dayCopy.mealIds[0]!, dayCopy.mealIds[0]!],
+    );
+    assert.ok(undoQueue.length >= 3 && undoQueue.every((row) => JSON.parse(row.payload_json).deleted_at), 'undo queues tombstones for the meal and its foods');
+    assert.ok((await db.getFirstAsync<{ count: number }>('SELECT COUNT(*) AS count FROM sync_queue'))!.count >= queuedBeforeUndo);
+    assert.equal(await undoFoodCopy(db, dayCopy.mealIds), 0, 'a repeated undo is a safe no-op');
+    assert.equal((await listDailyFoodItems(db, '2026-01-04')).length, 2);
+    assert.equal(keptCopy.count, 1);
+    await removeDailyFoodItem(db, (await listDailyFoodItems(db, '2026-01-04')).find((item) => item.name === 'Rice')!.id);
+    await removeDailyFoodItem(db, (await listDailyFoodItems(db, '2026-01-04')).find((item) => item.name === 'Oats')!.id);
     await db.execAsync(`CREATE TEMP TRIGGER reject_copy_outbox BEFORE INSERT ON sync_queue
       BEGIN SELECT RAISE(ABORT, 'copy queue rejected'); END;`);
     await assert.rejects(copyFoodHistoryToDay(db, { targetDate: '2026-01-04', sourceDate: '2026-01-01' }), /copy queue rejected/);

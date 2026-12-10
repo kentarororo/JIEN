@@ -78,6 +78,7 @@ export {
   listDailyFoodItems,
   listRecentFoodCopyDays,
   removeDailyFoodItem,
+  undoFoodCopy,
   type DailyFoodItem,
   type FoodCopyDay,
   type FoodCopyMeal,
