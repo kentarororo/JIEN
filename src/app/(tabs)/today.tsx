@@ -48,7 +48,7 @@ export default function TodayScreen() {
   const loader = useCallback(async () => {
     const rangeStart = cells[0]?.dateKey ?? todayKey;
     const rangeEnd = cells.at(-1)?.dateKey ?? todayKey;
-    const [summary, activity, selectedWorkouts, selectedPlans, selectedMeals, selectedBodyMeasurements, selectedSleepLogs] = await Promise.all([
+    const [summary, activity, selectedWorkouts, selectedPlans, selectedMeals, selectedBodyMeasurements, selectedSleepLogs, todayPlans] = await Promise.all([
       getDashboardSummary(db),
       listCalendarActivity(db, rangeStart, rangeEnd),
       listWorkoutsForDate(db, selectedDate),
@@ -56,9 +56,11 @@ export default function TodayScreen() {
       listMealsForDate(db, selectedDate),
       listBodyMeasurementsForDate(db, selectedDate),
       listSleepLogsForDate(db, selectedDate),
+      // Today's plan stays startable after its planned time (issue 125).
+      listPlannedWorkoutsForDate(db, todayKey),
     ]);
     const cardio = await listCardioSessions(db, rangeStart, rangeEnd);
-    return { summary, activity, cardio, selectedWorkouts, selectedPlans, selectedMeals, selectedBodyMeasurements, selectedSleepLogs, selectedDate };
+    return { summary, activity, cardio, selectedWorkouts, selectedPlans, selectedMeals, selectedBodyMeasurements, selectedSleepLogs, selectedDate, todayPlan: todayPlans[0] ?? null };
   }, [cells, db, selectedDate, todayKey]);
   const { data, error, loading, reload } = useScreenData(loader);
 
@@ -145,7 +147,8 @@ export default function TodayScreen() {
           </View>
         </View>
         <View style={styles.actions}>
-          <ActionCard tone="accent" title="Log workout" detail="Sets, reps and load" icon="barbell-outline" onPress={() => router.push('/workouts/new')} />
+          {data?.todayPlan ? <ActionCard tone="accent" title={`Start ${data.todayPlan.title}`} detail={`${data.todayPlan.exerciseCount} exercise${data.todayPlan.exerciseCount === 1 ? '' : 's'}${data.todayPlan.scheduledAt ? ` · planned ${formatTime(data.todayPlan.scheduledAt)}` : ''}`} icon="play-outline" onPress={() => router.push({ pathname: '/workouts/new', params: { planWorkoutId: data.todayPlan!.id } })} /> : null}
+          <ActionCard tone={data?.todayPlan ? undefined : 'accent'} title="Log workout" detail="Sets, reps and load" icon="barbell-outline" onPress={() => router.push('/workouts/new')} />
           <ActionCard title="Food log" detail="Today’s food and macros" icon="restaurant-outline" onPress={() => router.push('/food')} />
           <ActionCard title="Weigh in" detail="Weight and body trend" icon="scale-outline" onPress={() => router.push('/wellness/body' as never)} />
         </View>
