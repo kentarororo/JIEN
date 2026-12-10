@@ -111,11 +111,14 @@ export default function FoodScreen() {
   const [foodMessage, setFoodMessage] = useState<string | null>(null);
   // Meals created by the last copy. Any newer message replaces the offer, so Undo only ever
   // removes the rows that copy added.
+  // Quick add uses the same offer, so a double tap is one tap to fix (issue 69).
   const [copyUndo, setCopyUndo] = useState<string[] | null>(null);
+  const [undoKind, setUndoKind] = useState<'copy' | 'add'>('copy');
   const [undoBusy, setUndoBusy] = useState(false);
-  const showFoodMessage = (message: string | null, copiedMealIds: string[] | null = null) => {
+  const showFoodMessage = (message: string | null, copiedMealIds: string[] | null = null, kind: 'copy' | 'add' = 'copy') => {
     setFoodMessage(message);
     setCopyUndo(copiedMealIds?.length ? copiedMealIds : null);
+    setUndoKind(kind);
   };
   const [dayStateBusy, setDayStateBusy] = useState(false);
   const [dayStateError, setDayStateError] = useState<string | null>(null);
@@ -139,8 +142,8 @@ export default function FoodScreen() {
   };
 
   const savedFastFood = async (foods: FoodCatalogItem[]) => {
-    await addFoodCatalogItemsToDay(db, selectedDate, foods);
-    showFoodMessage(`${foods.length} food${foods.length === 1 ? '' : 's'} added.`);
+    const mealIds = await addFoodCatalogItemsToDay(db, selectedDate, foods);
+    showFoodMessage(`${foods.length} food${foods.length === 1 ? '' : 's'} added.`, mealIds, 'add');
     await reload();
     void Promise.all(foods.map((food) => markFoodCatalogItemUsed(db, food.id))).catch(() => undefined);
     void reconcileMealGapNotification(db).catch(() => undefined);
@@ -157,10 +160,14 @@ export default function FoodScreen() {
     setUndoBusy(true);
     try {
       const removed = await undoFoodCopy(db, copyUndo);
-      refreshAfterFastWrite(`Copy undone. ${removed} food${removed === 1 ? '' : 's'} removed from this day.`);
+      refreshAfterFastWrite(undoKind === 'add'
+        ? `Removed. ${removed} food${removed === 1 ? '' : 's'} taken off this day.`
+        : `Copy undone. ${removed} food${removed === 1 ? '' : 's'} removed from this day.`);
     } catch {
       // Keep the offer so a retry removes the same rows; meals already removed are skipped.
-      setFoodMessage('The copy could not be undone. No food was removed. Try Undo copy again.');
+      setFoodMessage(undoKind === 'add'
+        ? 'That food could not be removed. Try Undo again.'
+        : 'The copy could not be undone. No food was removed. Try Undo copy again.');
     } finally { setUndoBusy(false); }
   };
 
@@ -350,7 +357,7 @@ export default function FoodScreen() {
           <QuickMacros date={selectedDate} onSaved={(message) => refreshAfterFastWrite(message)} />
           {foodMessage ? <AppText accessibilityLiveRegion="polite">{foodMessage}</AppText> : null}
           {foodMessage && copyUndo ? <View style={styles.actionRow}>
-            <Button label="Undo copy" variant="secondary"
+            <Button label={undoKind === 'add' ? 'Undo' : 'Undo copy'} variant="secondary"
               busy={undoBusy} onPress={() => void undoCopy()} />
           </View> : null}
           <SectionHeading title="Daily food log" detail={`${data.items.length} item${data.items.length === 1 ? '' : 's'} · Tap an item to adjust its portion`} />

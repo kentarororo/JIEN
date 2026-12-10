@@ -164,6 +164,11 @@ test('daily food items preserve meal history, isolate edits and atomically sync 
     const banana = (await searchLocalFoodCatalog(db, 'banana'))[0]!;
     await addFoodCatalogItemsToDay(db, '2026-01-05', [banana]);
     assert.equal((await listDailyFoodItems(db, '2026-01-05'))[0]?.name, 'Banana');
+    // A double-tapped Quick add is one Undo away from right (issue 69).
+    const duplicateIds = await addFoodCatalogItemsToDay(db, '2026-01-05', [banana]);
+    assert.equal((await listDailyFoodItems(db, '2026-01-05')).length, 2);
+    assert.equal(await undoFoodCopy(db, duplicateIds), 1);
+    assert.deepEqual((await listDailyFoodItems(db, '2026-01-05')).map((item) => item.name), ['Banana']);
     assert.equal(rice?.mealId, id);
     assert.equal(chicken?.name, 'Chicken');
     assert.equal((await getDailyNutrition(db, '2026-01-02')).totals.caloriesKcal, 330);

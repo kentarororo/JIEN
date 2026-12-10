@@ -34,9 +34,10 @@ export async function addFoodCatalogItemsToDay(
   db: SQLiteDatabase,
   date: string,
   foods: FoodCatalogItem[],
-): Promise<void> {
+): Promise<string[]> {
   if (!foods.length) throw new Error('Select at least one food.');
-  await saveMeals(db, [{
+  // Returns the new meal ids so Quick add can offer a one-tap Undo (issue 69).
+  return saveMeals(db, [{
     name: foods.length === 1 ? foods[0]!.name : 'Quick add',
     type: 'other',
     eatenAt: localTimestampForDate(mealDateQueryKey(date)),
