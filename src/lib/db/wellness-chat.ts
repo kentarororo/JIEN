@@ -7,6 +7,8 @@ import {
   withoutWellnessFailureMetadata,
   withWellnessFailureMetadata,
 } from './wellness-chat-contract';
+import { aiGuidanceErrorMessage } from './ai-guidance-errors';
+import { recordAiGuidanceHealth } from './ai-guidance-health';
 import { withExclusiveTransaction } from './exclusive-transaction';
 import { EdgeFunctionError, invokeEdgeFunctionEnvelope } from './supabase';
 import { enqueueUpsert, syncPendingChanges } from './sync-queue';
@@ -83,7 +85,8 @@ export async function retryWellnessMessage(
 async function assertAiReady(db: SQLiteDatabase): Promise<void> {
   const network = await Network.getNetworkStateAsync();
   if (!network.isConnected || network.isInternetReachable === false) {
-    throw new Error('AI needs a connection. Your check-ins and previous guidance still work offline.');
+    await recordAiGuidanceHealth(db, 'NETWORK_REQUIRED').catch(() => undefined);
+    throw new EdgeFunctionError(aiGuidanceErrorMessage('NETWORK_REQUIRED', ''), 'NETWORK_REQUIRED', true);
   }
   const profile = await db.getFirstAsync<{
     ai_data_consent: number;
@@ -301,8 +304,13 @@ async function deliverPendingRequest(
         [message.createdAt, now, request.conversationId],
       );
     });
+    await recordAiGuidanceHealth(db).catch(() => undefined);
     return local;
-  } catch (error) {
+  } catch (cause) {
+    const error = cause instanceof EdgeFunctionError
+      ? new EdgeFunctionError(aiGuidanceErrorMessage(cause.code, cause.message), cause.code, cause.retryable, cause.requestId)
+      : cause;
+    await recordAiGuidanceHealth(db, error instanceof EdgeFunctionError ? error.code : 'WELLNESS_REQUEST_FAILED').catch(() => undefined);
     const row = await db.getFirstAsync<{ metadata: string }>(
       `SELECT metadata FROM ai_messages WHERE id = ?`,
       [request.userMessageId],
