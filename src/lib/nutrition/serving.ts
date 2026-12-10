@@ -60,6 +60,24 @@ export function servingUnitOptions(value: string): string[] {
 
 export const PORTION_MULTIPLIERS = [0.5, 1, 1.5, 2] as const;
 
+/**
+ * What the portion chips multiply (issue 127). For a count unit (serving, bowl, piece)
+ * 1× is always one of that unit, so tapping 1× after a mis-tapped 2× goes back to one
+ * bowl. For grams or millilitres there is no "one", so the chips scale the saved amount
+ * and show the result before you tap.
+ */
+export function portionReference(savedQuantity: number, unit: string): number {
+  return unitDefinition(unit).dimension === 'count' ? 1 : savedQuantity;
+}
+
+export function portionChipLabel(multiplier: number, reference: number, unit: string): string {
+  const symbol = multiplier === 0.5 ? '½×' : multiplier === 1.5 ? '1½×' : `${multiplier}×`;
+  const result = multipliedPortion(reference, multiplier);
+  if (result == null) return symbol;
+  const label = unitDefinition(unit).label;
+  return `${symbol} · ${result} ${label}`;
+}
+
 export function multipliedPortion(referenceQuantity: number, multiplier: number): number | null {
   const quantity = referenceQuantity * multiplier;
   return Number.isFinite(quantity) && quantity > 0 ? Math.round(quantity * 100) / 100 : null;
