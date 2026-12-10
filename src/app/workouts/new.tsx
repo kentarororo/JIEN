@@ -443,7 +443,7 @@ export default function NewWorkoutScreen() {
   function setSetKind(blockKey: string, setKey: string, kind: SetKind) {
     setBlocks((current) => current.map((block) => block.key === blockKey ? {
       ...block,
-      sets: block.sets.map((set) => set.key === setKey ? { ...set, kind, completed: false } : set),
+      sets: block.sets.map((set) => set.key === setKey ? { ...set, kind } : set),
     } : block));
   }
 
@@ -506,7 +506,8 @@ export default function NewWorkoutScreen() {
     setFormError(null);
     setBlocks((current) => current.map((block) => block.key === blockKey ? {
       ...block,
-      sets: block.sets.map((set) => set.key === setKey ? { ...set, [field]: value, completed: false } : set),
+      // Correcting a ticked set keeps it ticked; Save still checks the numbers (issue 140).
+      sets: block.sets.map((set) => set.key === setKey ? { ...set, [field]: value } : set),
     } : block));
   };
 
