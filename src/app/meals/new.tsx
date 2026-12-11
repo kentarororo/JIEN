@@ -54,6 +54,7 @@ import {
   type PendingMealPhoto,
 } from '@/lib/meal-photo-flow';
 import {
+  firstMealDraftRowNeedingAttention,
   mealDraftContext,
   mealDraftHasContent,
   mealDraftStorageKey,
@@ -159,6 +160,7 @@ export default function NewMealScreen() {
     [logDate, photoJob, templateMealId],
   );
   const draftSummary = useMemo(() => summarizeMealDraft(foods), [foods]);
+  const rowNeedingAttention = useMemo(() => firstMealDraftRowNeedingAttention(foods), [foods]);
   const addBlankFood = useCallback(() => {
     setFoods((current) => [...current, emptyFood()]);
   }, []);
@@ -491,6 +493,15 @@ export default function NewMealScreen() {
     // next field while a fast keyboard user is already typing.
     if (Platform.OS === 'web') focusFoodRow();
     else setTimeout(focusFoodRow, 80);
+  };
+
+  const scrollToFoodRow = (key: string) => {
+    const rowY = foodRowYRefs.current[key];
+    if (rowY == null) return;
+    screenRef.current?.scrollTo({
+      y: Math.max(0, mealItemsYRef.current + rowY - spacing.md),
+      animated: Platform.OS !== 'web',
+    });
   };
 
   const toggleFoodDetails = (key: string) => {
@@ -874,7 +885,11 @@ export default function NewMealScreen() {
         throw new Error('Add at least one food before saving.');
       }
       if (draftSummary.needsAttentionCount) {
-        throw new Error('Enter a food name, positive portion, calories and protein for every started row. Optional macros must be non-negative.');
+        // Name the row and bring it into view: a tap that saves nothing must say why (#91).
+        if (rowNeedingAttention) scrollToFoodRow(rowNeedingAttention.key);
+        throw new Error(rowNeedingAttention
+          ? `${rowNeedingAttention.message} Fill it in or remove it, then add to day.`
+          : 'Enter a food name, positive portion, calories and protein for every started row. Optional macros must be non-negative.');
       }
       const completedFoods = foods.filter((food) => !isBlankFood(food));
       const items = completedFoods.map((food) => ({
@@ -952,7 +967,9 @@ export default function NewMealScreen() {
             <AppText style={styles.stickySubmitTitle}>
               {draftSummary.completedFoodCount} food{draftSummary.completedFoodCount === 1 ? '' : 's'} · {formatFoodNumber(draftSummary.totals.caloriesKcal)} kcal
             </AppText>
-            <AppText style={{ color: otherDayLabel ? colors.warning : colors.textMuted }}>{otherDayLabel ? `Ready to add to ${otherDayLabel}` : 'Ready to add to this day'}</AppText>
+            {rowNeedingAttention
+              ? <AppText style={{ color: colors.warning }}>{rowNeedingAttention.message}</AppText>
+              : <AppText style={{ color: otherDayLabel ? colors.warning : colors.textMuted }}>{otherDayLabel ? `Ready to add to ${otherDayLabel}` : 'Ready to add to this day'}</AppText>}
           </View>
           <Button label="Add to day" onPress={() => void submit()} busy={saving} />
         </View>
@@ -1300,7 +1317,7 @@ export default function NewMealScreen() {
               ? `${draftSummary.needsAttentionCount} food row${draftSummary.needsAttentionCount === 1 ? '' : 's'} need attention`
               : draftSummary.completedFoodCount ? 'Food ready to add' : 'No foods added'}</AppText>
             <AppText style={{ color: colors.textMuted }}>{draftSummary.needsAttentionCount
-              ? 'Every started row needs a food name, a positive portion, calories and protein. Carbs, fat and fibre are optional.'
+              ? `${rowNeedingAttention ? `${rowNeedingAttention.message} ` : ''}Every started row needs a food name, a positive portion, calories and protein. Carbs, fat and fibre are optional.`
               : `${draftSummary.blankFoodCount} untouched row${draftSummary.blankFoodCount === 1 ? '' : 's'} will be ignored.`}</AppText>
           </View>
         </View>
