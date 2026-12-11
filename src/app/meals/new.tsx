@@ -54,6 +54,7 @@ import {
   type PendingMealPhoto,
 } from '@/lib/meal-photo-flow';
 import {
+  firstMealDraftRowNeedingAttention,
   mealDraftContext,
   mealDraftHasContent,
   mealDraftStorageKey,
@@ -64,10 +65,21 @@ import {
 } from '@/lib/meal-draft';
 import { buildRepeatMealDraft } from '@/lib/nutrition/meal-template';
 import { photoReviewLabel } from '@/lib/nutrition/photo-review';
+import { barcodeLookupFailure, foodSearchFailure } from '@/lib/nutrition/lookup-failure';
+import { seededFoodName } from '@/lib/nutrition/food-name';
 
 type DraftFood = MealDraftFood;
 
 type CameraMode = 'barcode' | 'photo' | null;
+type LookupNotice = { kind: 'barcode' | 'search'; message: string };
+
+/** The web app hears the browser's `online` event, so an offline lookup can run itself again. */
+const RETRIES_WHEN_ONLINE = Platform.OS === 'web';
+
+function deviceOnline(): boolean | null {
+  if (Platform.OS !== 'web' || typeof navigator === 'undefined' || typeof navigator.onLine !== 'boolean') return null;
+  return navigator.onLine;
+}
 const emptyFood = (): DraftFood => ({
   key: Crypto.randomUUID(), catalogId: null, name: '', quantity: '1', unit: 'serving',
   calories: '', protein: '', carbs: '', fat: '', fibre: '', source: 'manual', sourceLabel: null, confidence: null,
@@ -124,6 +136,8 @@ export default function NewMealScreen() {
   }>>([]);
   const [barcodeValue, setBarcodeValue] = useState('');
   const [toolMessage, setToolMessage] = useState<string | null>(null);
+  const [lookupNotice, setLookupNotice] = useState<LookupNotice | null>(null);
+  const retryWhenOnlineRef = useRef<{ kind: LookupNotice['kind']; run: () => void } | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [draftOwnerUserId, setDraftOwnerUserId] = useState<string | null>(null);
@@ -143,9 +157,26 @@ export default function NewMealScreen() {
     [date, photoJob, templateMealId],
   );
   const draftSummary = useMemo(() => summarizeMealDraft(foods), [foods]);
+  const rowNeedingAttention = useMemo(() => firstMealDraftRowNeedingAttention(foods), [foods]);
   const addBlankFood = useCallback(() => {
     setFoods((current) => [...current, emptyFood()]);
   }, []);
+
+  useEffect(() => {
+    if (!RETRIES_WHEN_ONLINE || typeof window === 'undefined' || typeof window.addEventListener !== 'function') return;
+    const retryPendingLookup = () => {
+      const retry = retryWhenOnlineRef.current;
+      retryWhenOnlineRef.current = null;
+      retry?.run();
+    };
+    window.addEventListener('online', retryPendingLookup);
+    return () => window.removeEventListener('online', retryPendingLookup);
+  }, []);
+
+  const clearLookupNotice = (kind: LookupNotice['kind']) => {
+    if (retryWhenOnlineRef.current?.kind === kind) retryWhenOnlineRef.current = null;
+    setLookupNotice((current) => (current?.kind === kind ? null : current));
+  };
 
   useEffect(() => {
     if (process.env.EXPO_OS !== 'web') return;
@@ -387,6 +418,7 @@ export default function NewMealScreen() {
     }
     setSearching(true);
     setToolMessage(null);
+    clearLookupNotice('search');
     const localItems = await searchLocalFoodCatalog(db, cleanQuery, 12).catch(() => []);
     try {
       const onlineItems = await searchFoodDatabase(cleanQuery);
@@ -402,19 +434,28 @@ export default function NewMealScreen() {
         // Search results remain usable if the optional local cache write fails.
       }
     } catch (cause) {
-      const message = cause instanceof Error ? cause.message : 'Online food search is unavailable.';
+      const failure = foodSearchFailure(cause, {
+        online: deviceOnline(),
+        retriesWhenOnline: RETRIES_WHEN_ONLINE,
+        localMatches: localItems.length,
+      });
       setResults(localItems);
-      setNoMatchQuery(localItems.length ? null : cleanQuery);
-      setToolMessage(localItems.length
-        ? `${message} ${localItems.length} local ${localItems.length === 1 ? 'match remains' : 'matches remain'} available.`
-        : `${message} You can still create a private food below.`);
+      if (failure.offline) {
+        // Offline is not "no such food": don't offer to create one, say what happened instead.
+        setNoMatchQuery(null);
+        setLookupNotice({ kind: 'search', message: failure.message });
+        retryWhenOnlineRef.current = RETRIES_WHEN_ONLINE ? { kind: 'search', run: () => void runDatabaseSearch() } : null;
+      } else {
+        setNoMatchQuery(localItems.length ? null : cleanQuery);
+        setToolMessage(failure.message);
+      }
     } finally {
       setSearching(false);
     }
   };
 
   const beginPrivateFood = (barcode = '') => {
-    const seedName = (noMatchQuery ?? query).trim();
+    const seedName = seededFoodName(noMatchQuery ?? query);
     const nextFood = { ...emptyFood(), name: seedName, barcode };
     pendingFocusFoodKeyRef.current = nextFood.key;
     setFoods((current) => {
@@ -449,6 +490,15 @@ export default function NewMealScreen() {
     // next field while a fast keyboard user is already typing.
     if (Platform.OS === 'web') focusFoodRow();
     else setTimeout(focusFoodRow, 80);
+  };
+
+  const scrollToFoodRow = (key: string) => {
+    const rowY = foodRowYRefs.current[key];
+    if (rowY == null) return;
+    screenRef.current?.scrollTo({
+      y: Math.max(0, mealItemsYRef.current + rowY - spacing.md),
+      animated: Platform.OS !== 'web',
+    });
   };
 
   const toggleFoodDetails = (key: string) => {
@@ -579,6 +629,7 @@ export default function NewMealScreen() {
     if (cameraBusy) return false;
     setCameraBusy(true);
     if (!fromCamera) setToolMessage(null);
+    clearLookupNotice('barcode');
     try {
       const localItems = await lookupLocalFoodBarcode(db, value);
       const items = localItems.length ? localItems : await lookupFoodBarcode(value);
@@ -594,9 +645,14 @@ export default function NewMealScreen() {
       setBarcodeStatus(`${items[0].name} added.`);
       return true;
     } catch (cause) {
-      const message = cause instanceof Error ? cause.message : 'Could not look up that barcode.';
-      setToolMessage(message);
-      if (fromCamera) setBarcodeStatus(message);
+      const failure = barcodeLookupFailure(cause, { online: deviceOnline(), retriesWhenOnline: RETRIES_WHEN_ONLINE });
+      if (failure.offline) {
+        setLookupNotice({ kind: 'barcode', message: failure.message });
+        retryWhenOnlineRef.current = RETRIES_WHEN_ONLINE ? { kind: 'barcode', run: () => void lookupBarcode(value, fromCamera) } : null;
+      } else {
+        setToolMessage(failure.message);
+      }
+      if (fromCamera) setBarcodeStatus(failure.message);
       return false;
     } finally {
       setCameraBusy(false);
@@ -826,7 +882,11 @@ export default function NewMealScreen() {
         throw new Error('Add at least one food before saving.');
       }
       if (draftSummary.needsAttentionCount) {
-        throw new Error('Enter a food name, positive portion, calories and protein for every started row. Optional macros must be non-negative.');
+        // Name the row and bring it into view: a tap that saves nothing must say why (#91).
+        if (rowNeedingAttention) scrollToFoodRow(rowNeedingAttention.key);
+        throw new Error(rowNeedingAttention
+          ? `${rowNeedingAttention.message} Fill it in or remove it, then add to day.`
+          : 'Enter a food name, positive portion, calories and protein for every started row. Optional macros must be non-negative.');
       }
       const completedFoods = foods.filter((food) => !isBlankFood(food));
       const items = completedFoods.map((food) => ({
@@ -886,7 +946,9 @@ export default function NewMealScreen() {
             <AppText style={styles.stickySubmitTitle}>
               {draftSummary.completedFoodCount} food{draftSummary.completedFoodCount === 1 ? '' : 's'} · {formatFoodNumber(draftSummary.totals.caloriesKcal)} kcal
             </AppText>
-            <AppText style={{ color: colors.textMuted }}>Ready to add to this day</AppText>
+            {rowNeedingAttention
+              ? <AppText style={{ color: colors.warning }}>{rowNeedingAttention.message}</AppText>
+              : <AppText style={{ color: colors.textMuted }}>Ready to add to this day</AppText>}
           </View>
           <Button label="Add to day" onPress={() => void submit()} busy={saving} />
         </View>
@@ -899,7 +961,7 @@ export default function NewMealScreen() {
       {draftWarning ? <View accessibilityRole="alert" style={[styles.message, { backgroundColor: colors.warningSoft }]}><AppText style={{ color: colors.warning }}>{draftWarning}</AppText></View> : null}
       <Card style={styles.discoveryCard}>
         <View style={styles.discoveryHeader}><View style={styles.flex}><AppText style={styles.sectionTitle}>Add food</AppText><AppText style={{ color: colors.textMuted }}>Search, scan or take a photo. No meal name needed.</AppText></View></View>
-        <Field label="Food search" value={query} onChangeText={(value) => { setQuery(value); setNoMatchQuery(null); }} placeholder="Try chicken, rice, yogurt…" returnKeyType="search" onSubmitEditing={() => void runDatabaseSearch()} />
+        <Field label="Food search" value={query} onChangeText={(value) => { setQuery(value); setNoMatchQuery(null); clearLookupNotice('search'); }} placeholder="Try chicken, rice, yogurt…" returnKeyType="search" onSubmitEditing={() => void runDatabaseSearch()} />
         <View style={styles.toolActions}>
           <Button label="Search food database" onPress={() => void runDatabaseSearch()} busy={searching} variant="secondary" />
           <Button label="Scan barcode" onPress={() => void openCamera('barcode')} variant="secondary" />
@@ -938,9 +1000,10 @@ export default function NewMealScreen() {
           )}
         </View>
         <View style={styles.barcodeRow}>
-          <Field label="Barcode number" value={barcodeValue} onChangeText={setBarcodeValue} placeholder="Enter if camera scanning is unavailable" keyboardType="number-pad" returnKeyType="search" onSubmitEditing={() => void lookupBarcode()} containerStyle={styles.flex} />
+          <Field label="Barcode number" value={barcodeValue} onChangeText={(value) => { setBarcodeValue(value); clearLookupNotice('barcode'); }} placeholder="Enter if camera scanning is unavailable" keyboardType="number-pad" returnKeyType="search" onSubmitEditing={() => void lookupBarcode()} containerStyle={styles.flex} />
           <Button label="Look up barcode" onPress={() => void lookupBarcode()} busy={cameraBusy} variant="secondary" />
         </View>
+        {lookupNotice ? <View accessibilityRole="alert" style={[styles.message, { backgroundColor: colors.warningSoft }]}><AppText style={{ color: colors.warning }}>{lookupNotice.message}</AppText></View> : null}
         {barcodeValue.trim() ? <Button label="Create food with this barcode" variant="quiet" onPress={() => beginPrivateFood(barcodeValue)} /> : null}
 
         {results.length ? (
@@ -1228,7 +1291,7 @@ export default function NewMealScreen() {
               ? `${draftSummary.needsAttentionCount} food row${draftSummary.needsAttentionCount === 1 ? '' : 's'} need attention`
               : draftSummary.completedFoodCount ? 'Food ready to add' : 'No foods added'}</AppText>
             <AppText style={{ color: colors.textMuted }}>{draftSummary.needsAttentionCount
-              ? 'Every started row needs a food name, a positive portion, calories and protein. Carbs, fat and fibre are optional.'
+              ? `${rowNeedingAttention ? `${rowNeedingAttention.message} ` : ''}Every started row needs a food name, a positive portion, calories and protein. Carbs, fat and fibre are optional.`
               : `${draftSummary.blankFoodCount} untouched row${draftSummary.blankFoodCount === 1 ? '' : 's'} will be ignored.`}</AppText>
           </View>
         </View>

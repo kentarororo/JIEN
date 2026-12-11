@@ -5,6 +5,7 @@ import {
   legacyWorkoutDraftStorageKey,
   parseWorkoutDraft,
   prefillWorkoutSetFromHistory,
+  resolveUntickedSets,
   summarizeWorkoutDraft,
   workoutDraftContext,
   workoutDraftStorageKey,
@@ -85,7 +86,8 @@ test('only completed working sets contribute to the active workout summary', () 
     { load: '40', reps: '8', rpe: '', kind: 'working', completed: false },
   ] }]), {
     completedSetCount: 2,
-    needsAttentionCount: 1,
+    untickedSetCount: 1,
+    needsAttentionCount: 0,
     blankSetCount: 0,
     work: 320,
   });
@@ -109,4 +111,36 @@ test('version three drafts keep superset groups; older drafts and malformed grou
 
   const versionTwo = parseWorkoutDraft(draft(2, [{ exerciseId: 'squat', sets }]), owner, 'new:2026-11-05');
   assert.equal(versionTwo?.blocks[0]?.groupId, null);
+});
+
+test('filled but unticked rows are counted as unticked, not as rows needing attention (#78)', () => {
+  const summary = summarizeWorkoutDraft([{ sets: [
+    { load: '16', reps: '12', rpe: '', completed: false },
+    { load: '16', reps: '10', rpe: '', completed: false },
+    { load: '16', reps: '', rpe: '', completed: false },
+    { load: '', reps: '', rpe: '', completed: false },
+  ] }]);
+  assert.equal(summary.untickedSetCount, 2);
+  assert.equal(summary.needsAttentionCount, 1);
+  assert.equal(summary.blankSetCount, 1);
+  assert.equal(summary.completedSetCount, 0);
+});
+
+test('Mark all as done ticks every savable row and leaves invalid and blank rows alone (#78)', () => {
+  const [block] = resolveUntickedSets([{ sets: [
+    { load: '16', reps: '12', rpe: '', completed: false },
+    { load: '16', reps: '10', rpe: '', completed: true },
+    { load: '16', reps: 'x', rpe: '', completed: false },
+    { load: '', reps: '', rpe: '', completed: false },
+  ] }], 'all');
+  assert.deepEqual(block!.sets.map((set) => set.completed), [true, true, false, false]);
+});
+
+test('Save only completed sets drops unticked rows, which may be untouched suggestions (#78)', () => {
+  const [block] = resolveUntickedSets([{ sets: [
+    { load: '16', reps: '12', rpe: '', completed: true },
+    { load: '16', reps: '10', rpe: '', completed: false },
+    { load: '', reps: '', rpe: '', completed: false },
+  ] }], 'ticked');
+  assert.deepEqual(block!.sets.map((set) => [set.reps, set.completed]), [['12', true], ['', false]]);
 });

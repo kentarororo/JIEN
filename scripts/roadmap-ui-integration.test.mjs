@@ -10,6 +10,7 @@ const tabLayout = readFileSync(new URL('../src/app/(tabs)/_layout.tsx', import.m
 const rootLayout = readFileSync(new URL('../src/app/_layout.tsx', import.meta.url), 'utf8');
 const workoutLogger = readFileSync(new URL('../src/app/workouts/new.tsx', import.meta.url), 'utf8');
 const mealLogger = readFileSync(new URL('../src/app/meals/new.tsx', import.meta.url), 'utf8');
+const lookupFailure = readFileSync(new URL('../src/lib/nutrition/lookup-failure.ts', import.meta.url), 'utf8');
 const settings = readFileSync(new URL('../src/app/(tabs)/settings.tsx', import.meta.url), 'utf8');
 const privateFood = readFileSync(new URL('../src/lib/db/private-food.ts', import.meta.url), 'utf8');
 const progression = readFileSync(new URL('../src/lib/progression/index.ts', import.meta.url), 'utf8');
@@ -242,7 +243,8 @@ test('Programme continuity stays explicit, local-first, and adaptable to availab
 test('Meal no-match entry saves an editable private food through the SQLite catalog', () => {
   assert.match(mealLogger, /No database matches found/);
   assert.match(mealLogger, /Create private food/);
-  assert.match(mealLogger, /catch \(cause\) \{[\s\S]*?setNoMatchQuery\(localItems\.length \? null : cleanQuery\)[\s\S]*?still create a private food below/);
+  assert.match(mealLogger, /catch \(cause\) \{[\s\S]*?foodSearchFailure\(cause[\s\S]*?setNoMatchQuery\(localItems\.length \? null : cleanQuery\)/);
+  assert.match(lookupFailure, /still create a private food below/);
   assert.match(mealLogger, /savePrivateFood\(db, \{/);
   assert.match(mealLogger, /Save as private food/);
   assert.match(mealLogger, /Update private food/);

@@ -38,6 +38,9 @@ export type WorkoutEntrySet = {
 
 export type WorkoutDraftSummary = {
   completedSetCount: number;
+  /** Rows with a usable load and reps that haven't been ticked yet. Not an error. */
+  untickedSetCount: number;
+  /** Rows that are started but can't be saved as they are (missing or invalid numbers). */
   needsAttentionCount: number;
   blankSetCount: number;
   work: number;
@@ -93,8 +96,45 @@ export function prefillWorkoutSetFromHistory<T extends WorkoutEntrySet>(
   };
 }
 
+/** A started row with a usable load, whole-number reps and an optional RPE from 1 to 10. */
+export function isSavableWorkoutSet(set: WorkoutEntrySet): boolean {
+  const loadText = set.load.trim();
+  const repsText = set.reps.trim();
+  const rpeText = set.rpe.trim();
+  const load = Number(loadText);
+  const reps = Number(repsText);
+  const rpe = rpeText ? Number(rpeText) : null;
+  return loadText.length > 0
+    && repsText.length > 0
+    && Number.isFinite(load)
+    && load >= 0
+    && Number.isInteger(reps)
+    && reps > 0
+    && (rpe == null || (Number.isFinite(rpe) && rpe >= 1 && rpe <= 10));
+}
+
+/**
+ * Save choices for rows that are filled in but not ticked (issue 78). People who log
+ * after the gym fill every row and never tick; they shouldn't have to go back and tick
+ * each set. Rows can be pre-filled from history or a plan, so the person still picks:
+ * "all" ticks every savable row, "ticked" drops the unticked rows (their numbers may
+ * be untouched suggestions). Invalid and blank rows are left as they are.
+ */
+export function resolveUntickedSets<B extends { sets: WorkoutEntrySet[] }>(
+  blocks: B[],
+  choice: 'all' | 'ticked',
+): B[] {
+  return blocks.map((block): B => ({
+    ...block,
+    sets: block.sets.flatMap((set) => {
+      if (set.completed !== false || !isSavableWorkoutSet(set)) return [set];
+      return choice === 'all' ? [{ ...set, completed: true }] : [];
+    }),
+  }));
+}
+
 export function summarizeWorkoutDraft(blocks: Array<{ sets: WorkoutEntrySet[] }>): WorkoutDraftSummary {
-  const summary: WorkoutDraftSummary = { completedSetCount: 0, needsAttentionCount: 0, blankSetCount: 0, work: 0 };
+  const summary: WorkoutDraftSummary = { completedSetCount: 0, untickedSetCount: 0, needsAttentionCount: 0, blankSetCount: 0, work: 0 };
   for (const { sets } of blocks) {
     for (const set of sets) {
       const loadText = set.load.trim();
@@ -104,22 +144,14 @@ export function summarizeWorkoutDraft(blocks: Array<{ sets: WorkoutEntrySet[] }>
         summary.blankSetCount += 1;
         continue;
       }
-      const load = Number(loadText);
-      const reps = Number(repsText);
-      const rpe = rpeText ? Number(rpeText) : null;
-      const valid = loadText.length > 0
-        && repsText.length > 0
-        && Number.isFinite(load)
-        && load >= 0
-        && Number.isInteger(reps)
-        && reps > 0
-        && (rpe == null || (Number.isFinite(rpe) && rpe >= 1 && rpe <= 10));
-      if (!valid) {
+      if (!isSavableWorkoutSet(set)) {
         summary.needsAttentionCount += 1;
         continue;
       }
+      const load = Number(loadText);
+      const reps = Number(repsText);
       if (set.completed === false) {
-        summary.needsAttentionCount += 1;
+        summary.untickedSetCount += 1;
         continue;
       }
       summary.completedSetCount += 1;

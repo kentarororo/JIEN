@@ -233,6 +233,14 @@ test('daily food items preserve meal history, isolate edits and atomically sync 
     await saveMeal(db, { name: 'Replacement meal', type: 'other', eatenAt: new Date(2026, 0, 2, 18).toISOString(), items: [food] });
     assert.equal((await getDailyNutrition(db, '2026-01-02')).dayState, 'complete', 'adding food back restores the retained Complete state');
     assert.equal((await listDailyFoodItems(db, '2026-01-01')).length, 1, 'other days remain intact');
+    // #144: a title built from the foods drops the one removed; the outbox carries the new title.
+    const autoNamed = await saveMeal(db, { name: 'Kaya toast, Kopi C', type: 'breakfast', eatenAt: new Date(2026, 0, 3, 8).toISOString(),
+      items: [{ ...food, name: 'Kaya toast' }, { ...food, name: 'Kopi C' }] });
+    const kopi = (await listDailyFoodItems(db, '2026-01-03')).find((item) => item.name === 'Kopi C')!;
+    await removeDailyFoodItem(db, kopi.id);
+    assert.equal((await getMealDetail(db, autoNamed))?.name, 'Kaya toast');
+    assert.equal((await queue(autoNamed)).name, 'Kaya toast');
+    assert.equal((await queue(autoNamed)).deleted_at, null);
     await assert.rejects(changeDailyFoodPortion(db, rice!.id, 100), /no longer/);
   } finally { await db.closeAsync(); }
 });
