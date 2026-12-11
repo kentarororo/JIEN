@@ -127,7 +127,6 @@ export default function TodayScreen() {
   return (
     <View ref={feedbackCaptureRef} collapsable={false} style={styles.screen}>
     <Screen contentContainerStyle={compactRecords ? styles.screenCompact : undefined}>
-      <View style={styles.feedbackAction}><FeedbackLauncher screenName="Today" captureTarget={feedbackCaptureRef} /></View>
       <HeroPanel
         eyebrow={new Intl.DateTimeFormat(undefined, { weekday: 'long', month: 'long', day: 'numeric' }).format(new Date())}
         title="Today"
@@ -157,6 +156,8 @@ export default function TodayScreen() {
           <ActionCard title="Weigh in" detail="Weight and body trend" icon="scale-outline" onPress={() => router.push('/wellness/body' as never)} />
         </View>
       </HeroPanel>
+
+      <View style={styles.feedbackAction}><FeedbackLauncher screenName="Today" captureTarget={feedbackCaptureRef} /></View>
 
       <SectionHeading title="Missed session" detail="Scheduled workouts only" />
       {summary.missedWorkout ? (
