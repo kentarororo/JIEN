@@ -5,6 +5,7 @@ import {
   activeRecordPredicate,
   localMealTimestamp,
   mealDateQueryKey,
+  mealNameAfterItemChange,
   tombstonePayload,
   validateMealEdit,
 } from './meal-record.ts';
@@ -103,4 +104,24 @@ test('repeat-meal target uses a valid back-fill day as the default and ignores f
 test('repeat-meal targets cross month and year boundaries on local calendar days (#29)', () => {
   assert.equal(resolveRepeatMealTarget(undefined, '2026-01-01').yesterday, '2025-12-31');
   assert.equal(resolveRepeatMealTarget(undefined, '2026-03-01').yesterday, '2026-02-28');
+});
+
+test('a meal title built from its foods follows the foods that remain (#144)', () => {
+  const foods = ['Lor mai kai (1 pc)', 'Soon kueh (1 pc, with chilli) x2', 'Kopi C (hot)'];
+  // Removing a food from an auto-named meal drops it from the title.
+  assert.equal(mealNameAfterItemChange(foods.join(', '), foods, [foods[0]!, foods[2]!]),
+    'Lor mai kai (1 pc), Kopi C (hot)');
+  // Down to one food: the title is that food.
+  assert.equal(mealNameAfterItemChange(foods.join(', '), foods, [foods[2]!]), 'Kopi C (hot)');
+  // A single-food meal renamed by editing the food follows the new name.
+  assert.equal(mealNameAfterItemChange('Barley (iced)', ['Barley (iced)'], ['Barley (iced, less sweet)']),
+    'Barley (iced, less sweet)');
+  // The draft joined untrimmed names ('Rice ,  Egg'); stored foods are trimmed. Still a match.
+  assert.equal(mealNameAfterItemChange('Rice ,  Egg', ['Rice', 'Egg'], ['Egg']), 'Egg');
+  // A title the person typed, or a fixed title, is never rewritten.
+  assert.equal(mealNameAfterItemChange('Post-gym lunch', foods, [foods[0]!]), null);
+  assert.equal(mealNameAfterItemChange('Quick add', ['Kaya toast', 'Kopi'], ['Kopi']), null);
+  // Nothing left, or nothing changed: keep the title.
+  assert.equal(mealNameAfterItemChange(foods.join(', '), foods, []), null);
+  assert.equal(mealNameAfterItemChange(foods.join(', '), foods, foods), null);
 });
