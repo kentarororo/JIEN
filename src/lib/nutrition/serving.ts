@@ -58,7 +58,68 @@ export function servingUnitOptions(value: string): string[] {
   return Array.from(new Set([definition.label, 'piece', 'bowl', 'plate', 'scoop', 'serving']));
 }
 
+/** Units a typed (manually entered) food can use, so a weighed food can be entered per 100 g (#73). */
+export const TYPED_FOOD_UNITS = ['serving', 'piece', 'bowl', 'plate', 'scoop', 'g', 'ml'] as const;
+
+export function typedFoodUnitOptions(value: string): string[] {
+  return Array.from(new Set<string>([...TYPED_FOOD_UNITS, unitDefinition(value).label]));
+}
+
+/**
+ * Quantity to show when a food moves to a different kind of unit (count ↔ weight ↔ volume).
+ * The calories stay as typed. The person's last typed amount is kept as it is; only an
+ * untouched default (1 serving, 100 g) moves to the new unit's default, so it never reads
+ * as 1 g carrying a whole serving.
+ */
+export function unitSwitchQuantity(currentQuantity: number, fromUnit: string, toUnit: string, typedByPerson = false): number {
+  const defaultFor = (unit: string) => unitDefinition(unit).dimension === 'count' ? 1 : 100;
+  if (!Number.isFinite(currentQuantity) || currentQuantity <= 0) return defaultFor(toUnit);
+  if (typedByPerson) return currentQuantity;
+  if (currentQuantity === defaultFor(fromUnit)) {
+    return defaultFor(toUnit);
+  }
+  return currentQuantity;
+}
+
 export const PORTION_MULTIPLIERS = [0.5, 1, 1.5, 2] as const;
+
+/**
+ * Read a typed portion (issue 77). Phones set to a comma-decimal locale give "0,75" from
+ * the decimal keypad, so a lone comma is a decimal point. "1,500" is left unread because
+ * it could mean 1.5 or 1500; the sheet then asks for a plain number instead of guessing.
+ * Returns null for anything that is not a positive number.
+ */
+export function parsePortionQuantity(text: string): number | null {
+  let clean = text.trim().replace(/\s+/g, '');
+  if (!clean) return null;
+  const comma = /^(\d*),(\d+)$/.exec(clean);
+  if (comma) {
+    const [, whole, fraction] = comma;
+    if (fraction!.length === 3 && whole !== '' && Number(whole) !== 0) return null;
+    clean = `${whole || '0'}.${fraction}`;
+  }
+  if (!/^(\d+\.?\d*|\.\d+)$/.test(clean)) return null;
+  const quantity = Number(clean);
+  return Number.isFinite(quantity) && quantity > 0 ? quantity : null;
+}
+
+/**
+ * What the portion chips multiply (issue 127). For a count unit (serving, bowl, piece)
+ * 1× is always one of that unit, so tapping 1× after a mis-tapped 2× goes back to one
+ * bowl. For grams or millilitres there is no "one", so the chips scale the saved amount
+ * and show the result before you tap.
+ */
+export function portionReference(savedQuantity: number, unit: string): number {
+  return unitDefinition(unit).dimension === 'count' ? 1 : savedQuantity;
+}
+
+export function portionChipLabel(multiplier: number, reference: number, unit: string): string {
+  const symbol = multiplier === 0.5 ? '½×' : multiplier === 1.5 ? '1½×' : `${multiplier}×`;
+  const result = multipliedPortion(reference, multiplier);
+  if (result == null) return symbol;
+  const label = unitDefinition(unit).label;
+  return `${symbol} · ${result} ${label}`;
+}
 
 export function multipliedPortion(referenceQuantity: number, multiplier: number): number | null {
   const quantity = referenceQuantity * multiplier;

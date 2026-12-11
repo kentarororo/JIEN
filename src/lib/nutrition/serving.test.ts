@@ -3,7 +3,12 @@ import test from 'node:test';
 
 import {
   convertServingQuantity,
+  parsePortionQuantity,
   multipliedPortion,
+  typedFoodUnitOptions,
+  unitSwitchQuantity,
+  portionChipLabel,
+  portionReference,
   PORTION_MULTIPLIERS,
   scaleServingMacros,
   servingScale,
@@ -34,4 +39,53 @@ test('offers natural count units and inline multipliers from the saved portion',
   assert.deepEqual(PORTION_MULTIPLIERS, [0.5, 1, 1.5, 2]);
   assert.equal(multipliedPortion(1.5, 0.5), 0.75);
   assert.equal(multipliedPortion(0, 2), null);
+});
+
+test('typed foods can use grams or millilitres, and a unit switch keeps an honest reference (#73)', () => {
+  assert.deepEqual(typedFoodUnitOptions('serving'), ['serving', 'piece', 'bowl', 'plate', 'scoop', 'g', 'ml']);
+  assert.deepEqual(typedFoodUnitOptions('grams'), ['serving', 'piece', 'bowl', 'plate', 'scoop', 'g', 'ml']);
+  assert.ok(typedFoodUnitOptions('cup').includes('cup'), 'an unusual saved unit stays selectable');
+  assert.deepEqual(servingUnitOptions('g'), ['g', 'oz', 'kg', 'lb'], 'catalogue foods keep same-kind units only');
+  // The untouched default (1 serving) becomes 100 g, never 1 g carrying the whole serving's calories.
+  assert.equal(unitSwitchQuantity(1, 'serving', 'g'), 100);
+  assert.equal(unitSwitchQuantity(100, 'g', 'serving'), 1);
+  assert.equal(unitSwitchQuantity(Number.NaN, 'serving', 'ml'), 100);
+  // A quantity the person typed is kept.
+  assert.equal(unitSwitchQuantity(250, 'serving', 'g'), 250);
+  // Weighed food then scales exactly: 100 g reference, 250 g portion.
+  assert.equal(servingScale(250, 'g', unitSwitchQuantity(1, 'serving', 'g'), 'g'), 2.5);
+  // Ken, 10 Dec: the person's last typed amount wins, even 1.
+  assert.equal(unitSwitchQuantity(1, 'serving', 'g', true), 1);
+  assert.equal(unitSwitchQuantity(100, 'g', 'bowl', true), 100);
+});
+
+test('portion chips on a logged bowl go back to one bowl after a mis-tapped 2x (#127)', () => {
+  const reference = portionReference(2, 'bowl');
+  assert.equal(reference, 1);
+  assert.equal(multipliedPortion(reference, 1), 1);
+  assert.equal(portionChipLabel(1, reference, 'bowl'), '1× · 1 bowl');
+  assert.equal(portionChipLabel(0.5, reference, 'serving'), '½× · 0.5 serving');
+});
+
+test('gram portions scale the saved amount and show the result on the chip (#127)', () => {
+  const reference = portionReference(200, 'g');
+  assert.equal(reference, 200);
+  assert.equal(portionChipLabel(1.5, reference, 'g'), '1½× · 300 g');
+});
+
+test('typed portions accept a comma decimal from the phone keypad (#77)', () => {
+  assert.equal(parsePortionQuantity('0,75'), 0.75);
+  assert.equal(parsePortionQuantity('1,5'), 1.5);
+  assert.equal(parsePortionQuantity(',5'), 0.5);
+  assert.equal(parsePortionQuantity('0,125'), 0.125);
+  assert.equal(parsePortionQuantity(' 1.5 '), 1.5);
+  assert.equal(parsePortionQuantity('2'), 2);
+  assert.equal(parsePortionQuantity('.5'), 0.5);
+  assert.equal(parsePortionQuantity('3.'), 3);
+});
+
+test('a portion that is not a positive number is not read as 0 (#77)', () => {
+  for (const text of ['', '  ', 'o.5', '0', '0,0', '-1', '1,500', '1.2.3', '1,2,3', '1/2', 'abc', '1e3']) {
+    assert.equal(parsePortionQuantity(text), null, text);
+  }
 });

@@ -38,6 +38,8 @@ import {
   scaleServingMacros,
   servingScale,
   servingUnitOptions,
+  typedFoodUnitOptions,
+  unitSwitchQuantity,
   type ServingMacros,
 } from '@/lib/nutrition/serving';
 import { radii, spacing, typography, useJienTheme } from '@/theme';
@@ -62,10 +64,20 @@ import {
 } from '@/lib/meal-draft';
 import { buildRepeatMealDraft } from '@/lib/nutrition/meal-template';
 import { photoReviewLabel } from '@/lib/nutrition/photo-review';
+import { barcodeLookupFailure, foodSearchFailure } from '@/lib/nutrition/lookup-failure';
 
 type DraftFood = MealDraftFood;
 
 type CameraMode = 'barcode' | 'photo' | null;
+type LookupNotice = { kind: 'barcode' | 'search'; message: string };
+
+/** The web app hears the browser's `online` event, so an offline lookup can run itself again. */
+const RETRIES_WHEN_ONLINE = Platform.OS === 'web';
+
+function deviceOnline(): boolean | null {
+  if (Platform.OS !== 'web' || typeof navigator === 'undefined' || typeof navigator.onLine !== 'boolean') return null;
+  return navigator.onLine;
+}
 const emptyFood = (): DraftFood => ({
   key: Crypto.randomUUID(), catalogId: null, name: '', quantity: '1', unit: 'serving',
   calories: '', protein: '', carbs: '', fat: '', fibre: '', source: 'manual', sourceLabel: null, confidence: null,
@@ -122,6 +134,8 @@ export default function NewMealScreen() {
   }>>([]);
   const [barcodeValue, setBarcodeValue] = useState('');
   const [toolMessage, setToolMessage] = useState<string | null>(null);
+  const [lookupNotice, setLookupNotice] = useState<LookupNotice | null>(null);
+  const retryWhenOnlineRef = useRef<{ kind: LookupNotice['kind']; run: () => void } | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [draftOwnerUserId, setDraftOwnerUserId] = useState<string | null>(null);
@@ -144,6 +158,22 @@ export default function NewMealScreen() {
   const addBlankFood = useCallback(() => {
     setFoods((current) => [...current, emptyFood()]);
   }, []);
+
+  useEffect(() => {
+    if (!RETRIES_WHEN_ONLINE || typeof window === 'undefined' || typeof window.addEventListener !== 'function') return;
+    const retryPendingLookup = () => {
+      const retry = retryWhenOnlineRef.current;
+      retryWhenOnlineRef.current = null;
+      retry?.run();
+    };
+    window.addEventListener('online', retryPendingLookup);
+    return () => window.removeEventListener('online', retryPendingLookup);
+  }, []);
+
+  const clearLookupNotice = (kind: LookupNotice['kind']) => {
+    if (retryWhenOnlineRef.current?.kind === kind) retryWhenOnlineRef.current = null;
+    setLookupNotice((current) => (current?.kind === kind ? null : current));
+  };
 
   useEffect(() => {
     if (process.env.EXPO_OS !== 'web') return;
@@ -295,7 +325,10 @@ export default function NewMealScreen() {
     setFoods((current) => current.map((food) => food.key === key ? { ...food, [field]: value } : food));
   };
 
+  // Rows whose quantity the person typed: a unit switch keeps their amount as it is.
+  const typedQuantityKeys = useRef(new Set<string>());
   const updateQuantity = (key: string, value: string) => {
+    typedQuantityKeys.current.add(key);
     setFormError(null);
     setFoods((current) => current.map((food) => {
       if (food.key !== key) return food;
@@ -314,10 +347,14 @@ export default function NewMealScreen() {
       if (converted != null) {
         return { ...food, unit: value, quantity: formatFoodNumber(converted) };
       }
+      // A different kind of unit (1 serving → g): keep the typed calories and macros as the
+      // reference for the new unit's quantity, so later quantity changes scale from there.
+      const quantity = unitSwitchQuantity(currentQuantity, food.unit, value, typedQuantityKeys.current.has(food.key));
       return {
         ...food,
         unit: value,
-        referenceQuantity: Number.isFinite(currentQuantity) && currentQuantity > 0 ? currentQuantity : 1,
+        quantity: formatFoodNumber(quantity),
+        referenceQuantity: quantity,
         referenceUnit: value,
         referenceMacros: currentMacros(food),
       };
@@ -378,6 +415,7 @@ export default function NewMealScreen() {
     }
     setSearching(true);
     setToolMessage(null);
+    clearLookupNotice('search');
     const localItems = await searchLocalFoodCatalog(db, cleanQuery, 12).catch(() => []);
     try {
       const onlineItems = await searchFoodDatabase(cleanQuery);
@@ -393,12 +431,21 @@ export default function NewMealScreen() {
         // Search results remain usable if the optional local cache write fails.
       }
     } catch (cause) {
-      const message = cause instanceof Error ? cause.message : 'Online food search is unavailable.';
+      const failure = foodSearchFailure(cause, {
+        online: deviceOnline(),
+        retriesWhenOnline: RETRIES_WHEN_ONLINE,
+        localMatches: localItems.length,
+      });
       setResults(localItems);
-      setNoMatchQuery(localItems.length ? null : cleanQuery);
-      setToolMessage(localItems.length
-        ? `${message} ${localItems.length} local ${localItems.length === 1 ? 'match remains' : 'matches remain'} available.`
-        : `${message} You can still create a private food below.`);
+      if (failure.offline) {
+        // Offline is not "no such food": don't offer to create one, say what happened instead.
+        setNoMatchQuery(null);
+        setLookupNotice({ kind: 'search', message: failure.message });
+        retryWhenOnlineRef.current = RETRIES_WHEN_ONLINE ? { kind: 'search', run: () => void runDatabaseSearch() } : null;
+      } else {
+        setNoMatchQuery(localItems.length ? null : cleanQuery);
+        setToolMessage(failure.message);
+      }
     } finally {
       setSearching(false);
     }
@@ -570,6 +617,7 @@ export default function NewMealScreen() {
     if (cameraBusy) return false;
     setCameraBusy(true);
     if (!fromCamera) setToolMessage(null);
+    clearLookupNotice('barcode');
     try {
       const localItems = await lookupLocalFoodBarcode(db, value);
       const items = localItems.length ? localItems : await lookupFoodBarcode(value);
@@ -585,9 +633,14 @@ export default function NewMealScreen() {
       setBarcodeStatus(`${items[0].name} added.`);
       return true;
     } catch (cause) {
-      const message = cause instanceof Error ? cause.message : 'Could not look up that barcode.';
-      setToolMessage(message);
-      if (fromCamera) setBarcodeStatus(message);
+      const failure = barcodeLookupFailure(cause, { online: deviceOnline(), retriesWhenOnline: RETRIES_WHEN_ONLINE });
+      if (failure.offline) {
+        setLookupNotice({ kind: 'barcode', message: failure.message });
+        retryWhenOnlineRef.current = RETRIES_WHEN_ONLINE ? { kind: 'barcode', run: () => void lookupBarcode(value, fromCamera) } : null;
+      } else {
+        setToolMessage(failure.message);
+      }
+      if (fromCamera) setBarcodeStatus(failure.message);
       return false;
     } finally {
       setCameraBusy(false);
@@ -890,7 +943,7 @@ export default function NewMealScreen() {
       {draftWarning ? <View accessibilityRole="alert" style={[styles.message, { backgroundColor: colors.warningSoft }]}><AppText style={{ color: colors.warning }}>{draftWarning}</AppText></View> : null}
       <Card style={styles.discoveryCard}>
         <View style={styles.discoveryHeader}><View style={styles.flex}><AppText style={styles.sectionTitle}>Add food</AppText><AppText style={{ color: colors.textMuted }}>Search, scan or take a photo. No meal name needed.</AppText></View></View>
-        <Field label="Food search" value={query} onChangeText={(value) => { setQuery(value); setNoMatchQuery(null); }} placeholder="Try chicken, rice, yogurt…" returnKeyType="search" onSubmitEditing={() => void runDatabaseSearch()} />
+        <Field label="Food search" value={query} onChangeText={(value) => { setQuery(value); setNoMatchQuery(null); clearLookupNotice('search'); }} placeholder="Try chicken, rice, yogurt…" returnKeyType="search" onSubmitEditing={() => void runDatabaseSearch()} />
         <View style={styles.toolActions}>
           <Button label="Search food database" onPress={() => void runDatabaseSearch()} busy={searching} variant="secondary" />
           <Button label="Scan barcode" onPress={() => void openCamera('barcode')} variant="secondary" />
@@ -929,9 +982,10 @@ export default function NewMealScreen() {
           )}
         </View>
         <View style={styles.barcodeRow}>
-          <Field label="Barcode number" value={barcodeValue} onChangeText={setBarcodeValue} placeholder="Enter if camera scanning is unavailable" keyboardType="number-pad" returnKeyType="search" onSubmitEditing={() => void lookupBarcode()} containerStyle={styles.flex} />
+          <Field label="Barcode number" value={barcodeValue} onChangeText={(value) => { setBarcodeValue(value); clearLookupNotice('barcode'); }} placeholder="Enter if camera scanning is unavailable" keyboardType="number-pad" returnKeyType="search" onSubmitEditing={() => void lookupBarcode()} containerStyle={styles.flex} />
           <Button label="Look up barcode" onPress={() => void lookupBarcode()} busy={cameraBusy} variant="secondary" />
         </View>
+        {lookupNotice ? <View accessibilityRole="alert" style={[styles.message, { backgroundColor: colors.warningSoft }]}><AppText style={{ color: colors.warning }}>{lookupNotice.message}</AppText></View> : null}
         {barcodeValue.trim() ? <Button label="Create food with this barcode" variant="quiet" onPress={() => beginPrivateFood(barcodeValue)} /> : null}
 
         {results.length ? (
@@ -1157,7 +1211,7 @@ export default function NewMealScreen() {
             <Field label="Quantity" value={food.quantity} onChangeText={(value) => updateQuantity(food.key, value)} keyboardType="decimal-pad" containerStyle={styles.quantityField} />
             <View style={styles.unitSection}>
               <AppText style={styles.unitLabel}>Unit</AppText>
-              <View style={styles.typeWrap}>{servingUnitOptions(food.unit).map((unit) => <Pill key={unit} label={unit} active={food.unit === unit} onPress={() => updateUnit(food.key, unit)} />)}</View>
+              <View style={styles.typeWrap}>{(isTypedFood(food) ? typedFoodUnitOptions(food.unit) : servingUnitOptions(food.unit)).map((unit) => <Pill key={unit} label={unit} active={food.unit === unit} onPress={() => updateUnit(food.key, unit)} />)}</View>
             </View>
           </View>
           <View style={styles.typeWrap}>{PORTION_MULTIPLIERS.map((multiplier) => <Pill key={multiplier}
@@ -1343,6 +1397,8 @@ function readFileAsDataUrl(file: Blob): Promise<string> {
 }
 
 const isBlankFood = isBlankMealDraftFood;
+/** Typed foods have no catalogue serving to protect, so they may switch between counts, g and ml. */
+const isTypedFood = (food: DraftFood) => food.catalogId == null && food.source === 'manual';
 
 function MealSummaryMetric({ label, value }: { label: string; value: string }) {
   const { colors } = useJienTheme();
