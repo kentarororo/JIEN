@@ -9,6 +9,7 @@ import {
   activeRecordPredicate,
   calculateMealTotals,
   mealDateQueryKey,
+  mealNameAfterItemChange,
   tombstonePayload,
   validateMealEdit,
 } from '@/lib/nutrition/meal-record';
@@ -413,7 +414,13 @@ export async function updateMeal(
      ORDER BY sort_order`,
     [mealId],
   );
-  const validated = validateMealEdit(input);
+  const edited = validateMealEdit(input);
+  // A title built from the foods follows them when foods are removed or renamed (#144);
+  // a title the person changed in this edit, or typed before, is kept as it is.
+  const rebuiltName = edited.name === meal.name.trim()
+    ? mealNameAfterItemChange(meal.name, currentItems.map((item) => item.name), edited.items.map((item) => item.name))
+    : null;
+  const validated = rebuiltName ? { ...edited, name: rebuiltName } : edited;
   const currentById = new Map(currentItems.map((item) => [item.id, item]));
   const now = new Date().toISOString();
   const prepared = validated.items.map((item, sortOrder) => {
