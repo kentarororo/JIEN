@@ -129,6 +129,9 @@ test('Add to day names the first started row it cannot save and what that row is
   });
   assert.equal(firstMealDraftRowNeedingAttention([oats, { ...eggWhites, name: '', calories: '104' }])?.message,
     'Food 2 needs a name and protein.');
+  // A fraction or comma decimal the save accepts is never flagged (#101).
+  assert.equal(firstMealDraftRowNeedingAttention([{ ...oats, quantity: '1/2' }]), null);
+  assert.equal(firstMealDraftRowNeedingAttention([{ ...oats, quantity: '0,5' }]), null);
   assert.equal(firstMealDraftRowNeedingAttention([{ ...oats, quantity: '0' }])?.message,
     'Food 1 (Rolled oats, dry) needs a quantity above 0.');
   assert.equal(firstMealDraftRowNeedingAttention([{ ...oats, fat: '-1' }])?.message,

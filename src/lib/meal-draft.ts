@@ -1,4 +1,5 @@
 import { parsePhotoReview, type PhotoReview } from './nutrition/photo-review';
+import { parsePortionQuantity } from './nutrition/serving';
 
 export type MealDraftType = 'breakfast' | 'lunch' | 'dinner' | 'snack' | 'other';
 
@@ -136,7 +137,8 @@ export function firstMealDraftRowNeedingAttention(
     const missing: string[] = [];
     const invalid: string[] = [];
     if (!food.name.trim()) missing.push('a name');
-    const quantity = Number(food.quantity);
+    // Same reader as the save, so 1/2 or 0,5 never counts as a bad quantity here.
+    const quantity = parsePortionQuantity(food.quantity) ?? Number.NaN;
     if (!food.quantity.trim()) missing.push('a quantity');
     else if (!Number.isFinite(quantity) || quantity <= 0) invalid.push('quantity');
     for (const [label, value, required] of [
@@ -184,7 +186,7 @@ export function summarizeMealDraft(foods: MealDraftFood[]): MealDraftSummary {
       summary.blankFoodCount += 1;
       continue;
     }
-    const quantity = Number(food.quantity);
+    const quantity = parsePortionQuantity(food.quantity) ?? Number.NaN;
     const caloriesKcal = Number(food.calories);
     const proteinG = Number(food.protein);
     const carbohydrateG = food.carbs.trim() ? Number(food.carbs) : 0;

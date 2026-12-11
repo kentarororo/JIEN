@@ -41,6 +41,8 @@ import {
   typedFoodUnitOptions,
   unitSwitchQuantity,
   type ServingMacros,
+  parsePortionQuantity,
+  roundScaledMacros,
 } from '@/lib/nutrition/serving';
 import { radii, spacing, typography, useJienTheme } from '@/theme';
 import { dayRouteParams, formatShortDate, localTimestampForDate, toLocalDateKey } from '@/lib/time';
@@ -343,7 +345,7 @@ export default function NewMealScreen() {
     setFormError(null);
     setFoods((current) => current.map((food) => {
       if (food.key !== key) return food;
-      const scale = servingScale(Number(value), food.unit, food.referenceQuantity, food.referenceUnit);
+      const scale = servingScale(typedQuantity(value), food.unit, food.referenceQuantity, food.referenceUnit);
       if (scale == null) return { ...food, quantity: value };
       return { ...food, quantity: value, ...macroStrings(scaleServingMacros(food.referenceMacros, scale)) };
     }));
@@ -353,7 +355,7 @@ export default function NewMealScreen() {
     setFormError(null);
     setFoods((current) => current.map((food) => {
       if (food.key !== key || food.unit === value) return food;
-      const currentQuantity = Number(food.quantity);
+      const currentQuantity = typedQuantity(food.quantity);
       const converted = convertServingQuantity(currentQuantity, food.unit, value);
       if (converted != null) {
         return { ...food, unit: value, quantity: formatFoodNumber(converted) };
@@ -390,7 +392,7 @@ export default function NewMealScreen() {
       if (food.key !== key) return food;
       const next = { ...food, [field]: value };
       const numeric = Number(value);
-      const scale = servingScale(Number(food.quantity), food.unit, food.referenceQuantity, food.referenceUnit);
+      const scale = servingScale(typedQuantity(food.quantity), food.unit, food.referenceQuantity, food.referenceUnit);
       if (!Number.isFinite(numeric) || scale == null || scale <= 0) return next;
       const referenceKey = macroReferenceKey(field);
       return {
@@ -548,7 +550,7 @@ export default function NewMealScreen() {
         brand: food.brand,
         barcode: food.barcode,
         isShared,
-        servingQuantity: Number(food.quantity),
+        servingQuantity: typedQuantity(food.quantity),
         servingUnit: food.unit,
         caloriesKcal: Number(food.calories),
         proteinG: Number(food.protein),
@@ -912,7 +914,7 @@ export default function NewMealScreen() {
       const completedFoods = foods.filter((food) => !isBlankFood(food));
       const items = completedFoods.map((food) => ({
         name: food.name,
-        quantity: Number(food.quantity),
+        quantity: typedQuantity(food.quantity),
         unit: food.unit,
         caloriesKcal: Number(food.calories),
         proteinG: Number(food.protein),
@@ -1256,7 +1258,14 @@ export default function NewMealScreen() {
             inputRef={(input) => { foodInputRefs.current[food.key] = input; }}
           />
           <View style={styles.portionSection}>
-            <Field label="Quantity" value={food.quantity} onChangeText={(value) => updateQuantity(food.key, value)} keyboardType="decimal-pad" containerStyle={styles.quantityField} />
+            <Field
+              label="Quantity"
+              value={food.quantity}
+              onChangeText={(value) => updateQuantity(food.key, value)}
+              keyboardType="decimal-pad"
+              containerStyle={styles.quantityField}
+              hint={food.quantity.trim() && parsePortionQuantity(food.quantity) == null ? 'Type the amount as a number, like 0.5 or 1/2.' : undefined}
+            />
             <View style={styles.unitSection}>
               <AppText style={styles.unitLabel}>Unit</AppText>
               <View style={styles.typeWrap}>{(isTypedFood(food) ? typedFoodUnitOptions(food.unit) : servingUnitOptions(food.unit)).map((unit) => <Pill key={unit} label={unit} active={food.unit === unit} onPress={() => updateUnit(food.key, unit)} />)}</View>
@@ -1264,7 +1273,7 @@ export default function NewMealScreen() {
           </View>
           <View style={styles.typeWrap}>{PORTION_MULTIPLIERS.map((multiplier) => <Pill key={multiplier}
             label={multiplier === 0.5 ? '½×' : multiplier === 1.5 ? '1½×' : `${multiplier}×`}
-            active={food.unit === food.referenceUnit && Number(food.quantity) === multipliedPortion(food.referenceQuantity, multiplier)}
+            active={food.unit === food.referenceUnit && typedQuantity(food.quantity) === multipliedPortion(food.referenceQuantity, multiplier)}
             onPress={() => usePortionMultiplier(food, multiplier)} />)}</View>
           <AppText style={[styles.autoNote, { color: colors.textMuted }]}>Changing the quantity scales calories and macros automatically. Changing compatible units keeps the same physical portion.</AppText>
           <View style={styles.fieldGrid}>
@@ -1369,7 +1378,14 @@ function toDraftFood(item: FoodCatalogItem): DraftFood {
   };
 }
 
-function macroStrings(macros: ServingMacros): Pick<DraftFood, 'calories' | 'protein' | 'carbs' | 'fat' | 'fibre'> {
+/** A typed quantity as a number: "0,5", "1/2" and "1½" included (issue 101). NaN when unreadable. */
+function typedQuantity(text: string): number {
+  return parsePortionQuantity(text) ?? Number(text.trim() || Number.NaN);
+}
+
+function macroStrings(scaled: ServingMacros): Pick<DraftFood, 'calories' | 'protein' | 'carbs' | 'fat' | 'fibre'> {
+  // Shown as saved: whole kcal and grams to one decimal (issue 109).
+  const macros = roundScaledMacros(scaled);
   return {
     calories: formatFoodNumber(macros.caloriesKcal),
     protein: formatFoodNumber(macros.proteinG),
