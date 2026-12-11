@@ -12,7 +12,10 @@ permissions:
   contents: read
 
 concurrency:
-  group: e2e-${{ github.ref }}
+  # A new commit or a needs-test label replaces the run in progress. Any other label
+  # (needs-ken after a verdict, agent:*) gets a group of its own, so relabelling a PR
+  # no longer cancels a browser run that is halfway through.
+  group: ${{ github.event.action == 'labeled' && github.event.label.name != 'needs-test' && format('e2e-label-{0}', github.run_id) || format('e2e-{0}', github.ref) }}
   cancel-in-progress: true
 
 jobs:
