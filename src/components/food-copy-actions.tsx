@@ -3,9 +3,10 @@ import { Modal, Pressable, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AppText, Button, Card, Screen, ScreenHeading, StatePanel } from '@/components/ui';
-import { copyFoodHistoryToDay, getLatestFoodCopyMeal, listRecentFoodCopyDays, type FoodCopyDay, type FoodCopyMeal } from '@/lib/db';
+import { copyFoodHistoryToDay, getLatestFoodCopyMeal, listRecentFoodCopyDays, type FoodCopyDay, type PreviousFoodCopyMeal } from '@/lib/db';
 import { useSQLiteContext } from '@/lib/db/database-context';
-import { shiftLocalDateKey } from '@/lib/time';
+import { describePreviousFoodCopyMeal, foodCopyEmptyMessage } from '@/lib/nutrition/food-copy';
+import { shiftLocalDateKey, toLocalDateKey } from '@/lib/time';
 import { radii, spacing, useJienTheme } from '@/theme';
 
 export function FoodCopyActions({
@@ -21,7 +22,7 @@ export function FoodCopyActions({
   const db = useSQLiteContext();
   const { colors } = useJienTheme();
   const [days, setDays] = useState<FoodCopyDay[]>([]);
-  const [previousMeal, setPreviousMeal] = useState<FoodCopyMeal | null>(null);
+  const [previousMeal, setPreviousMeal] = useState<PreviousFoodCopyMeal | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -45,6 +46,8 @@ export function FoodCopyActions({
     return () => { active = false; };
   }, [date, db]);
   const yesterday = days.find((day) => day.date === shiftLocalDateKey(date, -1));
+  const previousMealText = previousMeal ? describePreviousFoodCopyMeal(previousMeal, toLocalDateKey()) : null;
+  const emptyMessage = loading ? null : foodCopyEmptyMessage(days.length > 0, Boolean(previousMeal));
   const chosenDay = days.find((day) => day.date === selectedDate) ?? null;
   const selectedItems = useMemo(() => chosenDay?.items.filter((item) => selectedIds.includes(item.id)) ?? [], [chosenDay, selectedIds]);
   const copy = async (input: { sourceDate?: string; mealId?: string; itemIds?: string[] }, label: string) => {
@@ -68,11 +71,13 @@ export function FoodCopyActions({
     </View>
     {loading ? <AppText style={{ color: colors.textMuted }}>Reading past food…</AppText> : null}
     {error ? <AppText accessibilityRole="alert" style={{ color: colors.danger }}>{error}</AppText> : null}
-    {!loading && !days.length ? <AppText style={{ color: colors.textMuted }}>No earlier food is available to copy.</AppText> : null}
+    {emptyMessage ? <AppText style={{ color: colors.textMuted }}>{emptyMessage}</AppText> : null}
+    {previousMealText ? <AppText style={{ color: colors.textMuted }}>{previousMealText.line}</AppText> : null}
     <View style={styles.actions}>
       <Button label="Copy yesterday" onPress={() => yesterday && void copy({ sourceDate: yesterday.date }, 'yesterday')}
         busy={busy && Boolean(yesterday)} disabled={busy || !yesterday} variant="secondary" />
-      <Button label="Copy previous meal" onPress={() => previousMeal && void copy({ mealId: previousMeal.id }, previousMeal.name)}
+      <Button label="Copy previous meal"
+        onPress={() => previousMeal && previousMealText && void copy({ mealId: previousMeal.id }, previousMealText.source)}
         disabled={busy || !previousMeal} variant="secondary" />
       <Button label="Choose past food" onPress={() => changeOpen(true)} disabled={busy || !days.length} variant="quiet" />
     </View>
