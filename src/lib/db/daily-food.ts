@@ -2,7 +2,7 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 
 import { localTimestampForDate, toLocalDateKey } from '../time';
 import { buildFoodCopyMeals, type FoodCopyRow } from '../nutrition/food-copy';
-import { mealDateQueryKey } from '../nutrition/meal-record';
+import { mealDateQueryKey, mealNameAfterItemChange } from '../nutrition/meal-record';
 import { servingScale } from '../nutrition/serving';
 import { withExclusiveTransaction } from './exclusive-transaction';
 import { enqueueUpsert } from './sync-queue';
@@ -230,16 +230,25 @@ export async function removeDailyFoodItem(db: SQLiteDatabase, itemId: string): P
   await withExclusiveTransaction(db, async (tx) => {
     const row = await activeFood(tx, itemId);
     const now = new Date().toISOString();
+    const activeNames = 'SELECT id, name FROM food_items WHERE meal_id = ? AND deleted_at IS NULL ORDER BY sort_order, created_at';
+    const before = await tx.getAllAsync<{ id: string; name: string }>(activeNames, [row.meal_id]);
     await tx.runAsync('UPDATE food_items SET deleted_at = ?, updated_at = ?, client_updated_at = ? WHERE id = ?', [now, now, now, itemId]);
     await enqueueUpsert(tx, 'food_items', itemId, { ...foodPayload(row), client_updated_at: now, deleted_at: now });
-    const remaining = await tx.getFirstAsync<{ count: number }>('SELECT COUNT(*) AS count FROM food_items WHERE meal_id = ? AND deleted_at IS NULL', [row.meal_id]);
-    if (remaining?.count === 0) {
+    const remaining = before.filter((food) => food.id !== itemId);
+    const meal = await tx.getFirstAsync<Record<string, unknown> & { name: string }>(
+      'SELECT id, name, type, eaten_on, eaten_at, source, notes, is_user_edited, created_at FROM meals WHERE id = ?', [row.meal_id],
+    );
+    if (remaining.length === 0) {
       // An empty container must not appear as a meal in Calendar or reminders.
-      const meal = await tx.getFirstAsync<Record<string, unknown>>(
-        'SELECT id, name, type, eaten_on, eaten_at, source, notes, is_user_edited, created_at FROM meals WHERE id = ?', [row.meal_id],
-      );
       await tx.runAsync('UPDATE meals SET deleted_at = ?, updated_at = ?, client_updated_at = ? WHERE id = ?', [now, now, now, row.meal_id]);
       await enqueueUpsert(tx, 'meals', row.meal_id, { ...meal, is_user_edited: Boolean(meal?.is_user_edited), client_updated_at: now, deleted_at: now });
+      return;
+    }
+    // A title built from the foods must not keep naming the one just removed (#144).
+    const nextName = meal ? mealNameAfterItemChange(meal.name, before.map((food) => food.name), remaining.map((food) => food.name)) : null;
+    if (meal && nextName) {
+      await tx.runAsync('UPDATE meals SET name = ?, updated_at = ?, client_updated_at = ? WHERE id = ?', [nextName, now, now, row.meal_id]);
+      await enqueueUpsert(tx, 'meals', row.meal_id, { ...meal, name: nextName, is_user_edited: Boolean(meal.is_user_edited), client_updated_at: now, deleted_at: null });
     }
   });
 }
