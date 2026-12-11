@@ -443,6 +443,40 @@ test('main-thread database persists committed work and isolates delayed transact
     await database.execAsync('PRAGMA user_version = 19;');
     await migrateDatabase(database);
     assert.equal(await sgCount(), SINGAPORE_FOOD_ESTIMATES.length, 'the v21 upgrade should add the SG starter set to an existing database');
+    // Catalogue releases reach existing v21 devices without a schema bump (#121).
+    const sgRows = () => database.getAllAsync<{ id: string; calories_kcal: number; updated_at: string; last_used_at: string | null }>(
+      `SELECT id, calories_kcal, updated_at, last_used_at FROM food_catalog_cache WHERE source = 'sg_estimate' ORDER BY id`,
+    );
+    const lastSgIds = SINGAPORE_FOOD_ESTIMATES.slice(-3).map((food) => food.id);
+    const editedId = SINGAPORE_FOOD_ESTIMATES[0]!.id;
+    await database.runAsync(`UPDATE food_catalog_cache SET calories_kcal = 777, last_used_at = '2026-01-02T03:04:05.000Z' WHERE id = ?`, [editedId]);
+    const beforeRefresh = await sgRows();
+    const foodItemsBefore = (await database.getFirstAsync<{ count: number }>('SELECT COUNT(*) AS count FROM food_items'))?.count;
+    const privateFoodsBefore = (await database.getFirstAsync<{ count: number }>('SELECT COUNT(*) AS count FROM private_foods'))?.count;
+    await database.runAsync(`DELETE FROM food_catalog_cache WHERE id IN (${lastSgIds.map(() => '?').join(',')})`, lastSgIds);
+    assert.equal(await sgCount(), SINGAPORE_FOOD_ESTIMATES.length - 3);
+    // A failed insert rolls every addition back, then the next startup retries.
+    await database.execAsync(`CREATE TEMP TRIGGER reject_sg_refresh BEFORE INSERT ON food_catalog_cache
+      WHEN NEW.id = '${lastSgIds[2]}' BEGIN SELECT RAISE(ABORT, 'forced SG refresh failure'); END;`);
+    await assert.rejects(() => migrateDatabase(database), /forced SG refresh failure/);
+    assert.equal(await sgCount(), SINGAPORE_FOOD_ESTIMATES.length - 3, 'a failed refresh leaves no partial additions');
+    await database.execAsync('DROP TRIGGER reject_sg_refresh;');
+    await migrateDatabase(database);
+    assert.equal(await sgCount(), SINGAPORE_FOOD_ESTIMATES.length, 'the next startup restores the missing foods');
+    assert.deepEqual(
+      (await sgRows()).filter((row) => !lastSgIds.includes(row.id)),
+      beforeRefresh.filter((row) => !lastSgIds.includes(row.id)),
+      'existing rows keep their nutrition edits, usage timestamps and updated_at',
+    );
+    const editedRow = (await sgRows()).find((row) => row.id === editedId);
+    assert.equal(editedRow?.calories_kcal, 777, 'a refresh never overwrites an edited estimate');
+    const afterRefresh = await sgRows();
+    await migrateDatabase(database);
+    assert.deepEqual(await sgRows(), afterRefresh, 'repeated startup changes nothing');
+    assert.equal((await database.getFirstAsync<{ count: number }>('SELECT COUNT(*) AS count FROM food_items'))?.count, foodItemsBefore, 'logged meal snapshots are untouched');
+    assert.equal((await database.getFirstAsync<{ count: number }>('SELECT COUNT(*) AS count FROM private_foods'))?.count, privateFoodsBefore, 'private foods are untouched');
+    await database.runAsync(`UPDATE food_catalog_cache SET calories_kcal = ?, last_used_at = NULL WHERE id = ?`,
+      [SINGAPORE_FOOD_ESTIMATES[0]!.caloriesKcal, editedId]);
     const chickenRiceMeta = await database.getFirstAsync<{ metadata_json: string; brand: string }>(
       `SELECT metadata_json, brand FROM food_catalog_cache WHERE id = 'sg-estimate-chicken-rice-steamed'`,
     );
