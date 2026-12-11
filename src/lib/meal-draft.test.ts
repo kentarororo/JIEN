@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+  findMealDraftDuplicate,
   mealDraftContext,
   mealDraftHasContent,
   mealDraftStorageKey,
@@ -95,4 +96,22 @@ test('live meal summary matches the durable save boundary and ignores untouched 
       fibreG: 4,
     },
   });
+});
+
+test('adding a food that is already in the meal finds the existing row by food or barcode', () => {
+  const bar = { ...draft().foods[0]!, key: 'bar', catalogId: 'off:123', name: 'Protein bar', barcode: '9310000000001', source: 'imported' as const };
+  const rice = { ...draft().foods[0]!, key: 'rice', catalogId: 'starter:rice', name: 'White rice', barcode: '', source: 'manual' as const };
+  const foods = [rice, bar];
+
+  // The same barcode looked up twice (#72), whether the second lookup came back with the same id or not.
+  assert.deepEqual(findMealDraftDuplicate(foods, { id: 'off:123', barcode: '9310000000001' }), { food: bar, index: 1 });
+  assert.deepEqual(findMealDraftDuplicate(foods, { id: 'local:abc', barcode: ' 9310000000001 ' }), { food: bar, index: 1 });
+  // The same search result tapped twice.
+  assert.deepEqual(findMealDraftDuplicate(foods, { id: 'starter:rice', barcode: null }), { food: rice, index: 0 });
+  // A different food, an empty barcode, or a history row with no catalogue id is new.
+  assert.equal(findMealDraftDuplicate(foods, { id: 'starter:egg', barcode: '' }), null);
+  assert.equal(findMealDraftDuplicate(foods, { id: 'history:white-rice', barcode: null }), null);
+  // Photo estimates are never treated as repeats.
+  assert.equal(findMealDraftDuplicate(foods, { id: 'starter:rice', source: 'ai_photo' }), null);
+  assert.equal(findMealDraftDuplicate([{ ...rice, source: 'ai_photo' }], { id: 'starter:rice' }), null);
 });

@@ -54,6 +54,7 @@ import {
   type PendingMealPhoto,
 } from '@/lib/meal-photo-flow';
 import {
+  findMealDraftDuplicate,
   mealDraftContext,
   mealDraftHasContent,
   mealDraftStorageKey,
@@ -134,6 +135,8 @@ export default function NewMealScreen() {
   }>>([]);
   const [barcodeValue, setBarcodeValue] = useState('');
   const [toolMessage, setToolMessage] = useState<string | null>(null);
+  // A food someone tried to add while it was already in the meal, held until they choose.
+  const [repeatFood, setRepeatFood] = useState<{ item: FoodCatalogItem; existingKey: string } | null>(null);
   const [lookupNotice, setLookupNotice] = useState<LookupNotice | null>(null);
   const retryWhenOnlineRef = useRef<{ kind: LookupNotice['kind']; run: () => void } | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
@@ -155,6 +158,11 @@ export default function NewMealScreen() {
     [date, photoJob, templateMealId],
   );
   const draftSummary = useMemo(() => summarizeMealDraft(foods), [foods]);
+  const repeatNotice = useMemo(() => {
+    if (!repeatFood) return null;
+    const index = foods.findIndex((food) => food.key === repeatFood.existingKey);
+    return index < 0 ? null : { item: repeatFood.item, position: index + 1 };
+  }, [foods, repeatFood]);
   const addBlankFood = useCallback(() => {
     setFoods((current) => [...current, emptyFood()]);
   }, []);
@@ -389,7 +397,17 @@ export default function NewMealScreen() {
     }));
   };
 
-  const addCatalogFood = async (item: FoodCatalogItem) => {
+  /** Adds a food to the meal. Returns false when it was already there and nothing was added. */
+  const addCatalogFood = async (item: FoodCatalogItem, addAgain = false): Promise<boolean> => {
+    setRepeatFood(null);
+    const existing = addAgain ? null : findMealDraftDuplicate(foods, item);
+    if (existing) {
+      setQuery('');
+      setResults([]);
+      setToolMessage(null);
+      setRepeatFood({ item, existingKey: existing.food.key });
+      return false;
+    }
     const draft = toDraftFood(item);
     setFoods((current) => current.length === 1 && isBlankFood(current[0]!) ? [draft] : [...current, draft]);
     if (draft.brand?.trim() || draft.barcode?.trim()) {
@@ -405,6 +423,7 @@ export default function NewMealScreen() {
         // Usage ranking is best-effort and must never undo an item already added to the meal.
       }
     }
+    return true;
   };
 
   const runDatabaseSearch = async () => {
@@ -415,6 +434,7 @@ export default function NewMealScreen() {
     }
     setSearching(true);
     setToolMessage(null);
+    setRepeatFood(null);
     clearLookupNotice('search');
     const localItems = await searchLocalFoodCatalog(db, cleanQuery, 12).catch(() => []);
     try {
@@ -454,6 +474,7 @@ export default function NewMealScreen() {
   const beginPrivateFood = (barcode = '') => {
     const seedName = (noMatchQuery ?? query).trim();
     const nextFood = { ...emptyFood(), name: seedName, barcode };
+    setRepeatFood(null);
     pendingFocusFoodKeyRef.current = nextFood.key;
     setFoods((current) => {
       const blankIndex = current.findIndex(isBlankFood);
@@ -622,15 +643,15 @@ export default function NewMealScreen() {
       const localItems = await lookupLocalFoodBarcode(db, value);
       const items = localItems.length ? localItems : await lookupFoodBarcode(value);
       if (!items[0]) throw new Error('No food matched that barcode. Try another angle or enter it manually.');
-      await addCatalogFood(items[0]);
+      const added = await addCatalogFood(items[0]);
       try {
         await cacheFoodCatalogItems(db, items);
       } catch {
         // The matched product is already in the draft; caching is only an optimization.
       }
       setBarcodeValue('');
-      setToolMessage(`${items[0].name} added from ${sourceName(items[0].source)}. Review the serving and macros.`);
-      setBarcodeStatus(`${items[0].name} added.`);
+      if (added) setToolMessage(`${items[0].name} added from ${sourceName(items[0].source)}. Review the serving and macros.`);
+      setBarcodeStatus(added ? `${items[0].name} added.` : `${items[0].name} is already in this meal.`);
       return true;
     } catch (cause) {
       const failure = barcodeLookupFailure(cause, { online: deviceOnline(), retriesWhenOnline: RETRIES_WHEN_ONLINE });
@@ -1189,6 +1210,15 @@ export default function NewMealScreen() {
       </Modal>
 
       {toolMessage ? <View accessibilityLiveRegion="polite" style={[styles.message, { backgroundColor: colors.accentSoft }]}><AppText>{toolMessage}</AppText></View> : null}
+      {repeatNotice ? (
+        <View accessibilityLiveRegion="polite" style={[styles.message, styles.repeatNotice, { backgroundColor: colors.accentSoft }]}>
+          <AppText>{repeatNotice.item.name} is already in this meal as Food {repeatNotice.position}, so it wasn't added twice. To log more, change its quantity or add it again.</AppText>
+          <View style={styles.repeatActions}>
+            <Button label="Add it again" onPress={() => void addCatalogFood(repeatNotice.item, true)} variant="secondary" />
+            <Button label="Keep one" onPress={() => setRepeatFood(null)} variant="quiet" />
+          </View>
+        </View>
+      ) : null}
       {formError ? <View accessibilityRole="alert" style={[styles.message, { backgroundColor: colors.dangerSoft }]}><AppText style={{ color: colors.danger }}>{formError}</AppText></View> : null}
 
       <View onLayout={(event) => { mealItemsYRef.current = event.nativeEvent.layout.y; }} style={styles.mealItemsSection}>
@@ -1466,6 +1496,8 @@ const styles = StyleSheet.create({
   photoSuccess: { minHeight: 72, borderWidth: StyleSheet.hairlineWidth, borderRadius: radii.control, padding: spacing.md, flexDirection: 'row', alignItems: 'center', gap: spacing.md },
   photoSuccessCount: { ...typography.title, fontWeight: '700', minWidth: 36, textAlign: 'center', fontVariant: ['tabular-nums'] },
   message: { padding: spacing.md, borderRadius: radii.control },
+  repeatNotice: { gap: spacing.sm },
+  repeatActions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
   foodTitle: { ...typography.section, fontWeight: '700' },
   fieldGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },

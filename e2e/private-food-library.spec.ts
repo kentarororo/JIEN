@@ -40,7 +40,11 @@ test('cardio is a main training action in both views; private branded foods pers
   await context.setOffline(true);
   await page.getByLabel('Barcode number', { exact: true }).fill('0012345678905');
   await page.getByRole('button', { name: 'Look up barcode', exact: true }).click();
-  await expect(page.getByText('Local soy drink QA added from Private food. Review the serving and macros.', { exact: true })).toBeVisible();
+  // The restored draft already holds this food, so the lookup asks before adding it twice (#72).
+  await expect(page.getByText(/^Local soy drink QA is already in this meal as Food 1/)).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Food', exact: true })).toHaveCount(1);
+  await page.getByRole('button', { name: 'Add it again', exact: true }).click();
+  await expect(page.getByRole('textbox', { name: 'Food', exact: true })).toHaveCount(2);
   // A barcode match carries brand and barcode, so its More details opens by itself.
   await expect(page.getByRole('button', { name: 'Hide details', exact: true }).last()).toBeVisible();
   await expect(page.getByLabel('Brand (optional)', { exact: true }).last()).toHaveValue('SG Test Brand');
