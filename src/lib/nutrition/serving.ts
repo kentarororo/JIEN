@@ -83,24 +83,64 @@ export function unitSwitchQuantity(currentQuantity: number, fromUnit: string, to
 
 export const PORTION_MULTIPLIERS = [0.5, 1, 1.5, 2] as const;
 
+const VULGAR_FRACTIONS: Record<string, number> = {
+  '½': 1 / 2, '¼': 1 / 4, '¾': 3 / 4, '⅓': 1 / 3, '⅔': 2 / 3, '⅛': 1 / 8,
+};
+
 /**
  * Read a typed portion (issue 77). Phones set to a comma-decimal locale give "0,75" from
  * the decimal keypad, so a lone comma is a decimal point. "1,500" is left unread because
  * it could mean 1.5 or 1500; the sheet then asks for a plain number instead of guessing.
+ * Halves and quarters are read the way people write them (issue 101): "1/2", "1 1/2",
+ * "½" and "1½".
  * Returns null for anything that is not a positive number.
  */
 export function parsePortionQuantity(text: string): number | null {
-  let clean = text.trim().replace(/\s+/g, '');
-  if (!clean) return null;
+  const trimmed = text.trim();
+  if (!trimmed) return null;
+  const fraction = parseFractionQuantity(trimmed);
+  if (fraction !== undefined) return fraction;
+  let clean = trimmed.replace(/\s+/g, '');
   const comma = /^(\d*),(\d+)$/.exec(clean);
   if (comma) {
-    const [, whole, fraction] = comma;
-    if (fraction!.length === 3 && whole !== '' && Number(whole) !== 0) return null;
-    clean = `${whole || '0'}.${fraction}`;
+    const [, whole, decimals] = comma;
+    if (decimals!.length === 3 && whole !== '' && Number(whole) !== 0) return null;
+    clean = `${whole || '0'}.${decimals}`;
   }
   if (!/^(\d+\.?\d*|\.\d+)$/.test(clean)) return null;
   const quantity = Number(clean);
   return Number.isFinite(quantity) && quantity > 0 ? quantity : null;
+}
+
+/** undefined: not written as a fraction. null: a fraction that can't be a portion (1/0). */
+function parseFractionQuantity(text: string): number | null | undefined {
+  const glyph = /^(\d+)?\s*([½¼¾⅓⅔⅛])$/.exec(text);
+  if (glyph) return positive(Number(glyph[1] ?? 0) + VULGAR_FRACTIONS[glyph[2]!]!);
+  const slash = /^(?:(\d+)\s+)?(\d+)\s*\/\s*(\d+)$/.exec(text);
+  if (!slash) return undefined;
+  const [, whole, numerator, denominator] = slash;
+  if (Number(denominator) === 0) return null;
+  return positive(Number(whole ?? 0) + Number(numerator) / Number(denominator));
+}
+
+function positive(value: number): number | null {
+  return Number.isFinite(value) && value > 0 ? value : null;
+}
+
+/**
+ * Calories and macros scaled from a reference portion, as the form shows them (issue 109):
+ * whole kilocalories and grams to one decimal. What is shown is what gets saved, so a
+ * weighed 250 g of yogurt reads 147 kcal, not 147.06.
+ */
+export function roundScaledMacros(macros: ServingMacros): ServingMacros {
+  const tenth = (value: number) => Math.round(value * 10) / 10;
+  return {
+    caloriesKcal: Math.round(macros.caloriesKcal),
+    proteinG: tenth(macros.proteinG),
+    carbohydrateG: tenth(macros.carbohydrateG),
+    fatG: tenth(macros.fatG),
+    fibreG: tenth(macros.fibreG),
+  };
 }
 
 /**

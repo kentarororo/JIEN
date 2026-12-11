@@ -95,9 +95,25 @@ export function prefillWorkoutSetFromHistory<T extends WorkoutEntrySet>(
   };
 }
 
-/** A started row with a usable load, whole-number reps and an optional RPE from 1 to 10. */
-export function isSavableWorkoutSet(set: WorkoutEntrySet): boolean {
+/**
+ * Bodyweight and custom exercises (planks, holds, push-ups) are often logged with reps
+ * only. For those, a blank load means bodyweight and saves as 0, so Save, Mark all as
+ * done and the set tick work without typing a fake 0 (issue 177). Loaded exercises
+ * still need a load: a forgotten load on a barbell row shouldn't save as zero.
+ */
+export function blankLoadMeansBodyweight(equipment: string | null | undefined): boolean {
+  return !equipment || equipment === 'bodyweight' || equipment === 'custom';
+}
+
+/** The load a row saves with: the typed load, or 0 when blank means bodyweight. */
+export function workoutSetLoadText(set: WorkoutEntrySet, blankLoadIsBodyweight = false): string {
   const loadText = set.load.trim();
+  return !loadText && blankLoadIsBodyweight ? '0' : loadText;
+}
+
+/** A started row with a usable load, whole-number reps and an optional RPE from 1 to 10. */
+export function isSavableWorkoutSet(set: WorkoutEntrySet, blankLoadIsBodyweight = false): boolean {
+  const loadText = workoutSetLoadText(set, blankLoadIsBodyweight);
   const repsText = set.reps.trim();
   const rpeText = set.rpe.trim();
   const load = Number(loadText);
@@ -119,22 +135,24 @@ export function isSavableWorkoutSet(set: WorkoutEntrySet): boolean {
  * "all" ticks every savable row, "ticked" drops the unticked rows (their numbers may
  * be untouched suggestions). Invalid and blank rows are left as they are.
  */
-export function resolveUntickedSets<B extends { sets: WorkoutEntrySet[] }>(
+export function resolveUntickedSets<B extends { sets: WorkoutEntrySet[]; blankLoadIsBodyweight?: boolean }>(
   blocks: B[],
   choice: 'all' | 'ticked',
 ): B[] {
   return blocks.map((block): B => ({
     ...block,
     sets: block.sets.flatMap((set) => {
-      if (set.completed !== false || !isSavableWorkoutSet(set)) return [set];
+      if (set.completed !== false || !isSavableWorkoutSet(set, block.blankLoadIsBodyweight)) return [set];
       return choice === 'all' ? [{ ...set, completed: true }] : [];
     }),
   }));
 }
 
-export function summarizeWorkoutDraft(blocks: Array<{ sets: WorkoutEntrySet[] }>): WorkoutDraftSummary {
+export function summarizeWorkoutDraft(
+  blocks: Array<{ sets: WorkoutEntrySet[]; blankLoadIsBodyweight?: boolean }>,
+): WorkoutDraftSummary {
   const summary: WorkoutDraftSummary = { completedSetCount: 0, untickedSetCount: 0, needsAttentionCount: 0, blankSetCount: 0, work: 0 };
-  for (const { sets } of blocks) {
+  for (const { sets, blankLoadIsBodyweight } of blocks) {
     for (const set of sets) {
       const loadText = set.load.trim();
       const repsText = set.reps.trim();
@@ -143,11 +161,11 @@ export function summarizeWorkoutDraft(blocks: Array<{ sets: WorkoutEntrySet[] }>
         summary.blankSetCount += 1;
         continue;
       }
-      if (!isSavableWorkoutSet(set)) {
+      if (!isSavableWorkoutSet(set, blankLoadIsBodyweight)) {
         summary.needsAttentionCount += 1;
         continue;
       }
-      const load = Number(loadText);
+      const load = Number(workoutSetLoadText(set, blankLoadIsBodyweight));
       const reps = Number(repsText);
       if (set.completed === false) {
         summary.untickedSetCount += 1;

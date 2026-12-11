@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+  blankLoadMeansBodyweight,
+  isSavableWorkoutSet,
   legacyWorkoutDraftStorageKey,
   parseWorkoutDraft,
   prefillWorkoutSetFromHistory,
@@ -9,6 +11,7 @@ import {
   summarizeWorkoutDraft,
   workoutDraftContext,
   workoutDraftStorageKey,
+  workoutSetLoadText,
 } from './workout-draft.ts';
 
 const owner = 'c42da174-94bc-4b52-9df9-6476353e127a';
@@ -123,4 +126,55 @@ test('Save only completed sets drops unticked rows, which may be untouched sugge
     { load: '', reps: '', rpe: '', completed: false },
   ] }], 'ticked');
   assert.deepEqual(block!.sets.map((set) => [set.reps, set.completed]), [['12', true], ['', false]]);
+});
+
+test('a blank load means bodyweight only for bodyweight and custom exercises (#177)', () => {
+  assert.equal(blankLoadMeansBodyweight('bodyweight'), true);
+  assert.equal(blankLoadMeansBodyweight('custom'), true);
+  assert.equal(blankLoadMeansBodyweight(null), true);
+  assert.equal(blankLoadMeansBodyweight('barbell'), false);
+  assert.equal(blankLoadMeansBodyweight('machine'), false);
+
+  const plank = { load: '', reps: '30', rpe: '' };
+  assert.equal(isSavableWorkoutSet(plank, true), true);
+  assert.equal(isSavableWorkoutSet(plank, false), false);
+  assert.equal(isSavableWorkoutSet(plank), false);
+  assert.equal(workoutSetLoadText(plank, true), '0');
+  assert.equal(workoutSetLoadText({ load: ' 10 ', reps: '8', rpe: '' }, true), '10');
+  // Reps are still required, and a typed load still has to be a real number.
+  assert.equal(isSavableWorkoutSet({ load: '', reps: '', rpe: '7' }, true), false);
+  assert.equal(isSavableWorkoutSet({ load: 'abc', reps: '10', rpe: '' }, true), false);
+});
+
+test('reps-only plank sets reach the Mark all as done prompt instead of blocking Save (#177)', () => {
+  const blocks = [
+    { blankLoadIsBodyweight: false, sets: [
+      { load: '60', reps: '10', rpe: '', completed: true },
+    ] },
+    { blankLoadIsBodyweight: true, sets: [
+      { load: '', reps: '30', rpe: '', completed: false },
+      { load: '', reps: '25', rpe: '', completed: false },
+      { load: '', reps: '20', rpe: '', completed: false },
+    ] },
+  ];
+  const summary = summarizeWorkoutDraft(blocks);
+  assert.equal(summary.needsAttentionCount, 0);
+  assert.equal(summary.untickedSetCount, 3);
+  assert.equal(summary.completedSetCount, 1);
+
+  const resolved = resolveUntickedSets(blocks, 'all');
+  assert.deepEqual(resolved[1]!.sets.map((set) => set.completed), [true, true, true]);
+  // The load stays blank in the form; Save reads it as bodyweight.
+  assert.deepEqual(resolved[1]!.sets.map((set) => set.load), ['', '', '']);
+  const after = summarizeWorkoutDraft(resolved);
+  assert.equal(after.completedSetCount, 4);
+  assert.equal(after.work, 600);
+});
+
+test('a loaded exercise with a blank load still needs attention (#177)', () => {
+  const summary = summarizeWorkoutDraft([{ blankLoadIsBodyweight: false, sets: [
+    { load: '', reps: '10', rpe: '', completed: false },
+  ] }]);
+  assert.equal(summary.needsAttentionCount, 1);
+  assert.equal(summary.untickedSetCount, 0);
 });

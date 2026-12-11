@@ -41,6 +41,8 @@ import {
   typedFoodUnitOptions,
   unitSwitchQuantity,
   type ServingMacros,
+  parsePortionQuantity,
+  roundScaledMacros,
 } from '@/lib/nutrition/serving';
 import { radii, spacing, typography, useJienTheme } from '@/theme';
 import { dayRouteParams, formatShortDate, localTimestampForDate, toLocalDateKey } from '@/lib/time';
@@ -54,6 +56,7 @@ import {
   type PendingMealPhoto,
 } from '@/lib/meal-photo-flow';
 import {
+  findMealDraftDuplicate,
   firstMealDraftRowNeedingAttention,
   mealDraftContext,
   mealDraftHasContent,
@@ -136,6 +139,8 @@ export default function NewMealScreen() {
   }>>([]);
   const [barcodeValue, setBarcodeValue] = useState('');
   const [toolMessage, setToolMessage] = useState<string | null>(null);
+  // A food someone tried to add while it was already in the meal, held until they choose.
+  const [repeatFood, setRepeatFood] = useState<{ item: FoodCatalogItem; existingKey: string } | null>(null);
   const [lookupNotice, setLookupNotice] = useState<LookupNotice | null>(null);
   const retryWhenOnlineRef = useRef<{ kind: LookupNotice['kind']; run: () => void } | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
@@ -157,6 +162,11 @@ export default function NewMealScreen() {
     [date, photoJob, templateMealId],
   );
   const draftSummary = useMemo(() => summarizeMealDraft(foods), [foods]);
+  const repeatNotice = useMemo(() => {
+    if (!repeatFood) return null;
+    const index = foods.findIndex((food) => food.key === repeatFood.existingKey);
+    return index < 0 ? null : { item: repeatFood.item, position: index + 1 };
+  }, [foods, repeatFood]);
   const rowNeedingAttention = useMemo(() => firstMealDraftRowNeedingAttention(foods), [foods]);
   const addBlankFood = useCallback(() => {
     setFoods((current) => [...current, emptyFood()]);
@@ -335,7 +345,7 @@ export default function NewMealScreen() {
     setFormError(null);
     setFoods((current) => current.map((food) => {
       if (food.key !== key) return food;
-      const scale = servingScale(Number(value), food.unit, food.referenceQuantity, food.referenceUnit);
+      const scale = servingScale(typedQuantity(value), food.unit, food.referenceQuantity, food.referenceUnit);
       if (scale == null) return { ...food, quantity: value };
       return { ...food, quantity: value, ...macroStrings(scaleServingMacros(food.referenceMacros, scale)) };
     }));
@@ -345,7 +355,7 @@ export default function NewMealScreen() {
     setFormError(null);
     setFoods((current) => current.map((food) => {
       if (food.key !== key || food.unit === value) return food;
-      const currentQuantity = Number(food.quantity);
+      const currentQuantity = typedQuantity(food.quantity);
       const converted = convertServingQuantity(currentQuantity, food.unit, value);
       if (converted != null) {
         return { ...food, unit: value, quantity: formatFoodNumber(converted) };
@@ -382,7 +392,7 @@ export default function NewMealScreen() {
       if (food.key !== key) return food;
       const next = { ...food, [field]: value };
       const numeric = Number(value);
-      const scale = servingScale(Number(food.quantity), food.unit, food.referenceQuantity, food.referenceUnit);
+      const scale = servingScale(typedQuantity(food.quantity), food.unit, food.referenceQuantity, food.referenceUnit);
       if (!Number.isFinite(numeric) || scale == null || scale <= 0) return next;
       const referenceKey = macroReferenceKey(field);
       return {
@@ -392,7 +402,17 @@ export default function NewMealScreen() {
     }));
   };
 
-  const addCatalogFood = async (item: FoodCatalogItem) => {
+  /** Adds a food to the meal. Returns false when it was already there and nothing was added. */
+  const addCatalogFood = async (item: FoodCatalogItem, addAgain = false): Promise<boolean> => {
+    setRepeatFood(null);
+    const existing = addAgain ? null : findMealDraftDuplicate(foods, item);
+    if (existing) {
+      setQuery('');
+      setResults([]);
+      setToolMessage(null);
+      setRepeatFood({ item, existingKey: existing.food.key });
+      return false;
+    }
     const draft = toDraftFood(item);
     setFoods((current) => current.length === 1 && isBlankFood(current[0]!) ? [draft] : [...current, draft]);
     if (draft.brand?.trim() || draft.barcode?.trim()) {
@@ -408,6 +428,7 @@ export default function NewMealScreen() {
         // Usage ranking is best-effort and must never undo an item already added to the meal.
       }
     }
+    return true;
   };
 
   const runDatabaseSearch = async () => {
@@ -418,6 +439,7 @@ export default function NewMealScreen() {
     }
     setSearching(true);
     setToolMessage(null);
+    setRepeatFood(null);
     clearLookupNotice('search');
     const localItems = await searchLocalFoodCatalog(db, cleanQuery, 12).catch(() => []);
     try {
@@ -457,6 +479,7 @@ export default function NewMealScreen() {
   const beginPrivateFood = (barcode = '') => {
     const seedName = seededFoodName(noMatchQuery ?? query);
     const nextFood = { ...emptyFood(), name: seedName, barcode };
+    setRepeatFood(null);
     pendingFocusFoodKeyRef.current = nextFood.key;
     setFoods((current) => {
       const blankIndex = current.findIndex(isBlankFood);
@@ -527,7 +550,7 @@ export default function NewMealScreen() {
         brand: food.brand,
         barcode: food.barcode,
         isShared,
-        servingQuantity: Number(food.quantity),
+        servingQuantity: typedQuantity(food.quantity),
         servingUnit: food.unit,
         caloriesKcal: Number(food.calories),
         proteinG: Number(food.protein),
@@ -634,15 +657,15 @@ export default function NewMealScreen() {
       const localItems = await lookupLocalFoodBarcode(db, value);
       const items = localItems.length ? localItems : await lookupFoodBarcode(value);
       if (!items[0]) throw new Error('No food matched that barcode. Try another angle or enter it manually.');
-      await addCatalogFood(items[0]);
+      const added = await addCatalogFood(items[0]);
       try {
         await cacheFoodCatalogItems(db, items);
       } catch {
         // The matched product is already in the draft; caching is only an optimization.
       }
       setBarcodeValue('');
-      setToolMessage(`${items[0].name} added from ${sourceName(items[0].source)}. Review the serving and macros.`);
-      setBarcodeStatus(`${items[0].name} added.`);
+      if (added) setToolMessage(`${items[0].name} added from ${sourceName(items[0].source)}. Review the serving and macros.`);
+      setBarcodeStatus(added ? `${items[0].name} added.` : `${items[0].name} is already in this meal.`);
       return true;
     } catch (cause) {
       const failure = barcodeLookupFailure(cause, { online: deviceOnline(), retriesWhenOnline: RETRIES_WHEN_ONLINE });
@@ -891,7 +914,7 @@ export default function NewMealScreen() {
       const completedFoods = foods.filter((food) => !isBlankFood(food));
       const items = completedFoods.map((food) => ({
         name: food.name,
-        quantity: Number(food.quantity),
+        quantity: typedQuantity(food.quantity),
         unit: food.unit,
         caloriesKcal: Number(food.calories),
         proteinG: Number(food.protein),
@@ -1207,6 +1230,15 @@ export default function NewMealScreen() {
       </Modal>
 
       {toolMessage ? <View accessibilityLiveRegion="polite" style={[styles.message, { backgroundColor: colors.accentSoft }]}><AppText>{toolMessage}</AppText></View> : null}
+      {repeatNotice ? (
+        <View accessibilityLiveRegion="polite" style={[styles.message, styles.repeatNotice, { backgroundColor: colors.accentSoft }]}>
+          <AppText>{repeatNotice.item.name} is already in this meal as Food {repeatNotice.position}, so it wasn't added twice. To log more, change its quantity or add it again.</AppText>
+          <View style={styles.repeatActions}>
+            <Button label="Add it again" onPress={() => void addCatalogFood(repeatNotice.item, true)} variant="secondary" />
+            <Button label="Keep one" onPress={() => setRepeatFood(null)} variant="quiet" />
+          </View>
+        </View>
+      ) : null}
       {formError ? <View accessibilityRole="alert" style={[styles.message, { backgroundColor: colors.dangerSoft }]}><AppText style={{ color: colors.danger }}>{formError}</AppText></View> : null}
 
       <View onLayout={(event) => { mealItemsYRef.current = event.nativeEvent.layout.y; }} style={styles.mealItemsSection}>
@@ -1226,7 +1258,14 @@ export default function NewMealScreen() {
             inputRef={(input) => { foodInputRefs.current[food.key] = input; }}
           />
           <View style={styles.portionSection}>
-            <Field label="Quantity" value={food.quantity} onChangeText={(value) => updateQuantity(food.key, value)} keyboardType="decimal-pad" containerStyle={styles.quantityField} />
+            <Field
+              label="Quantity"
+              value={food.quantity}
+              onChangeText={(value) => updateQuantity(food.key, value)}
+              keyboardType="decimal-pad"
+              containerStyle={styles.quantityField}
+              hint={food.quantity.trim() && parsePortionQuantity(food.quantity) == null ? 'Type the amount as a number, like 0.5 or 1/2.' : undefined}
+            />
             <View style={styles.unitSection}>
               <AppText style={styles.unitLabel}>Unit</AppText>
               <View style={styles.typeWrap}>{(isTypedFood(food) ? typedFoodUnitOptions(food.unit) : servingUnitOptions(food.unit)).map((unit) => <Pill key={unit} label={unit} active={food.unit === unit} onPress={() => updateUnit(food.key, unit)} />)}</View>
@@ -1234,7 +1273,7 @@ export default function NewMealScreen() {
           </View>
           <View style={styles.typeWrap}>{PORTION_MULTIPLIERS.map((multiplier) => <Pill key={multiplier}
             label={multiplier === 0.5 ? '½×' : multiplier === 1.5 ? '1½×' : `${multiplier}×`}
-            active={food.unit === food.referenceUnit && Number(food.quantity) === multipliedPortion(food.referenceQuantity, multiplier)}
+            active={food.unit === food.referenceUnit && typedQuantity(food.quantity) === multipliedPortion(food.referenceQuantity, multiplier)}
             onPress={() => usePortionMultiplier(food, multiplier)} />)}</View>
           <AppText style={[styles.autoNote, { color: colors.textMuted }]}>Changing the quantity scales calories and macros automatically. Changing compatible units keeps the same physical portion.</AppText>
           <View style={styles.fieldGrid}>
@@ -1339,7 +1378,14 @@ function toDraftFood(item: FoodCatalogItem): DraftFood {
   };
 }
 
-function macroStrings(macros: ServingMacros): Pick<DraftFood, 'calories' | 'protein' | 'carbs' | 'fat' | 'fibre'> {
+/** A typed quantity as a number: "0,5", "1/2" and "1½" included (issue 101). NaN when unreadable. */
+function typedQuantity(text: string): number {
+  return parsePortionQuantity(text) ?? Number(text.trim() || Number.NaN);
+}
+
+function macroStrings(scaled: ServingMacros): Pick<DraftFood, 'calories' | 'protein' | 'carbs' | 'fat' | 'fibre'> {
+  // Shown as saved: whole kcal and grams to one decimal (issue 109).
+  const macros = roundScaledMacros(scaled);
   return {
     calories: formatFoodNumber(macros.caloriesKcal),
     protein: formatFoodNumber(macros.proteinG),
@@ -1484,6 +1530,8 @@ const styles = StyleSheet.create({
   photoSuccess: { minHeight: 72, borderWidth: StyleSheet.hairlineWidth, borderRadius: radii.control, padding: spacing.md, flexDirection: 'row', alignItems: 'center', gap: spacing.md },
   photoSuccessCount: { ...typography.title, fontWeight: '700', minWidth: 36, textAlign: 'center', fontVariant: ['tabular-nums'] },
   message: { padding: spacing.md, borderRadius: radii.control },
+  repeatNotice: { gap: spacing.sm },
+  repeatActions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
   foodTitle: { ...typography.section, fontWeight: '700' },
   fieldGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },

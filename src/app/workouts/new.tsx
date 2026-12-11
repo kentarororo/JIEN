@@ -46,6 +46,7 @@ import { isSessionApproach } from '@/lib/planning/session-approach';
 import { radii, spacing, typography, useJienTheme } from '@/theme';
 import { formatShortDate, localTimestampForDate, toLocalDateKey } from '@/lib/time';
 import {
+  blankLoadMeansBodyweight,
   fillBlankWorkoutLoads,
   latestValidWorkoutLoad,
   prefillWorkoutSetFromHistory,
@@ -54,6 +55,7 @@ import {
   resolveUntickedSets,
   legacyWorkoutDraftStorageKey,
   summarizeWorkoutDraft,
+  workoutSetLoadText,
   workoutDraftContext,
   workoutDraftStorageKey,
 } from '@/lib/workout-draft';
@@ -196,7 +198,15 @@ export default function NewWorkoutScreen() {
   const draftContext = useMemo(() => workoutDraftContext({ date, templateWorkoutId, planWorkoutId, editWorkoutId,
     sessionApproach: isSessionApproach(sessionApproach) ? sessionApproach : undefined,
   }), [date, editWorkoutId, planWorkoutId, templateWorkoutId, sessionApproach]);
-  const draftSummary = useMemo(() => summarizeWorkoutDraft(blocks), [blocks]);
+  const blankLoadIsBodyweight = useCallback((exerciseId: string | undefined) => {
+    const exercise = catalog?.find((item) => item.id === exerciseId);
+    return exercise ? blankLoadMeansBodyweight(exercise.equipment) : false;
+  }, [catalog]);
+  const withBodyweightLoads = useCallback((items: DraftExercise[]) => items.map((block) => ({
+    ...block,
+    blankLoadIsBodyweight: blankLoadIsBodyweight(block.exerciseId),
+  })), [blankLoadIsBodyweight]);
+  const draftSummary = useMemo(() => summarizeWorkoutDraft(withBodyweightLoads(blocks)), [blocks, withBodyweightLoads]);
   const draftMuscleCredits = useMemo(() => summarizeDraftMuscleCredits(blocks, catalog ?? []), [blocks, catalog]);
 
   useEffect(() => {
@@ -406,17 +416,11 @@ export default function NewWorkoutScreen() {
       setFormError(`${exercise.name}: enter at least one set before completing it.`);
       return;
     }
+    const bodyweight = blankLoadMeansBodyweight(exercise.equipment);
     for (const { set, index } of startedRows) {
-      if (!set.load.trim() || !set.reps.trim()) {
-        setFormError(`${exercise.name}, set ${index + 1}: enter both load and reps.`);
-        return;
-      }
-      const load = Number(set.load);
-      const reps = Number(set.reps);
-      const rpe = set.rpe.trim() ? Number(set.rpe) : null;
-      if (!Number.isFinite(load) || load < 0 || !Number.isInteger(reps) || reps <= 0
-        || (rpe != null && (!Number.isFinite(rpe) || rpe < 1 || rpe > 10))) {
-        setFormError(`${exercise.name}, set ${index + 1}: use a non-negative load, whole-number reps, and optional RPE from 1–10.`);
+      const error = validateDraftSet(set, `${exercise.name}, set ${index + 1}`, bodyweight);
+      if (error) {
+        setFormError(error);
         return;
       }
     }
@@ -435,7 +439,7 @@ export default function NewWorkoutScreen() {
     if (!block || !set || !exercise) return;
     if (!set.completed) {
       const rowNumber = block.sets.findIndex((item) => item.key === setKey) + 1;
-      const error = validateDraftSet(set, `${exercise.name}, set ${rowNumber}`);
+      const error = validateDraftSet(set, `${exercise.name}, set ${rowNumber}`, blankLoadMeansBodyweight(exercise.equipment));
       if (error) {
         setFormError(error);
         return;
@@ -610,7 +614,7 @@ export default function NewWorkoutScreen() {
   const submit = async (untickedChoice?: 'all' | 'ticked') => {
     if (!catalog || submitLockRef.current) return;
     if (!untickedChoice) {
-      const pending = summarizeWorkoutDraft(blocks);
+      const pending = summarizeWorkoutDraft(withBodyweightLoads(blocks));
       if (pending.needsAttentionCount === 0 && pending.untickedSetCount > 0) {
         setFormError(null);
         setUntickedPrompt(pending.untickedSetCount);
@@ -618,7 +622,9 @@ export default function NewWorkoutScreen() {
       }
     }
     setUntickedPrompt(null);
-    const sourceBlocks = untickedChoice ? resolveUntickedSets(blocks, untickedChoice) : blocks;
+    const sourceBlocks = untickedChoice
+      ? resolveUntickedSets(withBodyweightLoads(blocks), untickedChoice).map(({ blankLoadIsBodyweight: _, ...block }) => block)
+      : blocks;
     if (untickedChoice === 'all') setBlocks(sourceBlocks);
     submitLockRef.current = true;
     let saved = false;
@@ -630,7 +636,8 @@ export default function NewWorkoutScreen() {
         if (startedRows.length === 0) return [];
         const exercise = catalog.find((item) => item.id === block.exerciseId);
         if (!exercise) throw new Error('Choose an exercise for every completed set.');
-        const invalidIndex = block.sets.findIndex((set) => !isRowEmpty(set) && !isSavableWorkoutSet(set));
+        const bodyweight = blankLoadMeansBodyweight(exercise.equipment);
+        const invalidIndex = block.sets.findIndex((set) => !isRowEmpty(set) && !isSavableWorkoutSet(set, bodyweight));
         if (invalidIndex >= 0) {
           throw new Error(`${exercise.name}, set ${invalidIndex + 1}: enter a load and whole-number reps, or clear the row.`);
         }
@@ -640,12 +647,13 @@ export default function NewWorkoutScreen() {
         }
         const completedRows = startedRows.filter((set) => set.completed);
         const sets = completedRows.map((set, index) => {
-          if (!set.load.trim() || !set.reps.trim()) {
+          const loadText = workoutSetLoadText(set, bodyweight);
+          if (!loadText || !set.reps.trim()) {
             throw new Error(`${exercise.name}, set ${index + 1}: enter both load and reps.`);
           }
           return {
             id: set.id,
-            loadValue: Number(set.load),
+            loadValue: Number(loadText),
             reps: Number(set.reps),
             rpe: set.rpe.trim() ? Number(set.rpe) : null,
             loadUnit: unit,
@@ -806,6 +814,7 @@ export default function NewWorkoutScreen() {
 
       {blocks.map((block, blockIndex) => {
         const selected = catalog?.find((exercise) => exercise.id === block.exerciseId);
+        const bodyweightLoad = selected ? blankLoadMeansBodyweight(selected.equipment) : false;
         const query = exerciseQueries[block.key]?.trim().toLocaleLowerCase() ?? '';
         const browserOpen = exerciseBrowsers[block.key] ?? false;
         const matchingResults = query || browserOpen
@@ -897,7 +906,7 @@ export default function NewWorkoutScreen() {
                 <View key={set.key} style={styles.setRowGroup}>
                   <View style={styles.setRow}>
                     <AppText style={styles.setNo}>{setIndex + 1}</AppText>
-                    <Field accessibilityLabel={`Set ${setIndex + 1} load in ${unit}`} value={set.load} onChangeText={(value) => updateSet(block.key, set.key, 'load', value)} keyboardType="decimal-pad" style={styles.compactInput} containerStyle={styles.setField} />
+                    <Field accessibilityLabel={`Set ${setIndex + 1} load in ${unit}`} value={set.load} placeholder={bodyweightLoad ? 'Bodyweight' : undefined} onChangeText={(value) => updateSet(block.key, set.key, 'load', value)} keyboardType="decimal-pad" style={styles.compactInput} containerStyle={styles.setField} />
                     <Field accessibilityLabel={`Set ${setIndex + 1} reps`} value={set.reps} onChangeText={(value) => updateSet(block.key, set.key, 'reps', value)} keyboardType="number-pad" style={styles.compactInput} containerStyle={styles.setField} />
                     <Field accessibilityLabel={`Set ${setIndex + 1} RPE`} value={set.rpe} placeholder="—" onChangeText={(value) => updateSet(block.key, set.key, 'rpe', value)} keyboardType="decimal-pad" style={styles.compactInput} containerStyle={styles.setField} />
                     <Pressable
@@ -925,7 +934,7 @@ export default function NewWorkoutScreen() {
                   <View key={set.key} style={[styles.mobileSetCard, { borderColor: colors.border, backgroundColor: colors.surfaceMuted }]}>
                     <View style={styles.mobileSetHeader}><AppText style={styles.suggestionTitle}>Set {setIndex + 1} · {set.kind === 'warmup' ? 'Warm-up' : set.kind === 'working' ? 'Working' : set.kind === 'drop' ? 'Drop' : 'Failure'}</AppText><Pressable accessibilityRole="button" accessibilityLabel={`Remove set ${setIndex + 1}`} disabled={block.sets.length === 1} onPress={() => removeSet(block.key, set.key)} style={({ pressed }) => [styles.mobileRemove, pressed && styles.pressed, block.sets.length === 1 && styles.disabled]}><AppText style={{ color: colors.textMuted }}>Remove</AppText></Pressable></View>
                     <View style={styles.mobileSetFields}>
-                      <Field label={`Load (${unit})`} value={set.load} onChangeText={(value) => updateSet(block.key, set.key, 'load', value)} keyboardType="decimal-pad" containerStyle={styles.mobileSetField} />
+                      <Field label={`Load (${unit})`} value={set.load} placeholder={bodyweightLoad ? 'Bodyweight' : undefined} onChangeText={(value) => updateSet(block.key, set.key, 'load', value)} keyboardType="decimal-pad" containerStyle={styles.mobileSetField} />
                       <Field label="Reps" value={set.reps} onChangeText={(value) => updateSet(block.key, set.key, 'reps', value)} keyboardType="number-pad" containerStyle={styles.mobileSetField} />
                       <Field label="RPE" value={set.rpe} placeholder="optional" onChangeText={(value) => updateSet(block.key, set.key, 'rpe', value)} keyboardType="decimal-pad" containerStyle={styles.mobileSetField} />
                     </View>
@@ -941,6 +950,8 @@ export default function NewWorkoutScreen() {
               {loadFill.filledCount > 0 ? <Button label={`Fill ${loadFill.filledCount} blank load${loadFill.filledCount === 1 ? '' : 's'}`} onPress={() => fillBlankLoads(block.key)} variant="quiet" /> : null}
               <AppText style={[styles.setActionNote, { color: colors.textMuted }]}>{latestLoad
                 ? `A new set reuses ${latestLoad} ${unit}; reps and RPE stay blank.`
+                : bodyweightLoad
+                ? 'Leave Load blank for bodyweight, or enter any weight you add.'
                 : 'Enter one load to unlock quick fill. Existing loads are never overwritten.'}</AppText>
             </View>
             <View style={[styles.completeSets, { borderTopColor: colors.border }]}>
@@ -1321,9 +1332,11 @@ function SetKindPicker({ value, onChange }: { value: SetKind; onChange: (kind: S
   );
 }
 
-function validateDraftSet(set: DraftSet, label: string): string | null {
-  if (!set.load.trim() || !set.reps.trim()) return `${label}: enter both load and reps.`;
-  const load = Number(set.load);
+function validateDraftSet(set: DraftSet, label: string, blankLoadIsBodyweight: boolean): string | null {
+  const loadText = workoutSetLoadText(set, blankLoadIsBodyweight);
+  if (!set.reps.trim()) return loadText ? `${label}: enter the reps.` : `${label}: enter both load and reps.`;
+  if (!loadText) return `${label}: enter the load.`;
+  const load = Number(loadText);
   const reps = Number(set.reps);
   const rpe = set.rpe.trim() ? Number(set.rpe) : null;
   if (!Number.isFinite(load) || load < 0 || !Number.isInteger(reps) || reps <= 0
