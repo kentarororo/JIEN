@@ -477,6 +477,35 @@ test('main-thread database persists committed work and isolates delayed transact
     assert.ok(eggResults.slice(1).some((item) => item.source === 'sg_estimate'), 'SG egg dishes still follow');
     const chickenResults = await searchLocalFoodCatalog(database, 'chicken', 12);
     assert.equal(chickenResults[0]?.name, 'Chicken breast, cooked', 'chicken finds the plain staple first');
+    // Provider-cache growth must not push catalogue or private foods past an SQL row limit (#121).
+    const fillerStamp = new Date().toISOString();
+    for (let index = 0; index < 1100; index += 1) {
+      await database.runAsync(
+        `INSERT INTO food_catalog_cache (id, name, serving_quantity, serving_unit, calories_kcal,
+          protein_g, carbohydrate_g, fat_g, fibre_g, source, source_ref, updated_at)
+         VALUES (?, ?, 100, 'g', 100, 5, 10, 3, NULL, 'open_food_facts', ?, ?)`,
+        [`filler-${index}`, `Filler cache food ${index}`, `filler-${index}`, fillerStamp],
+      );
+    }
+    await database.runAsync(
+      `INSERT INTO food_catalog_cache (id, name, serving_quantity, serving_unit, calories_kcal,
+        protein_g, carbohydrate_g, fat_g, fibre_g, source, source_ref, updated_at)
+       VALUES ('late-cache-target', 'Zanzibar lateglow stew', 100, 'g', 120, 6, 12, 4, NULL, 'open_food_facts', 'late-1', ?)`,
+      [fillerStamp],
+    );
+    const latePrivate = await savePrivateFood(database, {
+      id: 'late-private-target', name: 'Quillfeather private bowl', brand: null, barcode: null,
+      servingQuantity: 1, servingUnit: 'bowl', caloriesKcal: 300, proteinG: 20, carbohydrateG: 30, fatG: 9, fibreG: 3,
+    });
+    assert.equal((await searchLocalFoodCatalog(database, 'zanzibar lateglow'))[0]?.id, 'late-cache-target', 'a cache row beyond 500 is still searchable');
+    assert.equal((await searchLocalFoodCatalog(database, 'quillfeather'))[0]?.id, latePrivate.id, 'a private food beyond 500 catalogue rows is still searchable');
+    const lateChickenRice = await searchLocalFoodCatalog(database, 'chicken rice', 12);
+    assert.equal(lateChickenRice[0]?.source, 'sg_estimate', 'SG estimates still rank first with a large cache');
+    assert.deepEqual(await searchLocalFoodCatalog(database, 'qzxvjk no such food'), [], 'no-match still returns nothing');
+    assert.deepEqual(await searchLocalFoodCatalog(database, 'z'), [], 'one character still returns nothing');
+    await database.runAsync(`DELETE FROM food_catalog_cache WHERE id LIKE 'filler-%' OR id = 'late-cache-target'`);
+    await database.runAsync(`DELETE FROM private_foods WHERE catalog_id = ?`, [latePrivate.id]);
+    await database.runAsync(`DELETE FROM sync_queue WHERE table_name = 'private_foods' AND payload_json LIKE '%Quillfeather%'`);
     assert.equal(exerciseTargetsNeedReview({ primaryMuscleGroup: 'arms', secondaryMuscleGroups: [] }), true);
     assert.equal(exerciseTargetsNeedReview({ primaryMuscleGroup: 'biceps', secondaryMuscleGroups: ['forearms'] }), false);
 
