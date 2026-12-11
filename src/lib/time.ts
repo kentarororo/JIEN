@@ -91,3 +91,28 @@ export function formatTime(value: string): string {
 export function dayRouteParams(dateKey: string, today: string = toLocalDateKey()): { date?: string } {
   return dateKey === today ? {} : { date: dateKey };
 }
+
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/**
+ * How Add food names the day a meal will land on, when it isn't today:
+ * "yesterday, Sun 8 Nov" or "Fri 6 Nov". Returns null for today (or no date), so the
+ * screen keeps its usual wording. A neutral "Logging for 8 Nov" was easy to miss, and
+ * meals landed on yesterday after a glance at Previous day (#113).
+ */
+export function loggingDayLabel(dateKey: string | undefined, today: string = toLocalDateKey()): string | null {
+  if (!dateKey || dateKey === today) return null;
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateKey);
+  if (!match) return null;
+  const day = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]), 12, 0, 0, 0);
+  if (toLocalDateKey(day) !== dateKey) return null;
+  const label = `${WEEKDAYS[day.getDay()]} ${day.getDate()} ${MONTHS[day.getMonth()]}`;
+  let yesterday: string | null = null;
+  try {
+    yesterday = shiftLocalDateKey(today, -1);
+  } catch {
+    yesterday = null;
+  }
+  return dateKey === yesterday ? `yesterday, ${label}` : label;
+}
