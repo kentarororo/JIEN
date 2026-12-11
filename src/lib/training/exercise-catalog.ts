@@ -22,13 +22,86 @@ export function filterExerciseCatalog(
   } = {},
 ): Exercise[] {
   const terms = normalizeSearch(options.query ?? '').split(' ').filter(Boolean);
-  return exercises.filter((exercise) => {
+  const filtered = exercises.filter((exercise) => {
     if (options.muscleSection && !exerciseMuscleSections(exercise).has(options.muscleSection)) return false;
     if (options.equipment && exerciseEquipmentFamily(exercise.equipment) !== options.equipment) return false;
-    if (!terms.length) return true;
+    return true;
+  });
+  if (!terms.length) return filtered;
+  const exact = filtered.filter((exercise) => {
     const searchText = exerciseSearchText(exercise);
     return terms.every((term) => searchText.includes(term));
   });
+  if (exact.length) return exact;
+  return closeExerciseMatches(filtered, terms);
+}
+
+// Issue 79: a one-letter slip mid-gym ("goblit", "lat pulldwon", "hak squat") used to
+// show nothing, so people retyped or added a duplicate custom exercise. When nothing
+// matches as typed, offer the exercises whose words are a typo away, closest first.
+// Exact matches still win outright, so close matches never crowd a correct search.
+function closeExerciseMatches(exercises: Exercise[], terms: string[]): Exercise[] {
+  const scored: { exercise: Exercise; distance: number; index: number }[] = [];
+  exercises.forEach((exercise, index) => {
+    const searchText = exerciseSearchText(exercise);
+    const words = searchText.split(' ');
+    let distance = 0;
+    for (const term of terms) {
+      if (searchText.includes(term)) continue;
+      const best = closestWordDistance(term, words);
+      if (best == null) return;
+      distance += best;
+    }
+    scored.push({ exercise, distance, index });
+  });
+  return scored
+    .sort((left, right) => left.distance - right.distance || left.index - right.index)
+    .map((item) => item.exercise);
+}
+
+function typoAllowance(term: string): number {
+  return term.length >= 10 ? 2 : term.length >= 3 ? 1 : 0;
+}
+
+/** Smallest typo distance from the term to a word, or to the start of a word being typed. */
+function closestWordDistance(term: string, words: string[]): number | null {
+  const allowance = typoAllowance(term);
+  if (!allowance) return null;
+  let best: number | null = null;
+  for (const word of words) {
+    // Short terms only match words that start the same way, so "row" can't become "pec".
+    if (term.length < 4 && word[0] !== term[0]) continue;
+    const candidates = new Set([word, word.slice(0, term.length), word.slice(0, term.length + 1)]);
+    for (const candidate of candidates) {
+      if (candidate.length < 3) continue;
+      const distance = typoDistance(term, candidate, allowance);
+      if (distance != null && (best == null || distance < best)) best = distance;
+    }
+  }
+  return best;
+}
+
+/**
+ * Edits needed to turn one word into the other, counting a swapped pair of
+ * neighbouring letters ("sqaut") as one slip. Null when it's more than the allowance.
+ */
+function typoDistance(left: string, right: string, maximum: number): number | null {
+  if (Math.abs(left.length - right.length) > maximum) return null;
+  const rows: number[][] = [Array.from({ length: right.length + 1 }, (_, index) => index)];
+  for (let i = 1; i <= left.length; i += 1) {
+    const row = [i];
+    for (let j = 1; j <= right.length; j += 1) {
+      const cost = left[i - 1] === right[j - 1] ? 0 : 1;
+      let value = Math.min(rows[i - 1]![j]! + 1, row[j - 1]! + 1, rows[i - 1]![j - 1]! + cost);
+      if (i > 1 && j > 1 && left[i - 1] === right[j - 2] && left[i - 2] === right[j - 1]) {
+        value = Math.min(value, rows[i - 2]![j - 2]! + 1);
+      }
+      row.push(value);
+    }
+    rows.push(row);
+  }
+  const distance = rows[left.length]![right.length]!;
+  return distance <= maximum ? distance : null;
 }
 
 export function exerciseEquipmentFamily(value: string | null | undefined): ExerciseEquipmentFilter | 'other' {
