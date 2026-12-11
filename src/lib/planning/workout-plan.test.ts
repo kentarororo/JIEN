@@ -320,6 +320,16 @@ test('recommendation requires usable sets and never treats absent effort as read
   for (const rpe of [null, NaN, 0]) {
     assert.equal(recommendNextSession({ ...recentReview, sets: [set(10, 40, rpe)], feedback: 'as_expected' }).code, 'missing_effort');
   }
+  // Blank RPE is optional input: plain words, RPE explained, nothing that calls the sets invalid (#126).
+  const allBlank = recommendNextSession({ ...recentReview, sets: [set(10, 40, null), set(10, 40, null)] }).reason;
+  assert.match(allBlank, /^Saved without RPE, which is optional\. /);
+  assert.match(allBlank, /repeat these weights and reps next time/);
+  assert.match(allBlank, /how hard a set felt, from 1 to 10/);
+  const someBlank = recommendNextSession({ ...recentReview, sets: [set(10, 40, 8), set(10, 40, null)] }).reason;
+  assert.match(someBlank, /^Some sets were saved without RPE, which is optional\. /);
+  for (const reason of [allBlank, someBlank]) {
+    assert.doesNotMatch(reason, /valid effort rating|does not replace it|main sets/);
+  }
   for (const invalid of [{ loadValue: -1 }, { reps: 1.5 }, { targetRepMin: 0 }, { targetRepMax: 2 }, { loadIncrement: NaN }]) {
     assert.equal(recommendNextSession({ ...recentReview, sets: [{ ...set(10, 40, 8), ...invalid }] }).approach, null);
   }
