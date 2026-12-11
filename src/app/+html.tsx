@@ -18,6 +18,10 @@ export default function Root({ children }: PropsWithChildren) {
         <link rel="icon" href="/icons/icon.svg" type="image/svg+xml" />
         <title>JIEN</title>
         <ScrollViewStyleReset />
+        <style>{`
+          [id^="jien-tab-"]:focus { outline: none; }
+          [id^="jien-tab-"]:focus:not(:focus-visible) { border-color: transparent !important; }
+        `}</style>
       </head>
       <body>{children}</body>
     </html>
