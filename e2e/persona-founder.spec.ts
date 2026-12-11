@@ -288,7 +288,7 @@ test('persona 1 founder-type lifter: hawker food first, then a push day', async 
   const loads = page.getByRole('textbox', { name: 'Load (kg)', exact: true });
   const reps = page.getByRole('textbox', { name: 'Reps', exact: true });
   const exercises: Array<{ name: string; search?: string; load: string; reps: [string, string, string] }> = [
-    { name: 'Machine Chest Press', load: '55', reps: ['10', '9', '8'] },
+    { name: 'Machine Chest Press', search: 'chest press', load: '55', reps: ['10', '9', '8'] },
     { name: 'Cable Fly', search: 'cable fly', load: '15', reps: ['12', '12', '10'] },
     { name: 'Machine Shoulder Press', load: '35', reps: ['10', '9', '8'] },
     { name: 'Reverse Pec Deck', load: '30', reps: ['15', '14', '12'] },
@@ -300,7 +300,8 @@ test('persona 1 founder-type lifter: hawker food first, then a push day', async 
       await m.tap(page.getByRole('button', { name: 'Add another exercise', exact: true }));
     }
     const first = blockIndex === 0 ? 0 : offset + 3;
-    if (blockIndex > 0 || exercise.name !== 'Machine Chest Press') {
+    // A blank workout starts on the exercise search since #159, so every block picks its exercise.
+    {
       if (exercise.search) {
         await m.type(page.getByLabel(`Find exercise for exercise ${blockIndex + 1}`), exercise.search);
         await m.tap(page.getByRole('button', { name: new RegExp(`^${exercise.name} .*Choose$`) }).first());
