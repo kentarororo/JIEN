@@ -85,8 +85,7 @@ export async function searchLocalFoodCatalog(
       `SELECT id, name, brand, serving_quantity, serving_unit, calories_kcal,
         protein_g, carbohydrate_g, fat_g, fibre_g, source, source_ref, barcode,
         is_shared, last_used_at
-       FROM ${LOCAL_CATALOG}
-       LIMIT 500`,
+       FROM ${LOCAL_CATALOG}`,
     ),
     db.getAllAsync<FoodCatalogRow & { eaten_at: string }>(
       `SELECT 'history:' || f.id AS id, f.name, NULL AS brand,
