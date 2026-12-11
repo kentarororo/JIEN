@@ -1,4 +1,5 @@
 import { parsePhotoReview, type PhotoReview } from './nutrition/photo-review';
+import { parsePortionQuantity } from './nutrition/serving';
 
 export type MealDraftType = 'breakfast' | 'lunch' | 'dinner' | 'snack' | 'other';
 
@@ -116,7 +117,7 @@ export function summarizeMealDraft(foods: MealDraftFood[]): MealDraftSummary {
       summary.blankFoodCount += 1;
       continue;
     }
-    const quantity = Number(food.quantity);
+    const quantity = parsePortionQuantity(food.quantity) ?? Number.NaN;
     const caloriesKcal = Number(food.calories);
     const proteinG = Number(food.protein);
     const carbohydrateG = food.carbs.trim() ? Number(food.carbs) : 0;
