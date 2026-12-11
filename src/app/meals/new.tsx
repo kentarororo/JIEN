@@ -66,6 +66,7 @@ import {
 import { buildRepeatMealDraft } from '@/lib/nutrition/meal-template';
 import { photoReviewLabel } from '@/lib/nutrition/photo-review';
 import { barcodeLookupFailure, foodSearchFailure } from '@/lib/nutrition/lookup-failure';
+import { seededFoodName } from '@/lib/nutrition/food-name';
 
 type DraftFood = MealDraftFood;
 
@@ -454,7 +455,7 @@ export default function NewMealScreen() {
   };
 
   const beginPrivateFood = (barcode = '') => {
-    const seedName = (noMatchQuery ?? query).trim();
+    const seedName = seededFoodName(noMatchQuery ?? query);
     const nextFood = { ...emptyFood(), name: seedName, barcode };
     pendingFocusFoodKeyRef.current = nextFood.key;
     setFoods((current) => {
