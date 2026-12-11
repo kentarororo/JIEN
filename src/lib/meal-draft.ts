@@ -105,6 +105,26 @@ export function isBlankMealDraftFood(food: MealDraftFood): boolean {
 }
 
 /**
+ * The row already in this meal for a food someone is about to add again: the same
+ * catalogue food, or the same barcode. Adding it twice by accident doubles the
+ * meal's calories without any sign on screen, so the screen asks first.
+ * Photo estimates are never matched: two photo items can be two real portions.
+ */
+export function findMealDraftDuplicate(
+  foods: MealDraftFood[],
+  item: { id: string; barcode?: string | null; source?: string },
+): { food: MealDraftFood; index: number } | null {
+  if (item.source === 'ai_photo') return null;
+  const catalogId = item.id.startsWith('history:') ? null : item.id;
+  const barcode = item.barcode?.trim() ?? '';
+  const index = foods.findIndex((food) => food.source !== 'ai_photo' && (
+    (catalogId !== null && food.catalogId === catalogId)
+    || (barcode !== '' && food.barcode?.trim() === barcode)
+  ));
+  return index < 0 ? null : { food: foods[index]!, index };
+}
+
+/**
  * The first started row that can't be saved yet, and what it is missing, in the
  * words the form uses. Add to day names this row instead of a generic rule (#91).
  */
