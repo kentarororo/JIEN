@@ -1,3 +1,4 @@
+import { EconomyRiceBuilder } from '@/components/economy-rice-builder';
 import * as Crypto from 'expo-crypto';
 import { CameraView, type BarcodeScanningResult } from 'expo-camera';
 import { File as ExpoFile } from 'expo-file-system';
@@ -1015,6 +1016,8 @@ export default function NewMealScreen() {
         ) : null}
         <AppText style={[styles.attribution, { color: colors.textMuted }]}>Sources appear on each result. USDA FoodData Central is public domain; Open Food Facts data is © contributors, ODbL. Review the serving and nutrition before adding.</AppText>
       </Card>
+
+      <EconomyRiceBuilder onAdd={(food) => void addCatalogFood(food)} />
 
       <Card>
         <Button label={showMealDetails ? 'Hide meal details' : 'Meal details (optional)'} expanded={showMealDetails} onPress={() => setShowMealDetails((value) => !value)} variant="quiet" />

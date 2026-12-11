@@ -154,3 +154,15 @@ that every local migration version has a matching remote version. If another rel
 records a version concurrently, it rechecks the complete history and continues only
 when every local migration is confirmed remotely; genuine migration failures still
 stop the deployment.
+
+## Economy rice builder
+
+Add food offers a device-local plate builder: choose 200 g white/brown rice or
+100 g white rice, then one to three different dishes. Each option has an explicit
+ingredient-and-gram recipe using the same FoodData Central basis as the SG set.
+The preview sums those portions; adding creates one editable `JIEN estimate (SG)`
+meal item. The builder does not save a meal by itself. The normal Add to day action
+writes the meal snapshot and sync queue together, offline. Closing the builder keeps
+its selections for this screen visit; only added meal items survive draft recovery.
+These are approximate scoops/pieces, not stall or chain measurements. Additional
+gravy or larger servings should be reflected by editing the resulting plate.

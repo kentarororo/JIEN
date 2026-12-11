@@ -303,3 +303,56 @@ function buildEstimate([slug, name, servingUnit, recipe]: RecipeRow): SingaporeF
 }
 
 export const SINGAPORE_FOOD_ESTIMATES = recipes.map(buildEstimate);
+
+export const ECONOMY_RICE_BASES = [
+  buildEstimate(['cai-fan-white-rice', 'White rice', 'portion (200 g)', [['rice', 200]]]),
+  buildEstimate(['cai-fan-brown-rice', 'Brown rice', 'portion (200 g)', [['brownRice', 200]]]),
+  buildEstimate(['cai-fan-half-rice', 'Half portion white rice', 'portion (100 g)', [['rice', 100]]]),
+];
+
+export const ECONOMY_RICE_DISHES = [
+  buildEstimate(['cai-fan-curry-chicken', 'Curry chicken', 'scoop', [['chickenThigh', 85], ['currySauce', 40], ['potato', 35]]]),
+  buildEstimate(['cai-fan-steamed-fish', 'Steamed fish', 'piece', [['fish', 100], ['soySauce', 10]]]),
+  buildEstimate(['cai-fan-fried-fish', 'Fried fish', 'piece', [['fish', 100], ['flour', 12], ['oil', 8]]]),
+  buildEstimate(['cai-fan-sweet-sour-pork', 'Sweet and sour pork', 'scoop', [['porkLean', 80], ['flour', 10], ['oil', 8], ['sugar', 10], ['tomato', 25]]]),
+  buildEstimate(['cai-fan-braised-pork', 'Braised pork', 'scoop', [['porkBelly', 70], ['soySauce', 15], ['sugar', 4]]]),
+  buildEstimate(['cai-fan-black-pepper-beef', 'Black pepper beef', 'scoop', [['beef', 80], ['onion', 30], ['oysterSauce', 12], ['oil', 5]]]),
+  buildEstimate(['cai-fan-tomato-egg', 'Tomato egg', 'scoop', [['egg', 65], ['tomato', 60], ['oil', 5]]]),
+  buildEstimate(['cai-fan-fried-egg', 'Fried egg', 'egg', [['egg', 55], ['oil', 4]]]),
+  buildEstimate(['cai-fan-steamed-egg', 'Steamed egg', 'scoop', [['egg', 60], ['broth', 40], ['soySauce', 5]]]),
+  buildEstimate(['cai-fan-braised-tofu', 'Braised tofu', 'scoop', [['tofu', 90], ['soySauce', 12], ['oil', 3]]]),
+  buildEstimate(['cai-fan-cabbage', 'Stir-fried cabbage', 'scoop', [['cabbage', 100], ['carrot', 15], ['oil', 5]]]),
+  buildEstimate(['cai-fan-bok-choy', 'Stir-fried bok choy', 'scoop', [['bokChoy', 100], ['oysterSauce', 10], ['oil', 5]]]),
+  buildEstimate(['cai-fan-spinach', 'Stir-fried spinach', 'scoop', [['spinach', 100], ['garlic', 3], ['oil', 5]]]),
+  buildEstimate(['cai-fan-bean-sprouts', 'Stir-fried bean sprouts', 'scoop', [['beanSprouts', 100], ['tofu', 20], ['oil', 5]]]),
+  buildEstimate(['cai-fan-curry-potato', 'Curry potatoes', 'scoop', [['potato', 100], ['currySauce', 40]]]),
+];
+
+export function buildEconomyRice(baseId: string, dishIds: readonly string[]):
+  | { ok: true; food: SingaporeFoodEstimate }
+  | { ok: false; message: string } {
+  const base = ECONOMY_RICE_BASES.find((item) => item.id === baseId);
+  if (!base) return { ok: false, message: 'Choose a rice portion.' };
+  if (dishIds.length < 1 || dishIds.length > 3 || new Set(dishIds).size !== dishIds.length) {
+    return { ok: false, message: 'Choose one to three different dishes.' };
+  }
+  const dishes: SingaporeFoodEstimate[] = [];
+  for (const id of dishIds) {
+    const dish = ECONOMY_RICE_DISHES.find((item) => item.id === id);
+    if (!dish) return { ok: false, message: 'Choose a dish from this list.' };
+    dishes.push(dish);
+  }
+  const parts = [base, ...dishes];
+  const sum = (key: 'caloriesKcal' | 'proteinG' | 'carbohydrateG' | 'fatG' | 'fibreG') =>
+    round(parts.reduce((total, item) => total + item[key], 0));
+  return { ok: true, food: {
+    ...base,
+    id: `economy-rice:${parts.map((item) => item.id).join('+')}`,
+    name: `Economy rice: ${parts.map((item) => item.name).join(' + ')}`,
+    servingUnit: 'plate',
+    caloriesKcal: sum('caloriesKcal'), proteinG: sum('proteinG'),
+    carbohydrateG: sum('carbohydrateG'), fatG: sum('fatG'), fibreG: sum('fibreG'),
+    sourceRef: `usda-fdc-recipe:${parts.map((item) => item.sourceRef.replace('usda-fdc-recipe:', '')).join('+')}`,
+    ingredients: parts.flatMap((item) => item.ingredients),
+  } };
+}
