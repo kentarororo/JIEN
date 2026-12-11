@@ -105,6 +105,54 @@ export function isBlankMealDraftFood(food: MealDraftFood): boolean {
     && !food.fat.trim();
 }
 
+/**
+ * The first started row that can't be saved yet, and what it is missing, in the
+ * words the form uses. Add to day names this row instead of a generic rule (#91).
+ */
+export function firstMealDraftRowNeedingAttention(
+  foods: MealDraftFood[],
+): { key: string; position: number; message: string } | null {
+  for (const [index, food] of foods.entries()) {
+    if (isBlankMealDraftFood(food)) continue;
+    const missing: string[] = [];
+    const invalid: string[] = [];
+    if (!food.name.trim()) missing.push('a name');
+    const quantity = Number(food.quantity);
+    if (!food.quantity.trim()) missing.push('a quantity');
+    else if (!Number.isFinite(quantity) || quantity <= 0) invalid.push('quantity');
+    for (const [label, value, required] of [
+      ['calories', food.calories, true],
+      ['protein', food.protein, true],
+      ['carbs', food.carbs, false],
+      ['fat', food.fat, false],
+      ['fibre', food.fibre, false],
+    ] as const) {
+      if (!value.trim()) {
+        if (required) missing.push(label);
+        continue;
+      }
+      const numeric = Number(value);
+      if (!Number.isFinite(numeric) || numeric < 0) invalid.push(label);
+    }
+    if (!missing.length && !invalid.length) continue;
+    const name = food.name.trim();
+    const label = name ? `Food ${index + 1} (${name})` : `Food ${index + 1}`;
+    const macros = invalid.filter((field) => field !== 'quantity');
+    const message = missing.length
+      ? `${label} needs ${joinWords(missing)}.`
+      : invalid.includes('quantity')
+        ? `${label} needs a quantity above 0.`
+        : `${label}: ${joinWords(macros)} must be ${macros.length === 1 ? 'a number' : 'numbers'}, 0 or more.`;
+    return { key: food.key, position: index + 1, message };
+  }
+  return null;
+}
+
+function joinWords(words: string[]): string {
+  if (words.length <= 1) return words[0] ?? '';
+  return `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`;
+}
+
 export function summarizeMealDraft(foods: MealDraftFood[]): MealDraftSummary {
   const summary: MealDraftSummary = {
     completedFoodCount: 0,
