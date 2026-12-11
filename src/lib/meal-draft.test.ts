@@ -3,6 +3,7 @@ import test from 'node:test';
 
 import {
   findMealDraftDuplicate,
+  firstMealDraftRowNeedingAttention,
   mealDraftContext,
   mealDraftHasContent,
   mealDraftStorageKey,
@@ -114,4 +115,25 @@ test('adding a food that is already in the meal finds the existing row by food o
   // Photo estimates are never treated as repeats.
   assert.equal(findMealDraftDuplicate(foods, { id: 'starter:rice', source: 'ai_photo' }), null);
   assert.equal(findMealDraftDuplicate([{ ...rice, source: 'ai_photo' }], { id: 'starter:rice' }), null);
+});
+
+test('Add to day names the first started row it cannot save and what that row is missing (#91)', () => {
+  const oats = { ...draft().foods[0]!, key: 'oats', name: 'Rolled oats, dry', quantity: '80', unit: 'g', calories: '304', protein: '10.6', carbs: '54', fat: '5.3', fibre: '8' };
+  const eggWhites = { ...oats, key: 'egg', name: 'egg whites', quantity: '1', unit: 'serving', calories: '', protein: '', carbs: '', fat: '', fibre: '' };
+  const untouched = { ...eggWhites, key: 'blank', name: '' };
+
+  assert.equal(firstMealDraftRowNeedingAttention([oats]), null);
+  assert.equal(firstMealDraftRowNeedingAttention([oats, untouched]), null);
+  assert.deepEqual(firstMealDraftRowNeedingAttention([oats, eggWhites]), {
+    key: 'egg', position: 2, message: 'Food 2 (egg whites) needs calories and protein.',
+  });
+  assert.equal(firstMealDraftRowNeedingAttention([oats, { ...eggWhites, name: '', calories: '104' }])?.message,
+    'Food 2 needs a name and protein.');
+  assert.equal(firstMealDraftRowNeedingAttention([{ ...oats, quantity: '0' }])?.message,
+    'Food 1 (Rolled oats, dry) needs a quantity above 0.');
+  assert.equal(firstMealDraftRowNeedingAttention([{ ...oats, fat: '-1' }])?.message,
+    'Food 1 (Rolled oats, dry): fat must be a number, 0 or more.');
+  // Whatever this names, the summary agrees the meal can't be saved yet.
+  assert.equal(summarizeMealDraft([oats, eggWhites]).needsAttentionCount, 1);
+  assert.equal(summarizeMealDraft([oats, untouched]).needsAttentionCount, 0);
 });
