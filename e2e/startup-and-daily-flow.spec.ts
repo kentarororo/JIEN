@@ -7,6 +7,7 @@ test('failure and drop work survives save and plans start with fresh effort', as
   if (testInfo.project.name !== 'ios-webkit') await fixJienClock(page);
   await completeOnboarding(page);
   await page.getByRole('button', { name: /Log workout/ }).first().click();
+  await page.getByRole('button', { name: 'Workout options', exact: true }).click();
   await page.getByLabel('Session name').fill('Accounting QA');
   await page.getByLabel('Find exercise for exercise 1').fill('Goblet Squat');
   await page.getByRole('button', { name: /^Goblet Squat .*Choose$/ }).click();
@@ -189,6 +190,7 @@ test('completed workout choice builds an inspectable editable next plan', async 
   await completeOnboarding(page);
 
   await page.getByRole('button', { name: /Log workout/ }).first().click();
+  await page.getByRole('button', { name: 'Workout options', exact: true }).click();
   await page.getByLabel('Session name').fill('Post-session QA');
   await page.getByLabel('Find exercise for exercise 1').fill('Goblet Squat');
   await page.getByRole('button', { name: /^Goblet Squat .*Choose$/ }).click();
@@ -317,6 +319,7 @@ test('isolated daily loop persists records and hands SQLite to a newer tab', asy
   await completeOnboarding(page);
 
   await page.getByRole('button', { name: /Log workout/ }).first().click();
+  await page.getByRole('button', { name: 'Workout options', exact: true }).click();
   await page.getByLabel('Session name').fill('Browser QA strength');
   await page.getByLabel('Find exercise for exercise 1').fill('quadriceps dumbbell');
   await expect(page.getByRole('button', { name: /^Bulgarian Split Squat .*Choose$/ })).toBeVisible();
