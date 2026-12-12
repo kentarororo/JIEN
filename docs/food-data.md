@@ -48,7 +48,7 @@ digits remain visible if no product matches.
 
 ## Singapore and regional coverage
 
-JIEN ships 155 offline Singapore hawker, kopitiam, drink, snack, and side-dish starter
+JIEN ships 170 offline Singapore hawker, kopitiam, drink, snack, and side-dish starter
 records. Each record is labelled `JIEN estimate (SG)`, uses a named standard portion,
 and stores the ingredient-and-gram breakdown used to calculate it. Nutrients are
 derived from USDA FoodData Central ingredients and the calorie value is recomputed
@@ -80,6 +80,20 @@ its USDA identifiers. The Health Promotion Board's Singapore Food Insights Datab
 is not copied into JIEN because its published website terms restrict reproduction and
 commercial use without prior written permission. No HPB values are used by the SG
 starter set.
+
+Catalogue additions are seeded at database startup independently of the schema
+version. A v21 device receives missing SG records in one local transaction; repeated
+startup leaves existing cache rows, private foods, usage timestamps and saved meals
+unchanged. This adds missing records only, so it does not revise previously seeded
+nutrition. A failed seed retries at the next startup. No schema version is consumed.
+
+The first #121 expansion adds 15 records, including sambal kangkong, kueh pie tee,
+kueh salat, cendol/chendol, ayam penyet, roti john, teh O peng and Hainanese curry
+rice. Kangkong uses the existing cooked-spinach nutrient basis; cendol jelly uses
+the existing cooked-rice-noodle basis. Both proxies are explicit in ingredient
+metadata. Lean pork soup uses loin as a lean-pork estimate rather than pretending
+to measure a particular stall's ribs. All portions and macros remain editable.
+The ~400-record target remains outstanding, including chain and bubble-tea coverage.
 
 When an online name search returns no match—or the provider is temporarily
 unavailable—the meal logger offers to carry that name into an editable blank row.
