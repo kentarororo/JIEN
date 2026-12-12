@@ -239,3 +239,51 @@ test('search ranking puts private foods first, then SG estimates, then generic p
   assert.deepEqual(ranked.map((item) => item.id), ['mine', 'sg-roasted', 'sg-contains', 'off', 'usda', 'community']);
   assert.deepEqual(rankFoodCatalogMatches('kopi', [food('a', 'Kopi C', 'sg_estimate'), food('b', 'kopi', 'sg_estimate')]).map((item) => item.id), ['b', 'a']);
 });
+
+test('economy rice builder: option data is complete and every plate sums its parts (#121 AC2/AC6)', async () => {
+  const { buildEconomyRice, ECONOMY_RICE_BASES, ECONOMY_RICE_DISHES } = await import('../../data/singapore-food-estimates.ts');
+  const options = [...ECONOMY_RICE_BASES, ...ECONOMY_RICE_DISHES];
+  assert.equal(new Set(options.map((item) => item.id)).size, options.length, 'option ids are unique');
+  for (const item of options) {
+    assert.equal(item.source, 'sg_estimate');
+    assert.ok(item.ingredients.length > 0, `${item.name} keeps its ingredient breakdown`);
+    for (const ingredient of item.ingredients) assert.match(ingredient.fdcId ?? '', /^\d+$/, `${item.name}: ${ingredient.key} cites an FDC id`);
+    const fromMacros = item.proteinG * 4 + item.carbohydrateG * 4 + item.fatG * 9;
+    assert.ok(Math.abs(item.caloriesKcal - fromMacros) <= Math.max(5, fromMacros * 0.15), `${item.name} kcal vs macros`);
+  }
+  for (const base of ECONOMY_RICE_BASES) {
+    for (let count = 1; count <= 3; count += 1) {
+      const picked = ECONOMY_RICE_DISHES.slice(0, count);
+      const result = buildEconomyRice(base.id, picked.map((dish) => dish.id));
+      assert.ok(result.ok, `${base.name} + ${count} dishes builds`);
+      if (!result.ok) continue;
+      const parts = [base, ...picked];
+      const total = (key: 'caloriesKcal' | 'proteinG' | 'carbohydrateG' | 'fatG' | 'fibreG') => parts.reduce((sum, part) => sum + part[key], 0);
+      for (const key of ['caloriesKcal', 'proteinG', 'carbohydrateG', 'fatG', 'fibreG'] as const) {
+        assert.ok(Math.abs(result.food[key] - total(key)) < 0.2, `${base.name} + ${count}: ${key}`);
+      }
+      assert.equal(result.food.servingUnit, 'plate');
+      assert.equal(result.food.source, 'sg_estimate');
+      assert.equal(result.food.ingredients.length, parts.reduce((sum, part) => sum + part.ingredients.length, 0));
+      assert.ok(result.food.name.startsWith('Economy rice: ') && result.food.name.includes(picked[0]!.name));
+      assert.ok(result.food.caloriesKcal > 0 && result.food.caloriesKcal <= 1500, 'a plausible plate');
+    }
+  }
+  const [whiteRice, brownRice, halfRice] = ECONOMY_RICE_BASES;
+  const dish = [ECONOMY_RICE_DISHES[0]!.id];
+  const kcal = (base: typeof whiteRice) => { const r = buildEconomyRice(base!.id, dish); return r.ok ? r.food.caloriesKcal : NaN; };
+  assert.ok(kcal(halfRice) < kcal(whiteRice), 'half rice is lighter than a full portion');
+  assert.notEqual(kcal(brownRice), kcal(whiteRice));
+});
+
+test('economy rice builder rejects empty, over-limit, duplicate and unknown selections (#121)', async () => {
+  const { buildEconomyRice, ECONOMY_RICE_BASES, ECONOMY_RICE_DISHES } = await import('../../data/singapore-food-estimates.ts');
+  const base = ECONOMY_RICE_BASES[0]!.id;
+  const [a, b, c, d] = ECONOMY_RICE_DISHES.map((item) => item.id);
+  assert.equal(buildEconomyRice(base, []).ok, false);
+  assert.equal(buildEconomyRice(base, [a!, b!, c!, d!]).ok, false);
+  assert.equal(buildEconomyRice(base, [a!, a!]).ok, false);
+  assert.equal(buildEconomyRice(base, ['nope']).ok, false);
+  assert.equal(buildEconomyRice('nope', [a!]).ok, false);
+  assert.equal(buildEconomyRice(base, [a!, b!, c!]).ok, true);
+});
