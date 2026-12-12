@@ -68,10 +68,54 @@ test('a correct search is unchanged: close matches only show when nothing matche
 
 test('typo matching does not invent matches for unrelated words', () => {
   assert.deepEqual(filterExerciseCatalog(library, { query: 'qwerty' }), []);
-  // "pushdown" is two letters from "pulldown": a different exercise, so no guess (aliases are issue 128).
-  assert.deepEqual(filterExerciseCatalog(library, { query: 'pushdown' }), []);
+  // "pushdown" is two letters from "pulldown", a different exercise: it finds the pressdowns by name (issue 128), never a pulldown.
+  assert.equal(filterExerciseCatalog(library, { query: 'pushdown' }).every((item) => item.name.includes('Pressdown')), true);
   // Two-letter words are too short to guess from.
   assert.deepEqual(filterExerciseCatalog(library, { query: 'zz' }), []);
+});
+
+function names(query: string): string[] {
+  return filterExerciseCatalog(library, { query }).map((item) => item.name);
+}
+
+test('common gym names find the library exercise instead of nothing (issue 128)', () => {
+  assert.deepEqual(names('pushdown'), ['Rope Pressdown', 'Single-arm Cable Pressdown']);
+  assert.deepEqual(names('tricep pushdown'), ['Rope Pressdown', 'Single-arm Cable Pressdown']);
+  assert.deepEqual(names('rope pushdown'), ['Rope Pressdown']);
+  assert.equal(firstMatch('rope pushdwn'), 'Rope Pressdown');
+  assert.deepEqual(names('rdl').sort(), ['Barbell Romanian Deadlift', 'Dumbbell Romanian Deadlift', 'Single-leg Dumbbell Romanian Deadlift', 'Smith Machine Romanian Deadlift']);
+  assert.deepEqual(names('dumbbell rdl'), ['Dumbbell Romanian Deadlift', 'Single-leg Dumbbell Romanian Deadlift']);
+  assert.deepEqual(names('ohp'), ['Barbell Overhead Press']);
+  assert.deepEqual(names('military press'), ['Barbell Overhead Press']);
+  assert.deepEqual(names('skull crusher'), ['EZ-bar Skull Crusher']);
+  assert.deepEqual(names('skullcrushers'), ['EZ-bar Skull Crusher']);
+  assert.deepEqual(names('lying triceps extension'), ['EZ-bar Skull Crusher']);
+  assert.equal(firstMatch('db bench'), 'Dumbbell Bench Press');
+  assert.equal(firstMatch('incline db'), 'Incline Dumbbell Bench Press');
+  assert.equal(firstMatch('shoulder press db'), 'Dumbbell Shoulder Press');
+  assert.equal(firstMatch('bb row'), 'Barbell Bent-over Row');
+  assert.deepEqual(names('kb swing'), ['Kettlebell Swing']);
+  assert.equal(firstMatch('pushup'), 'Push-up');
+  assert.equal(firstMatch('push up'), 'Push-up');
+  assert.equal(firstMatch('press up'), 'Push-up');
+  assert.deepEqual(names('pullups').slice(0, 2), ['Pull-up', 'Assisted Pull-up']);
+  assert.equal(firstMatch('chinup'), 'Chin-up');
+  assert.deepEqual(names('hanging leg raise'), ['Hanging Knee Raise']);
+  assert.equal(firstMatch('hangin leg raise'), 'Hanging Knee Raise');
+  assert.equal(firstMatch('single arm dumbbell row'), 'One-arm Dumbbell Row');
+  assert.equal(firstMatch('one arm cable row'), 'Single-arm Cable Row');
+  assert.equal(firstMatch('cable crossover'), 'Cable Fly');
+  assert.equal(names('hamstring curl').includes('Seated Leg Curl'), true);
+  assert.equal(firstMatch('cable flyes'), 'Cable Fly');
+});
+
+test('plurals search by the singular, and short forms only count as whole words', () => {
+  assert.deepEqual(names('face pulls'), ['Rope Face Pull']);
+  assert.equal(names('hammer curls').length, 3);
+  assert.deepEqual(names('bicep curls').slice(0, 3).sort(), ['Barbell Biceps Curl', 'Dumbbell Biceps Curl', 'EZ-bar Biceps Curl']);
+  // "bb" spells out only as its own word; the "bb" inside "dumbbell" doesn't count.
+  assert.equal(names('bb').length > 0, true);
+  assert.equal(names('bb').some((item) => item.includes('Dumbbell')), false);
 });
 
 test('close matches respect the muscle and equipment filters', () => {

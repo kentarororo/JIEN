@@ -100,7 +100,8 @@ test('Create private food focuses the seeded Food field; no footer until a row i
   await expect(page.getByText('Create private food for “zz layout kueh”', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Create private food', exact: true }).click();
   const food = page.getByRole('textbox', { name: 'Food', exact: true });
-  await expect(food).toHaveValue('zz layout kueh');
+  // A lower-case search seeds the name with a capital first letter (#112).
+  await expect(food).toHaveValue('Zz layout kueh');
   await expect(food).toBeFocused();
   // ios-webkit's soft keyboard can leave the newly focused Food field at viewport
   // ratio 0 even though it is focused and seeded. Scroll it back so the AC
