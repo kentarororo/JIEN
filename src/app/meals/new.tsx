@@ -45,6 +45,7 @@ import {
   roundScaledMacros,
 } from '@/lib/nutrition/serving';
 import { checkPortion } from '@/lib/nutrition/portion-check';
+import { checkCaloriesAgainstMacros } from '@/lib/nutrition/calorie-check';
 import { radii, spacing, typography, useJienTheme } from '@/theme';
 import { dayRouteParams, formatShortDate, localTimestampForDate, toLocalDateKey } from '@/lib/time';
 import { MAX_WEB_MEAL_PHOTO_BASE64_LENGTH, resolveMealPhotoPickerResult } from '@/lib/media/image-picker';
@@ -1294,6 +1295,16 @@ export default function NewMealScreen() {
             <Field label="Carbs (g)" value={food.carbs} onChangeText={(value) => updateMacro(food.key, 'carbs', value)} keyboardType="decimal-pad" placeholder="Optional · 0" containerStyle={styles.macroField} />
             <Field label="Fat (g)" value={food.fat} onChangeText={(value) => updateMacro(food.key, 'fat', value)} keyboardType="decimal-pad" placeholder="Optional · 0" containerStyle={styles.macroField} />
           </View>
+          {(() => {
+            const calorieCheck = checkCaloriesAgainstMacros({ calories: food.calories, protein: food.protein, carbs: food.carbs, fat: food.fat });
+            if (!calorieCheck) return null;
+            return (
+              <View accessibilityLiveRegion="polite" style={[styles.message, styles.portionCheck, { backgroundColor: colors.accentSoft }]}>
+                <AppText>{calorieCheck.message}</AppText>
+                <Button label={`Use ${calorieCheck.suggestedCalories} kcal`} onPress={() => updateMacro(food.key, 'calories', calorieCheck.suggestedCalories)} variant="secondary" />
+              </View>
+            );
+          })()}
           <View style={styles.foodQuickActions}>
             <Button
               label={expandedFoodDetails.includes(food.key) ? 'Hide details' : 'More details'}
