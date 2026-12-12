@@ -52,6 +52,7 @@ import {
   prefillWorkoutSetFromHistory,
   isSavableWorkoutSet,
   parseWorkoutDraft,
+  removeSetLabel,
   resolveUntickedSets,
   legacyWorkoutDraftStorageKey,
   summarizeWorkoutDraft,
@@ -931,7 +932,7 @@ export default function NewWorkoutScreen() {
                     ><AppText style={{ color: set.completed ? colors.success : colors.textMuted, fontWeight: '700' }}>{set.completed ? '✓' : '○'}</AppText></Pressable>
                     <Pressable
                       accessibilityRole="button"
-                      accessibilityLabel={`Remove set ${setIndex + 1}`}
+                      accessibilityLabel={removeSetLabel(setIndex + 1, selected?.name, blockIndex + 1)}
                       disabled={block.sets.length === 1}
                       onPress={() => removeSet(block.key, set.key)}
                       style={({ pressed }) => [styles.removeSet, { borderColor: colors.border }, pressed && styles.pressed, block.sets.length === 1 && styles.disabled]}
@@ -945,7 +946,7 @@ export default function NewWorkoutScreen() {
               <View style={styles.mobileSetList}>
                 {block.sets.map((set, setIndex) => (
                   <View key={set.key} style={[styles.mobileSetCard, { borderColor: colors.border, backgroundColor: colors.surfaceMuted }]}>
-                    <View style={styles.mobileSetHeader}><AppText style={styles.suggestionTitle}>Set {setIndex + 1} · {set.kind === 'warmup' ? 'Warm-up' : set.kind === 'working' ? 'Working' : set.kind === 'drop' ? 'Drop' : 'Failure'}</AppText><Pressable accessibilityRole="button" accessibilityLabel={`Remove set ${setIndex + 1}`} disabled={block.sets.length === 1} onPress={() => removeSet(block.key, set.key)} style={({ pressed }) => [styles.mobileRemove, pressed && styles.pressed, block.sets.length === 1 && styles.disabled]}><AppText style={{ color: colors.textMuted }}>Remove</AppText></Pressable></View>
+                    <View style={styles.mobileSetHeader}><AppText style={styles.suggestionTitle}>Set {setIndex + 1} · {set.kind === 'warmup' ? 'Warm-up' : set.kind === 'working' ? 'Working' : set.kind === 'drop' ? 'Drop' : 'Failure'}</AppText><Pressable accessibilityRole="button" accessibilityLabel={removeSetLabel(setIndex + 1, selected?.name, blockIndex + 1)} disabled={block.sets.length === 1} onPress={() => removeSet(block.key, set.key)} style={({ pressed }) => [styles.mobileRemove, pressed && styles.pressed, block.sets.length === 1 && styles.disabled]}><AppText style={{ color: colors.textMuted }}>Remove</AppText></Pressable></View>
                     <View style={styles.mobileSetFields}>
                       <Field label={`Load (${unit})`} value={set.load} placeholder={bodyweightLoad ? 'Bodyweight' : undefined} onChangeText={(value) => updateSet(block.key, set.key, 'load', value)} keyboardType="decimal-pad" containerStyle={styles.mobileSetField} />
                       <Field label="Reps" value={set.reps} onChangeText={(value) => updateSet(block.key, set.key, 'reps', value)} keyboardType="number-pad" containerStyle={styles.mobileSetField} />
