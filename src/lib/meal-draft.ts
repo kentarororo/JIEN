@@ -1,4 +1,5 @@
 import { parsePhotoReview, type PhotoReview } from './nutrition/photo-review';
+import { parsePortionQuantity } from './nutrition/serving';
 
 export type MealDraftType = 'breakfast' | 'lunch' | 'dinner' | 'snack' | 'other';
 
@@ -104,6 +105,75 @@ export function isBlankMealDraftFood(food: MealDraftFood): boolean {
     && !food.fat.trim();
 }
 
+/**
+ * The row already in this meal for a food someone is about to add again: the same
+ * catalogue food, or the same barcode. Adding it twice by accident doubles the
+ * meal's calories without any sign on screen, so the screen asks first.
+ * Photo estimates are never matched: two photo items can be two real portions.
+ */
+export function findMealDraftDuplicate(
+  foods: MealDraftFood[],
+  item: { id: string; barcode?: string | null; source?: string },
+): { food: MealDraftFood; index: number } | null {
+  if (item.source === 'ai_photo') return null;
+  const catalogId = item.id.startsWith('history:') ? null : item.id;
+  const barcode = item.barcode?.trim() ?? '';
+  const index = foods.findIndex((food) => food.source !== 'ai_photo' && (
+    (catalogId !== null && food.catalogId === catalogId)
+    || (barcode !== '' && food.barcode?.trim() === barcode)
+  ));
+  return index < 0 ? null : { food: foods[index]!, index };
+}
+
+/**
+ * The first started row that can't be saved yet, and what it is missing, in the
+ * words the form uses. Add to day names this row instead of a generic rule (#91).
+ */
+export function firstMealDraftRowNeedingAttention(
+  foods: MealDraftFood[],
+): { key: string; position: number; message: string } | null {
+  for (const [index, food] of foods.entries()) {
+    if (isBlankMealDraftFood(food)) continue;
+    const missing: string[] = [];
+    const invalid: string[] = [];
+    if (!food.name.trim()) missing.push('a name');
+    // Same reader as the save, so 1/2 or 0,5 never counts as a bad quantity here.
+    const quantity = parsePortionQuantity(food.quantity) ?? Number.NaN;
+    if (!food.quantity.trim()) missing.push('a quantity');
+    else if (!Number.isFinite(quantity) || quantity <= 0) invalid.push('quantity');
+    for (const [label, value, required] of [
+      ['calories', food.calories, true],
+      ['protein', food.protein, true],
+      ['carbs', food.carbs, false],
+      ['fat', food.fat, false],
+      ['fibre', food.fibre, false],
+    ] as const) {
+      if (!value.trim()) {
+        if (required) missing.push(label);
+        continue;
+      }
+      const numeric = Number(value);
+      if (!Number.isFinite(numeric) || numeric < 0) invalid.push(label);
+    }
+    if (!missing.length && !invalid.length) continue;
+    const name = food.name.trim();
+    const label = name ? `Food ${index + 1} (${name})` : `Food ${index + 1}`;
+    const macros = invalid.filter((field) => field !== 'quantity');
+    const message = missing.length
+      ? `${label} needs ${joinWords(missing)}.`
+      : invalid.includes('quantity')
+        ? `${label} needs a quantity above 0.`
+        : `${label}: ${joinWords(macros)} must be ${macros.length === 1 ? 'a number' : 'numbers'}, 0 or more.`;
+    return { key: food.key, position: index + 1, message };
+  }
+  return null;
+}
+
+function joinWords(words: string[]): string {
+  if (words.length <= 1) return words[0] ?? '';
+  return `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`;
+}
+
 export function summarizeMealDraft(foods: MealDraftFood[]): MealDraftSummary {
   const summary: MealDraftSummary = {
     completedFoodCount: 0,
@@ -116,7 +186,7 @@ export function summarizeMealDraft(foods: MealDraftFood[]): MealDraftSummary {
       summary.blankFoodCount += 1;
       continue;
     }
-    const quantity = Number(food.quantity);
+    const quantity = parsePortionQuantity(food.quantity) ?? Number.NaN;
     const caloriesKcal = Number(food.calories);
     const proteinG = Number(food.protein);
     const carbohydrateG = food.carbs.trim() ? Number(food.carbs) : 0;
