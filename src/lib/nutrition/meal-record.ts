@@ -107,6 +107,32 @@ export function validateMealEdit(
   };
 }
 
+/**
+ * The meal title to store once some of its foods have gone (#144). A title that
+ * was built from the foods themselves ("Lor mai kai, Soon kueh, Kopi C", or a
+ * single food's name) is rebuilt from the foods that remain, so Day details
+ * never lists a food that isn't logged. A title the person typed, or a fixed one
+ * such as "Quick add", is kept. Returns null when the title should stay as it is.
+ */
+export function mealNameAfterItemChange(
+  mealName: string,
+  previousItemNames: string[],
+  remainingItemNames: string[],
+): string | null {
+  const previous = previousItemNames.map((name) => name.trim()).filter(Boolean);
+  const remaining = remainingItemNames.map((name) => name.trim()).filter(Boolean);
+  if (!previous.length || !remaining.length) return null;
+  const current = commaList(mealName);
+  if (current !== commaList(previous.join(', '))) return null;
+  const next = remaining.join(', ');
+  return commaList(next) === current ? null : next;
+}
+
+// The draft joined untrimmed food names, so compare with the space around commas evened out.
+function commaList(value: string): string {
+  return value.split(',').map((part) => part.trim()).join(', ');
+}
+
 export function tombstonePayload<T extends Record<string, unknown>>(
   record: T,
   deletedAt: string,

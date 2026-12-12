@@ -24,6 +24,7 @@ import {
   type FoodCatalogItem,
 } from '@/lib/db';
 import { dayRouteParams, historicalDateKey, shiftLocalDateKey, toLocalDateKey, formatTime } from '@/lib/time';
+import { foodDayCalorieDisplay, foodDayMacroText, UNKNOWN_INTAKE } from '@/lib/nutrition/food-day-display';
 import {
   isPlausibleCompleteDay,
   MIN_PLAUSIBLE_COMPLETE_DAY_KCAL,
@@ -47,12 +48,12 @@ function confirmNearEmptyDay(caloriesKcal: number): Promise<boolean> {
   });
 }
 
-function Macro({ label, value, target, color }: { label: string; value: number; target?: number; color?: string }) {
-  const remaining = target == null ? null : target - value;
+function Macro({ label, value, target, color, notLogged = false }: { label: string; value: number; target?: number; color?: string; notLogged?: boolean }) {
+  const remaining = target == null || notLogged ? null : target - value;
   return (
     <View style={styles.macro}>
-      <View style={styles.row}><AppText>{label}</AppText><AppText style={styles.value}>{Math.round(value)}{target ? ` / ${Math.round(target)}` : ''} g</AppText></View>
-      <ProgressBar value={target ? value / target : 0} color={color} />
+      <View style={styles.row}><AppText>{label}</AppText><AppText style={styles.value}>{notLogged ? UNKNOWN_INTAKE : Math.round(value)}{target ? ` / ${Math.round(target)}` : ''} g</AppText></View>
+      {notLogged ? null : <ProgressBar value={target ? value / target : 0} color={color} />}
       {remaining != null ? <AppText style={styles.remaining}>{remaining >= 0 ? `${Math.round(remaining)} g remaining` : `${Math.abs(Math.round(remaining))} g over`}</AppText> : null}
     </View>
   );
@@ -78,12 +79,12 @@ function MacroCalorieSplit({ protein, carbs, fat }: { protein: number; carbs: nu
   );
 }
 
-function MacroSnapshot({ label, value }: { label: string; value: number }) {
+function MacroSnapshot({ label, value }: { label: string; value: string }) {
   const { colors } = useJienTheme();
   return (
     <View style={[styles.macroSnapshot, { backgroundColor: colors.surfaceMuted }]}>
       <AppText style={[styles.snapshotLabel, { color: colors.textMuted }]}>{label}</AppText>
-      <AppText style={styles.snapshotValue}>{Math.round(value)} g</AppText>
+      <AppText style={styles.snapshotValue}>{value}</AppText>
     </View>
   );
 }
@@ -127,6 +128,12 @@ export default function FoodScreen() {
   const [quickAddResetKey, setQuickAddResetKey] = useState(0);
   const addFood = (query = '') => router.push({ pathname: '/meals/new', params: { date: selectedDate, query } });
   const nutrition = data?.nutrition.date === selectedDate ? data.nutrition : null;
+  const notLogged = nutrition?.dayState === 'not_logged';
+  const calorieDisplay = foodDayCalorieDisplay({
+    dayState: nutrition?.dayState ?? 'not_logged',
+    caloriesKcal: nutrition?.totals.caloriesKcal ?? 0,
+    targetKcal: nutrition?.target?.caloriesKcal ?? null,
+  });
   const openDate = (nextDate: string) => {
     setSelection(null);
     showFoodMessage(null);
@@ -282,18 +289,18 @@ export default function FoodScreen() {
           {queueMessage ? <Card style={{ backgroundColor: colors.surfaceMuted }}><AppText>{queueMessage}</AppText></Card> : null}
           <Card>
             <View style={styles.calorieLine}>
-              <View style={styles.calorieValue}><AppText style={[styles.kicker, { color: colors.textMuted }]}>CALORIES</AppText><AppText style={styles.calories}>{Math.round(nutrition.totals.caloriesKcal).toLocaleString()}</AppText>
+              <View style={styles.calorieValue}><AppText style={[styles.kicker, { color: colors.textMuted }]}>CALORIES</AppText><AppText style={styles.calories}>{calorieDisplay.calories}</AppText>
               <AppText style={{ color: colors.textMuted }}>{nutrition.target ? `of ${Math.round(nutrition.target.caloriesKcal).toLocaleString()} kcal` : 'No target set'}</AppText></View>
-              {nutrition.target ? <View style={styles.calorieValue}>
-                <AppText style={[styles.calories, { color: nutrition.totals.caloriesKcal > nutrition.target.caloriesKcal ? colors.warning : colors.textMuted }]}>{Math.abs(Math.round(nutrition.target.caloriesKcal - nutrition.totals.caloriesKcal)).toLocaleString()}</AppText>
-                <AppText style={{ color: colors.textMuted }}>{nutrition.totals.caloriesKcal <= nutrition.target.caloriesKcal ? 'kcal below target' : 'kcal above target'}</AppText>
+              {calorieDisplay.targetLine && nutrition.target ? <View style={styles.calorieValue}>
+                <AppText style={[styles.calories, { color: calorieDisplay.targetLine.over ? colors.warning : colors.textMuted }]}>{Math.abs(Math.round(nutrition.target.caloriesKcal - nutrition.totals.caloriesKcal)).toLocaleString()}</AppText>
+                <AppText style={{ color: colors.textMuted }}>{calorieDisplay.targetLine.over ? 'kcal above target' : 'kcal below target'}</AppText>
               </View> : null}
             </View>
-            <ProgressBar value={nutrition.target ? nutrition.totals.caloriesKcal / nutrition.target.caloriesKcal : 0} />
+            {calorieDisplay.showProgress ? <ProgressBar value={nutrition.target ? nutrition.totals.caloriesKcal / nutrition.target.caloriesKcal : 0} /> : null}
             <View style={styles.macroSummary}>
-              <MacroSnapshot label="Protein" value={nutrition.totals.proteinG} />
-              <MacroSnapshot label="Carbs" value={nutrition.totals.carbohydrateG} />
-              <MacroSnapshot label="Fat" value={nutrition.totals.fatG} />
+              <MacroSnapshot label="Protein" value={foodDayMacroText(nutrition.dayState, nutrition.totals.proteinG)} />
+              <MacroSnapshot label="Carbs" value={foodDayMacroText(nutrition.dayState, nutrition.totals.carbohydrateG)} />
+              <MacroSnapshot label="Fat" value={foodDayMacroText(nutrition.dayState, nutrition.totals.fatG)} />
             </View>
             <Button
               label={showNutritionDetails ? 'Hide nutrition details' : 'Nutrition details'}
@@ -304,9 +311,9 @@ export default function FoodScreen() {
             />
             {showNutritionDetails ? (
               <View style={styles.nutritionDetails}>
-                <Macro label="Protein" value={nutrition.totals.proteinG} target={nutrition.target?.proteinG} color={colors.success} />
-                <Macro label="Carbs" value={nutrition.totals.carbohydrateG} target={nutrition.target?.carbohydrateG} color={colors.wood} />
-                <Macro label="Fat" value={nutrition.totals.fatG} target={nutrition.target?.fatG} color={colors.warning} />
+                <Macro label="Protein" value={nutrition.totals.proteinG} target={nutrition.target?.proteinG} color={colors.success} notLogged={notLogged} />
+                <Macro label="Carbs" value={nutrition.totals.carbohydrateG} target={nutrition.target?.carbohydrateG} color={colors.wood} notLogged={notLogged} />
+                <Macro label="Fat" value={nutrition.totals.fatG} target={nutrition.target?.fatG} color={colors.warning} notLogged={notLogged} />
                 <MacroCalorieSplit protein={nutrition.totals.proteinG} carbs={nutrition.totals.carbohydrateG} fat={nutrition.totals.fatG} />
                 {nutrition.target ? <AppText style={{ color: colors.textMuted }}>Targets use your profile and goal. You can edit them at any time.</AppText> : null}
                 <Button label={nutrition.target ? 'Edit macro targets' : 'Set macro targets'} onPress={() => router.push('/settings/macros')} variant="secondary" />

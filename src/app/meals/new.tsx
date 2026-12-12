@@ -41,7 +41,11 @@ import {
   typedFoodUnitOptions,
   unitSwitchQuantity,
   type ServingMacros,
+  parsePortionQuantity,
+  roundScaledMacros,
 } from '@/lib/nutrition/serving';
+import { checkPortion } from '@/lib/nutrition/portion-check';
+import { checkCaloriesAgainstMacros } from '@/lib/nutrition/calorie-check';
 import { radii, spacing, typography, useJienTheme } from '@/theme';
 import { dayRouteParams, formatShortDate, localTimestampForDate, toLocalDateKey } from '@/lib/time';
 import { MAX_WEB_MEAL_PHOTO_BASE64_LENGTH, resolveMealPhotoPickerResult } from '@/lib/media/image-picker';
@@ -54,6 +58,8 @@ import {
   type PendingMealPhoto,
 } from '@/lib/meal-photo-flow';
 import {
+  findMealDraftDuplicate,
+  firstMealDraftRowNeedingAttention,
   mealDraftContext,
   mealDraftHasContent,
   mealDraftStorageKey,
@@ -64,10 +70,21 @@ import {
 } from '@/lib/meal-draft';
 import { buildRepeatMealDraft } from '@/lib/nutrition/meal-template';
 import { photoReviewLabel } from '@/lib/nutrition/photo-review';
+import { barcodeLookupFailure, foodSearchFailure } from '@/lib/nutrition/lookup-failure';
+import { seededFoodName } from '@/lib/nutrition/food-name';
 
 type DraftFood = MealDraftFood;
 
 type CameraMode = 'barcode' | 'photo' | null;
+type LookupNotice = { kind: 'barcode' | 'search'; message: string };
+
+/** The web app hears the browser's `online` event, so an offline lookup can run itself again. */
+const RETRIES_WHEN_ONLINE = Platform.OS === 'web';
+
+function deviceOnline(): boolean | null {
+  if (Platform.OS !== 'web' || typeof navigator === 'undefined' || typeof navigator.onLine !== 'boolean') return null;
+  return navigator.onLine;
+}
 const emptyFood = (): DraftFood => ({
   key: Crypto.randomUUID(), catalogId: null, name: '', quantity: '1', unit: 'serving',
   calories: '', protein: '', carbs: '', fat: '', fibre: '', source: 'manual', sourceLabel: null, confidence: null,
@@ -124,6 +141,10 @@ export default function NewMealScreen() {
   }>>([]);
   const [barcodeValue, setBarcodeValue] = useState('');
   const [toolMessage, setToolMessage] = useState<string | null>(null);
+  // A food someone tried to add while it was already in the meal, held until they choose.
+  const [repeatFood, setRepeatFood] = useState<{ item: FoodCatalogItem; existingKey: string } | null>(null);
+  const [lookupNotice, setLookupNotice] = useState<LookupNotice | null>(null);
+  const retryWhenOnlineRef = useRef<{ kind: LookupNotice['kind']; run: () => void } | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [draftOwnerUserId, setDraftOwnerUserId] = useState<string | null>(null);
@@ -143,9 +164,31 @@ export default function NewMealScreen() {
     [date, photoJob, templateMealId],
   );
   const draftSummary = useMemo(() => summarizeMealDraft(foods), [foods]);
+  const repeatNotice = useMemo(() => {
+    if (!repeatFood) return null;
+    const index = foods.findIndex((food) => food.key === repeatFood.existingKey);
+    return index < 0 ? null : { item: repeatFood.item, position: index + 1 };
+  }, [foods, repeatFood]);
+  const rowNeedingAttention = useMemo(() => firstMealDraftRowNeedingAttention(foods), [foods]);
   const addBlankFood = useCallback(() => {
     setFoods((current) => [...current, emptyFood()]);
   }, []);
+
+  useEffect(() => {
+    if (!RETRIES_WHEN_ONLINE || typeof window === 'undefined' || typeof window.addEventListener !== 'function') return;
+    const retryPendingLookup = () => {
+      const retry = retryWhenOnlineRef.current;
+      retryWhenOnlineRef.current = null;
+      retry?.run();
+    };
+    window.addEventListener('online', retryPendingLookup);
+    return () => window.removeEventListener('online', retryPendingLookup);
+  }, []);
+
+  const clearLookupNotice = (kind: LookupNotice['kind']) => {
+    if (retryWhenOnlineRef.current?.kind === kind) retryWhenOnlineRef.current = null;
+    setLookupNotice((current) => (current?.kind === kind ? null : current));
+  };
 
   useEffect(() => {
     if (process.env.EXPO_OS !== 'web') return;
@@ -304,7 +347,7 @@ export default function NewMealScreen() {
     setFormError(null);
     setFoods((current) => current.map((food) => {
       if (food.key !== key) return food;
-      const scale = servingScale(Number(value), food.unit, food.referenceQuantity, food.referenceUnit);
+      const scale = servingScale(typedQuantity(value), food.unit, food.referenceQuantity, food.referenceUnit);
       if (scale == null) return { ...food, quantity: value };
       return { ...food, quantity: value, ...macroStrings(scaleServingMacros(food.referenceMacros, scale)) };
     }));
@@ -314,7 +357,7 @@ export default function NewMealScreen() {
     setFormError(null);
     setFoods((current) => current.map((food) => {
       if (food.key !== key || food.unit === value) return food;
-      const currentQuantity = Number(food.quantity);
+      const currentQuantity = typedQuantity(food.quantity);
       const converted = convertServingQuantity(currentQuantity, food.unit, value);
       if (converted != null) {
         return { ...food, unit: value, quantity: formatFoodNumber(converted) };
@@ -351,7 +394,7 @@ export default function NewMealScreen() {
       if (food.key !== key) return food;
       const next = { ...food, [field]: value };
       const numeric = Number(value);
-      const scale = servingScale(Number(food.quantity), food.unit, food.referenceQuantity, food.referenceUnit);
+      const scale = servingScale(typedQuantity(food.quantity), food.unit, food.referenceQuantity, food.referenceUnit);
       if (!Number.isFinite(numeric) || scale == null || scale <= 0) return next;
       const referenceKey = macroReferenceKey(field);
       return {
@@ -361,7 +404,17 @@ export default function NewMealScreen() {
     }));
   };
 
-  const addCatalogFood = async (item: FoodCatalogItem) => {
+  /** Adds a food to the meal. Returns false when it was already there and nothing was added. */
+  const addCatalogFood = async (item: FoodCatalogItem, addAgain = false): Promise<boolean> => {
+    setRepeatFood(null);
+    const existing = addAgain ? null : findMealDraftDuplicate(foods, item);
+    if (existing) {
+      setQuery('');
+      setResults([]);
+      setToolMessage(null);
+      setRepeatFood({ item, existingKey: existing.food.key });
+      return false;
+    }
     const draft = toDraftFood(item);
     setFoods((current) => current.length === 1 && isBlankFood(current[0]!) ? [draft] : [...current, draft]);
     if (draft.brand?.trim() || draft.barcode?.trim()) {
@@ -377,6 +430,7 @@ export default function NewMealScreen() {
         // Usage ranking is best-effort and must never undo an item already added to the meal.
       }
     }
+    return true;
   };
 
   const runDatabaseSearch = async () => {
@@ -387,6 +441,8 @@ export default function NewMealScreen() {
     }
     setSearching(true);
     setToolMessage(null);
+    setRepeatFood(null);
+    clearLookupNotice('search');
     const localItems = await searchLocalFoodCatalog(db, cleanQuery, 12).catch(() => []);
     try {
       const onlineItems = await searchFoodDatabase(cleanQuery);
@@ -402,20 +458,30 @@ export default function NewMealScreen() {
         // Search results remain usable if the optional local cache write fails.
       }
     } catch (cause) {
-      const message = cause instanceof Error ? cause.message : 'Online food search is unavailable.';
+      const failure = foodSearchFailure(cause, {
+        online: deviceOnline(),
+        retriesWhenOnline: RETRIES_WHEN_ONLINE,
+        localMatches: localItems.length,
+      });
       setResults(localItems);
-      setNoMatchQuery(localItems.length ? null : cleanQuery);
-      setToolMessage(localItems.length
-        ? `${message} ${localItems.length} local ${localItems.length === 1 ? 'match remains' : 'matches remain'} available.`
-        : `${message} You can still create a private food below.`);
+      if (failure.offline) {
+        // Offline is not "no such food": don't offer to create one, say what happened instead.
+        setNoMatchQuery(null);
+        setLookupNotice({ kind: 'search', message: failure.message });
+        retryWhenOnlineRef.current = RETRIES_WHEN_ONLINE ? { kind: 'search', run: () => void runDatabaseSearch() } : null;
+      } else {
+        setNoMatchQuery(localItems.length ? null : cleanQuery);
+        setToolMessage(failure.message);
+      }
     } finally {
       setSearching(false);
     }
   };
 
   const beginPrivateFood = (barcode = '') => {
-    const seedName = (noMatchQuery ?? query).trim();
+    const seedName = seededFoodName(noMatchQuery ?? query);
     const nextFood = { ...emptyFood(), name: seedName, barcode };
+    setRepeatFood(null);
     pendingFocusFoodKeyRef.current = nextFood.key;
     setFoods((current) => {
       const blankIndex = current.findIndex(isBlankFood);
@@ -451,6 +517,15 @@ export default function NewMealScreen() {
     else setTimeout(focusFoodRow, 80);
   };
 
+  const scrollToFoodRow = (key: string) => {
+    const rowY = foodRowYRefs.current[key];
+    if (rowY == null) return;
+    screenRef.current?.scrollTo({
+      y: Math.max(0, mealItemsYRef.current + rowY - spacing.md),
+      animated: Platform.OS !== 'web',
+    });
+  };
+
   const toggleFoodDetails = (key: string) => {
     setExpandedFoodDetails((current) => current.includes(key)
       ? current.filter((item) => item !== key)
@@ -477,7 +552,7 @@ export default function NewMealScreen() {
         brand: food.brand,
         barcode: food.barcode,
         isShared,
-        servingQuantity: Number(food.quantity),
+        servingQuantity: typedQuantity(food.quantity),
         servingUnit: food.unit,
         caloriesKcal: Number(food.calories),
         proteinG: Number(food.protein),
@@ -579,24 +654,30 @@ export default function NewMealScreen() {
     if (cameraBusy) return false;
     setCameraBusy(true);
     if (!fromCamera) setToolMessage(null);
+    clearLookupNotice('barcode');
     try {
       const localItems = await lookupLocalFoodBarcode(db, value);
       const items = localItems.length ? localItems : await lookupFoodBarcode(value);
       if (!items[0]) throw new Error('No food matched that barcode. Try another angle or enter it manually.');
-      await addCatalogFood(items[0]);
+      const added = await addCatalogFood(items[0]);
       try {
         await cacheFoodCatalogItems(db, items);
       } catch {
         // The matched product is already in the draft; caching is only an optimization.
       }
       setBarcodeValue('');
-      setToolMessage(`${items[0].name} added from ${sourceName(items[0].source)}. Review the serving and macros.`);
-      setBarcodeStatus(`${items[0].name} added.`);
+      if (added) setToolMessage(`${items[0].name} added from ${sourceName(items[0].source)}. Review the serving and macros.`);
+      setBarcodeStatus(added ? `${items[0].name} added.` : `${items[0].name} is already in this meal.`);
       return true;
     } catch (cause) {
-      const message = cause instanceof Error ? cause.message : 'Could not look up that barcode.';
-      setToolMessage(message);
-      if (fromCamera) setBarcodeStatus(message);
+      const failure = barcodeLookupFailure(cause, { online: deviceOnline(), retriesWhenOnline: RETRIES_WHEN_ONLINE });
+      if (failure.offline) {
+        setLookupNotice({ kind: 'barcode', message: failure.message });
+        retryWhenOnlineRef.current = RETRIES_WHEN_ONLINE ? { kind: 'barcode', run: () => void lookupBarcode(value, fromCamera) } : null;
+      } else {
+        setToolMessage(failure.message);
+      }
+      if (fromCamera) setBarcodeStatus(failure.message);
       return false;
     } finally {
       setCameraBusy(false);
@@ -640,7 +721,7 @@ export default function NewMealScreen() {
     }
   };
 
-  const chooseNativePhoto = async () => {
+  const chooseNativePhoto = async (description = '') => {
     if (Platform.OS === 'web' || cameraBusy) return;
     setCameraBusy(true);
     setToolMessage('Opening your photo library…');
@@ -672,6 +753,7 @@ export default function NewMealScreen() {
       if (resolution.kind === 'error') throw new Error(resolution.message);
       setToolMessage('Preparing the selected meal photo…');
       await preparePhoto(resolution.asset.uri, 'Photo library', resolution.asset.width);
+      dispatchPhoto({ type: 'description_changed', description });
       setToolMessage(null);
     } catch (cause) {
       setToolMessage(cause instanceof Error ? cause.message : 'The selected meal photo could not be analyzed.');
@@ -708,7 +790,7 @@ export default function NewMealScreen() {
     return () => { active = false; };
   }, []);
 
-  const handleWebPhoto = async (event: { target: { files?: FileList | null; value?: string } }) => {
+  const handleWebPhoto = async (event: { target: { files?: FileList | null; value?: string } }, description = '') => {
     const file = event.target.files?.[0];
     if (!file || cameraBusy) return;
     setCameraBusy(true);
@@ -716,6 +798,7 @@ export default function NewMealScreen() {
     try {
       const prepared = await prepareWebPhoto(file);
       dispatchPhoto({ type: 'selected', selection: prepared });
+      dispatchPhoto({ type: 'description_changed', description });
       setToolMessage(null);
     } catch (cause) {
       setToolMessage(cause instanceof Error ? cause.message : 'The meal photo could not be analyzed.');
@@ -826,12 +909,16 @@ export default function NewMealScreen() {
         throw new Error('Add at least one food before saving.');
       }
       if (draftSummary.needsAttentionCount) {
-        throw new Error('Enter a food name, positive portion, calories and protein for every started row. Optional macros must be non-negative.');
+        // Name the row and bring it into view: a tap that saves nothing must say why (#91).
+        if (rowNeedingAttention) scrollToFoodRow(rowNeedingAttention.key);
+        throw new Error(rowNeedingAttention
+          ? `${rowNeedingAttention.message} Fill it in or remove it, then add to day.`
+          : 'Enter a food name, positive portion, calories and protein for every started row. Optional macros must be non-negative.');
       }
       const completedFoods = foods.filter((food) => !isBlankFood(food));
       const items = completedFoods.map((food) => ({
         name: food.name,
-        quantity: Number(food.quantity),
+        quantity: typedQuantity(food.quantity),
         unit: food.unit,
         caloriesKcal: Number(food.calories),
         proteinG: Number(food.protein),
@@ -886,7 +973,9 @@ export default function NewMealScreen() {
             <AppText style={styles.stickySubmitTitle}>
               {draftSummary.completedFoodCount} food{draftSummary.completedFoodCount === 1 ? '' : 's'} · {formatFoodNumber(draftSummary.totals.caloriesKcal)} kcal
             </AppText>
-            <AppText style={{ color: colors.textMuted }}>Ready to add to this day</AppText>
+            {rowNeedingAttention
+              ? <AppText style={{ color: colors.warning }}>{rowNeedingAttention.message}</AppText>
+              : <AppText style={{ color: colors.textMuted }}>Ready to add to this day</AppText>}
           </View>
           <Button label="Add to day" onPress={() => void submit()} busy={saving} />
         </View>
@@ -899,7 +988,7 @@ export default function NewMealScreen() {
       {draftWarning ? <View accessibilityRole="alert" style={[styles.message, { backgroundColor: colors.warningSoft }]}><AppText style={{ color: colors.warning }}>{draftWarning}</AppText></View> : null}
       <Card style={styles.discoveryCard}>
         <View style={styles.discoveryHeader}><View style={styles.flex}><AppText style={styles.sectionTitle}>Add food</AppText><AppText style={{ color: colors.textMuted }}>Search, scan or take a photo. No meal name needed.</AppText></View></View>
-        <Field label="Food search" value={query} onChangeText={(value) => { setQuery(value); setNoMatchQuery(null); }} placeholder="Try chicken, rice, yogurt…" returnKeyType="search" onSubmitEditing={() => void runDatabaseSearch()} />
+        <Field label="Food search" value={query} onChangeText={(value) => { setQuery(value); setNoMatchQuery(null); clearLookupNotice('search'); }} placeholder="Try chicken, rice, yogurt…" returnKeyType="search" onSubmitEditing={() => void runDatabaseSearch()} />
         <View style={styles.toolActions}>
           <Button label="Search food database" onPress={() => void runDatabaseSearch()} busy={searching} variant="secondary" />
           <Button label="Scan barcode" onPress={() => void openCamera('barcode')} variant="secondary" />
@@ -913,7 +1002,7 @@ export default function NewMealScreen() {
                   accept: 'image/jpeg,image/png,image/webp',
                   capture: 'environment',
                   disabled: cameraBusy,
-                  onChange: handleWebPhoto,
+                  onChange: (event) => void handleWebPhoto(event),
                   style: { cursor: 'pointer', inset: 0, opacity: 0, position: 'absolute', width: '100%' },
                   type: 'file',
                 })}
@@ -924,7 +1013,7 @@ export default function NewMealScreen() {
                   'aria-label': 'Choose a meal photo from this device',
                   accept: 'image/jpeg,image/png,image/webp',
                   disabled: cameraBusy,
-                  onChange: handleWebPhoto,
+                  onChange: (event) => void handleWebPhoto(event),
                   style: { cursor: 'pointer', inset: 0, opacity: 0, position: 'absolute', width: '100%' },
                   type: 'file',
                 })}
@@ -938,9 +1027,10 @@ export default function NewMealScreen() {
           )}
         </View>
         <View style={styles.barcodeRow}>
-          <Field label="Barcode number" value={barcodeValue} onChangeText={setBarcodeValue} placeholder="Enter if camera scanning is unavailable" keyboardType="number-pad" returnKeyType="search" onSubmitEditing={() => void lookupBarcode()} containerStyle={styles.flex} />
+          <Field label="Barcode number" value={barcodeValue} onChangeText={(value) => { setBarcodeValue(value); clearLookupNotice('barcode'); }} placeholder="Enter if camera scanning is unavailable" keyboardType="number-pad" returnKeyType="search" onSubmitEditing={() => void lookupBarcode()} containerStyle={styles.flex} />
           <Button label="Look up barcode" onPress={() => void lookupBarcode()} busy={cameraBusy} variant="secondary" />
         </View>
+        {lookupNotice ? <View accessibilityRole="alert" style={[styles.message, { backgroundColor: colors.warningSoft }]}><AppText style={{ color: colors.warning }}>{lookupNotice.message}</AppText></View> : null}
         {barcodeValue.trim() ? <Button label="Create food with this barcode" variant="quiet" onPress={() => beginPrivateFood(barcodeValue)} /> : null}
 
         {results.length ? (
@@ -966,6 +1056,20 @@ export default function NewMealScreen() {
               <AppText style={{ color: colors.textMuted }}>Enter its serving and nutrition label once, then reuse it from local search.</AppText>
             </View>
             <Button label="Create private food" onPress={() => beginPrivateFood()} variant="quiet" />
+            {Platform.OS === 'web' ? (
+              <View style={[styles.webPhotoButton, { backgroundColor: colors.accentSoft, borderColor: colors.accentSoft }]}>
+                <AppText style={[styles.webPhotoLabel, { color: colors.accent }]}>{cameraBusy ? 'Preparing photo...' : 'Photo estimate'}</AppText>
+                {createElement('input', {
+                  'aria-label': 'Photo estimate',
+                  accept: 'image/jpeg,image/png,image/webp',
+                  disabled: cameraBusy,
+                  onChange: (event) => void handleWebPhoto(event, noMatchQuery),
+                  style: { cursor: 'pointer', inset: 0, opacity: 0, position: 'absolute', width: '100%' },
+                  type: 'file',
+                })}
+              </View>
+            ) : <Button label="Photo estimate" onPress={() => void chooseNativePhoto(noMatchQuery)} busy={cameraBusy} variant="secondary" />}
+
           </View>
         ) : null}
         <AppText style={[styles.attribution, { color: colors.textMuted }]}>Sources appear on each result. USDA FoodData Central is public domain; Open Food Facts data is © contributors, ODbL. Review the serving and nutrition before adding.</AppText>
@@ -1144,6 +1248,15 @@ export default function NewMealScreen() {
       </Modal>
 
       {toolMessage ? <View accessibilityLiveRegion="polite" style={[styles.message, { backgroundColor: colors.accentSoft }]}><AppText>{toolMessage}</AppText></View> : null}
+      {repeatNotice ? (
+        <View accessibilityLiveRegion="polite" style={[styles.message, styles.repeatNotice, { backgroundColor: colors.accentSoft }]}>
+          <AppText>{repeatNotice.item.name} is already in this meal as Food {repeatNotice.position}, so it wasn't added twice. To log more, change its quantity or add it again.</AppText>
+          <View style={styles.repeatActions}>
+            <Button label="Add it again" onPress={() => void addCatalogFood(repeatNotice.item, true)} variant="secondary" />
+            <Button label="Keep one" onPress={() => setRepeatFood(null)} variant="quiet" />
+          </View>
+        </View>
+      ) : null}
       {formError ? <View accessibilityRole="alert" style={[styles.message, { backgroundColor: colors.dangerSoft }]}><AppText style={{ color: colors.danger }}>{formError}</AppText></View> : null}
 
       <View onLayout={(event) => { mealItemsYRef.current = event.nativeEvent.layout.y; }} style={styles.mealItemsSection}>
@@ -1163,7 +1276,14 @@ export default function NewMealScreen() {
             inputRef={(input) => { foodInputRefs.current[food.key] = input; }}
           />
           <View style={styles.portionSection}>
-            <Field label="Quantity" value={food.quantity} onChangeText={(value) => updateQuantity(food.key, value)} keyboardType="decimal-pad" containerStyle={styles.quantityField} />
+            <Field
+              label="Quantity"
+              value={food.quantity}
+              onChangeText={(value) => updateQuantity(food.key, value)}
+              keyboardType="decimal-pad"
+              containerStyle={styles.quantityField}
+              hint={food.quantity.trim() && parsePortionQuantity(food.quantity) == null ? 'Type the amount as a number, like 0.5 or 1/2.' : undefined}
+            />
             <View style={styles.unitSection}>
               <AppText style={styles.unitLabel}>Unit</AppText>
               <View style={styles.typeWrap}>{(isTypedFood(food) ? typedFoodUnitOptions(food.unit) : servingUnitOptions(food.unit)).map((unit) => <Pill key={unit} label={unit} active={food.unit === unit} onPress={() => updateUnit(food.key, unit)} />)}</View>
@@ -1171,8 +1291,19 @@ export default function NewMealScreen() {
           </View>
           <View style={styles.typeWrap}>{PORTION_MULTIPLIERS.map((multiplier) => <Pill key={multiplier}
             label={multiplier === 0.5 ? '½×' : multiplier === 1.5 ? '1½×' : `${multiplier}×`}
-            active={food.unit === food.referenceUnit && Number(food.quantity) === multipliedPortion(food.referenceQuantity, multiplier)}
+            active={food.unit === food.referenceUnit && typedQuantity(food.quantity) === multipliedPortion(food.referenceQuantity, multiplier)}
             onPress={() => usePortionMultiplier(food, multiplier)} />)}</View>
+          {(() => {
+            const portionCheck = checkPortion({ quantity: typedQuantity(food.quantity), unit: food.unit, referenceQuantity: food.referenceQuantity, referenceUnit: food.referenceUnit, caloriesKcal: Number(food.calories) });
+            if (!portionCheck) return null;
+            const suggested = portionCheck.suggestedQuantity;
+            return (
+              <View accessibilityLiveRegion="polite" style={[styles.message, styles.portionCheck, { backgroundColor: colors.accentSoft }]}>
+                <AppText>{portionCheck.message}</AppText>
+                {suggested != null ? <Button label={`Use ${formatFoodNumber(suggested)} ${food.unit}`} onPress={() => updateQuantity(food.key, formatFoodNumber(suggested))} variant="secondary" /> : null}
+              </View>
+            );
+          })()}
           <AppText style={[styles.autoNote, { color: colors.textMuted }]}>Changing the quantity scales calories and macros automatically. Changing compatible units keeps the same physical portion.</AppText>
           <View style={styles.fieldGrid}>
             <Field label="Calories" value={food.calories} onChangeText={(value) => updateMacro(food.key, 'calories', value)} keyboardType="decimal-pad" placeholder="kcal" containerStyle={styles.macroField} />
@@ -1180,6 +1311,16 @@ export default function NewMealScreen() {
             <Field label="Carbs (g)" value={food.carbs} onChangeText={(value) => updateMacro(food.key, 'carbs', value)} keyboardType="decimal-pad" placeholder="Optional · 0" containerStyle={styles.macroField} />
             <Field label="Fat (g)" value={food.fat} onChangeText={(value) => updateMacro(food.key, 'fat', value)} keyboardType="decimal-pad" placeholder="Optional · 0" containerStyle={styles.macroField} />
           </View>
+          {(() => {
+            const calorieCheck = checkCaloriesAgainstMacros({ calories: food.calories, protein: food.protein, carbs: food.carbs, fat: food.fat });
+            if (!calorieCheck) return null;
+            return (
+              <View accessibilityLiveRegion="polite" style={[styles.message, styles.portionCheck, { backgroundColor: colors.accentSoft }]}>
+                <AppText>{calorieCheck.message}</AppText>
+                <Button label={`Use ${calorieCheck.suggestedCalories} kcal`} onPress={() => updateMacro(food.key, 'calories', calorieCheck.suggestedCalories)} variant="secondary" />
+              </View>
+            );
+          })()}
           <View style={styles.foodQuickActions}>
             <Button
               label={expandedFoodDetails.includes(food.key) ? 'Hide details' : 'More details'}
@@ -1228,7 +1369,7 @@ export default function NewMealScreen() {
               ? `${draftSummary.needsAttentionCount} food row${draftSummary.needsAttentionCount === 1 ? '' : 's'} need attention`
               : draftSummary.completedFoodCount ? 'Food ready to add' : 'No foods added'}</AppText>
             <AppText style={{ color: colors.textMuted }}>{draftSummary.needsAttentionCount
-              ? 'Every started row needs a food name, a positive portion, calories and protein. Carbs, fat and fibre are optional.'
+              ? `${rowNeedingAttention ? `${rowNeedingAttention.message} ` : ''}Every started row needs a food name, a positive portion, calories and protein. Carbs, fat and fibre are optional.`
               : `${draftSummary.blankFoodCount} untouched row${draftSummary.blankFoodCount === 1 ? '' : 's'} will be ignored.`}</AppText>
           </View>
         </View>
@@ -1276,7 +1417,14 @@ function toDraftFood(item: FoodCatalogItem): DraftFood {
   };
 }
 
-function macroStrings(macros: ServingMacros): Pick<DraftFood, 'calories' | 'protein' | 'carbs' | 'fat' | 'fibre'> {
+/** A typed quantity as a number: "0,5", "1/2" and "1½" included (issue 101). NaN when unreadable. */
+function typedQuantity(text: string): number {
+  return parsePortionQuantity(text) ?? Number(text.trim() || Number.NaN);
+}
+
+function macroStrings(scaled: ServingMacros): Pick<DraftFood, 'calories' | 'protein' | 'carbs' | 'fat' | 'fibre'> {
+  // Shown as saved: whole kcal and grams to one decimal (issue 109).
+  const macros = roundScaledMacros(scaled);
   return {
     calories: formatFoodNumber(macros.caloriesKcal),
     protein: formatFoodNumber(macros.proteinG),
@@ -1421,6 +1569,9 @@ const styles = StyleSheet.create({
   photoSuccess: { minHeight: 72, borderWidth: StyleSheet.hairlineWidth, borderRadius: radii.control, padding: spacing.md, flexDirection: 'row', alignItems: 'center', gap: spacing.md },
   photoSuccessCount: { ...typography.title, fontWeight: '700', minWidth: 36, textAlign: 'center', fontVariant: ['tabular-nums'] },
   message: { padding: spacing.md, borderRadius: radii.control },
+  repeatNotice: { gap: spacing.sm },
+  portionCheck: { gap: spacing.sm, alignItems: 'flex-start' },
+  repeatActions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
   foodTitle: { ...typography.section, fontWeight: '700' },
   fieldGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },

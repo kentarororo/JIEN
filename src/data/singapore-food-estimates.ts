@@ -90,6 +90,8 @@ const INGREDIENTS = {
   cheese: ['Cheddar cheese', '173414', 23, 3.1, 33, 0],
   oats: ['Oats, dry', '173904', 13.2, 67.7, 6.5, 10.1],
   spinach: ['Spinach, cooked', '168463', 3, 3.8, 0.3, 2.4],
+  kangkong: ['Cooked spinach (kangkong proxy)', '168463', 3, 3.8, 0.3, 2.4, 'Cooked leafy-green proxy for water spinach.'],
+  cendolJelly: ['Cooked rice noodles (cendol jelly proxy)', '2708356', 1.8, 23.9, 0.2, 1, 'Cooked rice-starch proxy for pandan jelly; not an exact cendol record.'],
   mushrooms: ['White mushrooms, cooked', '169252', 2.17, 5.29, 0.47, 2.2],
   dough: ['Flour tortilla (wrapper/dough proxy)', '2707824', 8.2, 49.38, 7.99, 3.5, 'USDA flour-tortilla proxy for cooked wrappers and flatbreads.'],
 } satisfies Record<string, readonly [string, string | null, number, number, number, number, string?]>;
@@ -261,6 +263,23 @@ const recipes: RecipeRow[] = [
   ['soy-milk-sweetened', 'Soy milk, sweetened', 'cup', [['soyMilk', 220], ['sugar', 16]]],
   ['lime-juice', 'Lime juice', 'cup', [['sugar', 24], ['cucumber', 15]]],
   ['bandung', 'Bandung rose milk', 'cup', [['wholeMilk', 180], ['condensedMilk', 30], ['sugar', 12]]],
+
+  // Catalogue expansion: standalone sides use one side portion, not a full rice plate.
+  ['sambal-kangkong', 'Sambal kangkong', 'side portion', [['kangkong', 120], ['sambal', 25], ['oil', 8], ['garlic', 5]]],
+  ['kueh-pie-tee', 'Kueh pie tee (4 pieces)', 'portion', [['dough', 35], ['oil', 6], ['carrot', 35], ['cabbage', 55], ['shrimp', 35], ['sambal', 12]]],
+  ['kueh-salat', 'Kueh salat', 'piece', [['glutinousRice', 55], ['coconutMilk', 25], ['egg', 15], ['sugar', 18]]],
+  ['cendol', 'Cendol (chendol)', 'bowl', [['cendolJelly', 90], ['coconutMilk', 65], ['sugar', 35], ['redBeans', 35]]],
+  ['ayam-penyet', 'Ayam penyet with rice', 'plate', [['rice', 200], ['chickenThigh', 150], ['oil', 14], ['sambal', 35], ['cucumber', 50], ['tofu', 45]]],
+  ['roti-john', 'Roti john, beef and egg', 'roll', [['bread', 110], ['beef', 70], ['egg', 55], ['onion', 30], ['oil', 8], ['sambal', 25]]],
+  ['teh-o-peng', 'Teh O peng', 'cup', [['tea', 250], ['sugar', 24]]],
+  ['hainanese-curry-rice', 'Hainanese curry rice', 'plate', [['rice', 220], ['porkLean', 90], ['flour', 15], ['oil', 10], ['cabbage', 80], ['currySauce', 100], ['egg', 55]]],
+  ['bak-kut-teh', 'Bak kut teh, lean pork soup', 'bowl', [['porkLean', 150], ['broth', 350], ['garlic', 12], ['soySauce', 15]]],
+  ['rojak', 'Rojak', 'plate', [['cucumber', 80], ['beanSprouts', 50], ['tofu', 60], ['dough', 35], ['oil', 8], ['peanuts', 25], ['sugar', 25], ['sambal', 15]]],
+  ['sweet-sour-pork-side', 'Sweet and sour pork', 'side portion', [['porkLean', 90], ['flour', 18], ['oil', 12], ['tomato', 40], ['onion', 25], ['sugar', 15], ['soySauce', 8]]],
+  ['black-pepper-beef-side', 'Black pepper beef', 'side portion', [['beef', 90], ['onion', 40], ['oysterSauce', 15], ['oil', 6]]],
+  ['tomato-egg-side', 'Stir fried tomato and egg', 'side portion', [['egg', 100], ['tomato', 80], ['oil', 7], ['sugar', 3]]],
+  ['braised-tofu-side', 'Braised tofu', 'side portion', [['tofu', 120], ['soySauce', 15], ['sugar', 4], ['oil', 4], ['mushrooms', 25]]],
+  ['luncheon-meat-side', 'Fried luncheon meat', 'side portion', [['luncheonMeat', 60], ['oil', 4]]],
 ];
 
 function round(value: number): number {
