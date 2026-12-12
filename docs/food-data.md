@@ -69,6 +69,11 @@ editable before logging and can be saved as a private food. Local Singapore esti
 rank ahead of generic online-provider matches, work in both Add Food and Quick Add,
 and stay available with no connection. User-created private foods still rank first.
 
+Local search ranks the full device catalogue before limiting the returned results.
+It must not truncate the cache before matching: provider caching can otherwise push
+Singapore estimates and private foods past an arbitrary SQL row limit. Recent meal
+history remains bounded to the latest 1,000 items; this does not limit catalogue foods.
+
 The original small offline set of public-domain FoodData Central records for rice
 noodles, tempeh, edamame, chicken curry with rice, and congee remains available with
 its USDA identifiers. The Health Promotion Board's Singapore Food Insights Database
@@ -168,3 +173,10 @@ that every local migration version has a matching remote version. If another rel
 records a version concurrently, it rechecks the complete history and continues only
 when every local migration is confirmed remotely; genuine migration failures still
 stop the deployment.
+
+## FatSecret Singapore switch-on checklist
+
+1. Obtain written permission for durable editable per-user nutrition snapshots; verify Singapore access is included.
+2. Set server secrets `FATSECRET_CLIENT_ID`, `FATSECRET_CLIENT_SECRET`, `FATSECRET_REGION=SG`, `FATSECRET_LANGUAGE=en` and, only with that permission, `FATSECRET_OFFLINE_SNAPSHOT_LICENSED=true`.
+3. Deploy `food-search`; run the mocked `supabase/functions/_shared/fatsecret-food.test.ts` integration check (included in `pnpm test`) to verify v5 requests carry `region=SG` and `language=en`.
+4. Search a known SG item while signed in, verify the FatSecret attribution and portion, then save and reopen it offline; credentials and licensing are still required for this live check.
