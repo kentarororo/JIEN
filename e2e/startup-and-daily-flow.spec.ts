@@ -205,7 +205,7 @@ test('completed workout choice builds an inspectable editable next plan', async 
   await expect(buildPlan).toBeDisabled();
   const completedUrl = page.url();
   await expect(page.getByText('Suggested: Repeat', { exact: true })).toBeVisible();
-  await expect(page.getByText(/Some main sets have no valid effort rating/)).toBeVisible();
+  await expect(page.getByText(/^Saved without RPE, which is optional\./)).toBeVisible();
   const progressChoice = page.getByRole('radio', { name: /^Progress\./ });
   await progressChoice.click();
   await page.getByRole('radio', { name: 'Harder than expected', exact: true }).click();
