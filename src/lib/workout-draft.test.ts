@@ -2,13 +2,23 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+  blankLoadMeansBodyweight,
+  fillBlankWorkoutLoads,
+  isSavableWorkoutSet,
+  latestValidWorkoutLoad,
   legacyWorkoutDraftStorageKey,
   parseWorkoutDraft,
   prefillWorkoutSetFromHistory,
+  removeSetLabel,
   resolveUntickedSets,
   summarizeWorkoutDraft,
   workoutDraftContext,
   workoutDraftStorageKey,
+  readWorkoutNumber,
+  workoutSetLoadText,
+  workoutSetLoadValue,
+  workoutSetProblem,
+  workoutSetRpeValue,
 } from './workout-draft.ts';
 
 const owner = 'c42da174-94bc-4b52-9df9-6476353e127a';
@@ -123,4 +133,119 @@ test('Save only completed sets drops unticked rows, which may be untouched sugge
     { load: '', reps: '', rpe: '', completed: false },
   ] }], 'ticked');
   assert.deepEqual(block!.sets.map((set) => [set.reps, set.completed]), [['12', true], ['', false]]);
+});
+
+test('a blank load means bodyweight only for bodyweight and custom exercises (#177)', () => {
+  assert.equal(blankLoadMeansBodyweight('bodyweight'), true);
+  assert.equal(blankLoadMeansBodyweight('custom'), true);
+  assert.equal(blankLoadMeansBodyweight(null), true);
+  assert.equal(blankLoadMeansBodyweight('barbell'), false);
+  assert.equal(blankLoadMeansBodyweight('machine'), false);
+
+  const plank = { load: '', reps: '30', rpe: '' };
+  assert.equal(isSavableWorkoutSet(plank, true), true);
+  assert.equal(isSavableWorkoutSet(plank, false), false);
+  assert.equal(isSavableWorkoutSet(plank), false);
+  assert.equal(workoutSetLoadText(plank, true), '0');
+  assert.equal(workoutSetLoadText({ load: ' 10 ', reps: '8', rpe: '' }, true), '10');
+  // Reps are still required, and a typed load still has to be a real number.
+  assert.equal(isSavableWorkoutSet({ load: '', reps: '', rpe: '7' }, true), false);
+  assert.equal(isSavableWorkoutSet({ load: 'abc', reps: '10', rpe: '' }, true), false);
+});
+
+test('reps-only plank sets reach the Mark all as done prompt instead of blocking Save (#177)', () => {
+  const blocks = [
+    { blankLoadIsBodyweight: false, sets: [
+      { load: '60', reps: '10', rpe: '', completed: true },
+    ] },
+    { blankLoadIsBodyweight: true, sets: [
+      { load: '', reps: '30', rpe: '', completed: false },
+      { load: '', reps: '25', rpe: '', completed: false },
+      { load: '', reps: '20', rpe: '', completed: false },
+    ] },
+  ];
+  const summary = summarizeWorkoutDraft(blocks);
+  assert.equal(summary.needsAttentionCount, 0);
+  assert.equal(summary.untickedSetCount, 3);
+  assert.equal(summary.completedSetCount, 1);
+
+  const resolved = resolveUntickedSets(blocks, 'all');
+  assert.deepEqual(resolved[1]!.sets.map((set) => set.completed), [true, true, true]);
+  // The load stays blank in the form; Save reads it as bodyweight.
+  assert.deepEqual(resolved[1]!.sets.map((set) => set.load), ['', '', '']);
+  const after = summarizeWorkoutDraft(resolved);
+  assert.equal(after.completedSetCount, 4);
+  assert.equal(after.work, 600);
+});
+
+test('a loaded exercise with a blank load still needs attention (#177)', () => {
+  const summary = summarizeWorkoutDraft([{ blankLoadIsBodyweight: false, sets: [
+    { load: '', reps: '10', rpe: '', completed: false },
+  ] }]);
+  assert.equal(summary.needsAttentionCount, 1);
+  assert.equal(summary.untickedSetCount, 0);
+});
+
+test('each set Remove button names its exercise, so set 3 of one exercise is never taken for another (#141)', () => {
+  assert.equal(removeSetLabel(3, 'Pallof Press', 4), 'Remove set 3 of Pallof Press');
+  assert.equal(removeSetLabel(3, 'Rope Pressdown', 2), 'Remove set 3 of Rope Pressdown');
+  assert.notEqual(removeSetLabel(3, 'Pallof Press', 4), removeSetLabel(3, 'Rope Pressdown', 2));
+  assert.equal(removeSetLabel(1, null, 2), 'Remove set 1 of exercise 2', 'an exercise not chosen yet is named by its position');
+  assert.equal(removeSetLabel(1, '  ', 3), 'Remove set 1 of exercise 3');
+});
+
+test('a comma-decimal load or RPE from a phone keypad is read as a decimal (#107)', () => {
+  assert.equal(readWorkoutNumber('102,5'), 102.5);
+  assert.equal(readWorkoutNumber(' 102.5 '), 102.5);
+  assert.equal(readWorkoutNumber(',5'), 0.5);
+  assert.equal(readWorkoutNumber('0,125'), 0.125);
+  // "1,500" could mean 1.5 or 1500, so it isn't guessed.
+  assert.ok(Number.isNaN(readWorkoutNumber('1,500')));
+  assert.ok(Number.isNaN(readWorkoutNumber('10,2,5')));
+  assert.ok(Number.isNaN(readWorkoutNumber('-5')));
+  assert.ok(Number.isNaN(readWorkoutNumber('abc')));
+  assert.ok(Number.isNaN(readWorkoutNumber('')));
+
+  const set = { load: '102,5', reps: '5', rpe: '9,5', completed: true };
+  assert.equal(isSavableWorkoutSet(set), true);
+  assert.equal(workoutSetLoadValue(set), 102.5);
+  assert.equal(workoutSetRpeValue(set), 9.5);
+  assert.equal(workoutSetRpeValue({ ...set, rpe: '' }), null);
+});
+
+test('the bench session from #107 counts all four sets, including 102,5 kg', () => {
+  const summary = summarizeWorkoutDraft([{ sets: [
+    { load: '100', reps: '8', rpe: '', completed: true },
+    { load: '100', reps: '8', rpe: '', completed: true },
+    { load: '100', reps: '7', rpe: '', completed: true },
+    { load: '102,5', reps: '5', rpe: '', completed: true },
+  ] }]);
+  assert.equal(summary.needsAttentionCount, 0);
+  assert.equal(summary.completedSetCount, 4);
+  assert.equal(summary.work, 2_812.5);
+});
+
+test('quick fill copies a comma-decimal load like any other load (#107)', () => {
+  const sets = [
+    { load: '22,5', reps: '10', rpe: '' },
+    { load: '', reps: '', rpe: '' },
+  ];
+  assert.equal(latestValidWorkoutLoad(sets), '22,5');
+  const filled = fillBlankWorkoutLoads(sets);
+  assert.equal(filled.copiedLoad, '22,5');
+  assert.equal(filled.sets[1]!.load, '22,5');
+});
+
+test('a row that cannot be saved names the one field to change (#107)', () => {
+  const row = (load: string, reps: string, rpe = '') => ({ load, reps, rpe });
+  assert.equal(workoutSetProblem(row('100', '8')), null);
+  assert.equal(workoutSetProblem(row('', '')), 'enter both load and reps');
+  assert.equal(workoutSetProblem(row('100', '')), 'enter the reps');
+  assert.equal(workoutSetProblem(row('', '8')), 'enter the load');
+  assert.equal(workoutSetProblem(row('', '8'), true), null);
+  assert.match(workoutSetProblem(row('1,500', '8'))!, /^write the load as a number/);
+  assert.match(workoutSetProblem(row('100', '8.5'))!, /^reps are a whole number/);
+  // RPE 95 (the point was missed) is named as the RPE, not as the load or reps.
+  assert.match(workoutSetProblem(row('32', '8', '95'))!, /^RPE runs from 1 to 10/);
+  assert.equal(workoutSetProblem(row('32', '8', '9,5')), null);
 });

@@ -45,11 +45,34 @@ export type WorkoutDraftSummary = {
   work: number;
 };
 
+/**
+ * Read a typed load or RPE (issue 107). Phone keypads set to a comma-decimal locale give
+ * "102,5", so a lone comma is a decimal point. "1,500" is left unread, as with food
+ * portions, because it could mean 1.5 or 1500. Returns NaN for anything that is not a
+ * plain non-negative number.
+ */
+export function readWorkoutNumber(text: string): number {
+  let clean = text.trim();
+  if (!clean) return Number.NaN;
+  const comma = /^(\d*),(\d+)$/.exec(clean);
+  if (comma) {
+    const [, whole, decimals] = comma;
+    if (decimals!.length === 3 && whole !== '' && Number(whole) !== 0) return Number.NaN;
+    clean = `${whole || '0'}.${decimals}`;
+  }
+  if (!/^(\d+\.?\d*|\.\d+)$/.test(clean)) return Number.NaN;
+  return Number(clean);
+}
+
+function isReadableLoad(text: string): boolean {
+  const numeric = readWorkoutNumber(text);
+  return Number.isFinite(numeric) && numeric >= 0;
+}
+
 export function latestValidWorkoutLoad(sets: WorkoutEntrySet[]): string | null {
   for (let index = sets.length - 1; index >= 0; index -= 1) {
     const load = sets[index]!.load.trim();
-    const numeric = Number(load);
-    if (load && Number.isFinite(numeric) && numeric >= 0) return load;
+    if (load && isReadableLoad(load)) return load;
   }
   return null;
 }
@@ -61,17 +84,15 @@ export function fillBlankWorkoutLoads<T extends WorkoutEntrySet>(sets: T[]): {
 } {
   const copiedLoad = sets.find((set) => {
     const load = set.load.trim();
-    const numeric = Number(load);
-    return load.length > 0 && Number.isFinite(numeric) && numeric >= 0;
+    return load.length > 0 && isReadableLoad(load);
   })?.load.trim() ?? null;
   if (copiedLoad == null) return { sets, copiedLoad: null, filledCount: 0 };
   let filledCount = 0;
   let previousValidLoad: string | null = null;
   const nextSets = sets.map((set) => {
     const load = set.load.trim();
-    const numeric = Number(load);
     if (load.length > 0) {
-      if (Number.isFinite(numeric) && numeric >= 0) previousValidLoad = load;
+      if (isReadableLoad(load)) previousValidLoad = load;
       return set;
     }
     filledCount += 1;
@@ -95,21 +116,63 @@ export function prefillWorkoutSetFromHistory<T extends WorkoutEntrySet>(
   };
 }
 
-/** A started row with a usable load, whole-number reps and an optional RPE from 1 to 10. */
-export function isSavableWorkoutSet(set: WorkoutEntrySet): boolean {
+/**
+ * Bodyweight and custom exercises (planks, holds, push-ups) are often logged with reps
+ * only. For those, a blank load means bodyweight and saves as 0, so Save, Mark all as
+ * done and the set tick work without typing a fake 0 (issue 177). Loaded exercises
+ * still need a load: a forgotten load on a barbell row shouldn't save as zero.
+ */
+/**
+ * Accessible name for a set's Remove button (issue 141). Every exercise has a set 3, so
+ * "Remove set 3" alone matched several buttons and screen-reader, voice and test taps
+ * removed another exercise's filled set. The name carries the exercise, like the
+ * Complete-set checkbox next to it.
+ */
+export function removeSetLabel(setNumber: number, exerciseName: string | null | undefined, exerciseNumber: number): string {
+  const exercise = exerciseName?.trim() || `exercise ${exerciseNumber}`;
+  return `Remove set ${setNumber} of ${exercise}`;
+}
+
+export function blankLoadMeansBodyweight(equipment: string | null | undefined): boolean {
+  return !equipment || equipment === 'bodyweight' || equipment === 'custom';
+}
+
+/** The load a row saves with: the typed load, or 0 when blank means bodyweight. */
+export function workoutSetLoadText(set: WorkoutEntrySet, blankLoadIsBodyweight = false): string {
   const loadText = set.load.trim();
+  return !loadText && blankLoadIsBodyweight ? '0' : loadText;
+}
+
+/** The load a row saves with, as a number. NaN when it can't be read. */
+export function workoutSetLoadValue(set: WorkoutEntrySet, blankLoadIsBodyweight = false): number {
+  return readWorkoutNumber(workoutSetLoadText(set, blankLoadIsBodyweight));
+}
+
+/** The RPE a row saves with: null when left blank, NaN when it can't be read. */
+export function workoutSetRpeValue(set: WorkoutEntrySet): number | null {
+  return set.rpe.trim() ? readWorkoutNumber(set.rpe) : null;
+}
+
+/**
+ * What a started row still needs before it can be ticked or saved, naming the one field
+ * to change (issue 107). Null when the row can be saved as it is.
+ */
+export function workoutSetProblem(set: WorkoutEntrySet, blankLoadIsBodyweight = false): string | null {
+  const loadText = workoutSetLoadText(set, blankLoadIsBodyweight);
   const repsText = set.reps.trim();
-  const rpeText = set.rpe.trim();
-  const load = Number(loadText);
+  if (!repsText) return loadText ? 'enter the reps' : 'enter both load and reps';
+  if (!loadText) return 'enter the load';
+  if (!isReadableLoad(loadText)) return 'write the load as a number, like 102.5';
   const reps = Number(repsText);
-  const rpe = rpeText ? Number(rpeText) : null;
-  return loadText.length > 0
-    && repsText.length > 0
-    && Number.isFinite(load)
-    && load >= 0
-    && Number.isInteger(reps)
-    && reps > 0
-    && (rpe == null || (Number.isFinite(rpe) && rpe >= 1 && rpe <= 10));
+  if (!Number.isInteger(reps) || reps <= 0) return 'reps are a whole number, like 8';
+  const rpe = workoutSetRpeValue(set);
+  if (rpe != null && (!Number.isFinite(rpe) || rpe < 1 || rpe > 10)) return 'RPE runs from 1 to 10, like 8 or 9.5. Leave it blank if you didn\'t rate the set';
+  return null;
+}
+
+/** A started row with a usable load, whole-number reps and an optional RPE from 1 to 10. */
+export function isSavableWorkoutSet(set: WorkoutEntrySet, blankLoadIsBodyweight = false): boolean {
+  return workoutSetProblem(set, blankLoadIsBodyweight) === null;
 }
 
 /**
@@ -119,22 +182,24 @@ export function isSavableWorkoutSet(set: WorkoutEntrySet): boolean {
  * "all" ticks every savable row, "ticked" drops the unticked rows (their numbers may
  * be untouched suggestions). Invalid and blank rows are left as they are.
  */
-export function resolveUntickedSets<B extends { sets: WorkoutEntrySet[] }>(
+export function resolveUntickedSets<B extends { sets: WorkoutEntrySet[]; blankLoadIsBodyweight?: boolean }>(
   blocks: B[],
   choice: 'all' | 'ticked',
 ): B[] {
   return blocks.map((block): B => ({
     ...block,
     sets: block.sets.flatMap((set) => {
-      if (set.completed !== false || !isSavableWorkoutSet(set)) return [set];
+      if (set.completed !== false || !isSavableWorkoutSet(set, block.blankLoadIsBodyweight)) return [set];
       return choice === 'all' ? [{ ...set, completed: true }] : [];
     }),
   }));
 }
 
-export function summarizeWorkoutDraft(blocks: Array<{ sets: WorkoutEntrySet[] }>): WorkoutDraftSummary {
+export function summarizeWorkoutDraft(
+  blocks: Array<{ sets: WorkoutEntrySet[]; blankLoadIsBodyweight?: boolean }>,
+): WorkoutDraftSummary {
   const summary: WorkoutDraftSummary = { completedSetCount: 0, untickedSetCount: 0, needsAttentionCount: 0, blankSetCount: 0, work: 0 };
-  for (const { sets } of blocks) {
+  for (const { sets, blankLoadIsBodyweight } of blocks) {
     for (const set of sets) {
       const loadText = set.load.trim();
       const repsText = set.reps.trim();
@@ -143,11 +208,11 @@ export function summarizeWorkoutDraft(blocks: Array<{ sets: WorkoutEntrySet[] }>
         summary.blankSetCount += 1;
         continue;
       }
-      if (!isSavableWorkoutSet(set)) {
+      if (!isSavableWorkoutSet(set, blankLoadIsBodyweight)) {
         summary.needsAttentionCount += 1;
         continue;
       }
-      const load = Number(loadText);
+      const load = workoutSetLoadValue(set, blankLoadIsBodyweight);
       const reps = Number(repsText);
       if (set.completed === false) {
         summary.untickedSetCount += 1;
