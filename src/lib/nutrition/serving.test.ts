@@ -10,6 +10,7 @@ import {
   portionChipLabel,
   portionReference,
   PORTION_MULTIPLIERS,
+  roundScaledMacros,
   scaleServingMacros,
   servingScale,
   servingUnitOptions,
@@ -85,7 +86,30 @@ test('typed portions accept a comma decimal from the phone keypad (#77)', () => 
 });
 
 test('a portion that is not a positive number is not read as 0 (#77)', () => {
-  for (const text of ['', '  ', 'o.5', '0', '0,0', '-1', '1,500', '1.2.3', '1,2,3', '1/2', 'abc', '1e3']) {
+  for (const text of ['', '  ', 'o.5', '0', '0,0', '-1', '1,500', '1.2.3', '1,2,3', 'abc', '1e3', '1/0', '0/2', '1/2/3', '½½', '-1/2']) {
     assert.equal(parsePortionQuantity(text), null, text);
   }
+});
+
+test('typed portions read halves and quarters the way people write them (#101)', () => {
+  assert.equal(parsePortionQuantity('1/2'), 0.5);
+  assert.equal(parsePortionQuantity(' 3/4 '), 0.75);
+  assert.equal(parsePortionQuantity('1 1/2'), 1.5);
+  assert.equal(parsePortionQuantity('2 1/4'), 2.25);
+  assert.equal(parsePortionQuantity('1 / 4'), 0.25);
+  assert.equal(parsePortionQuantity('½'), 0.5);
+  assert.equal(parsePortionQuantity('1½'), 1.5);
+  assert.equal(parsePortionQuantity('1 ¾'), 1.75);
+  assert.ok(Math.abs(parsePortionQuantity('1/3')! - 1 / 3) < 1e-9);
+});
+
+test('scaled calories show whole and macros to one decimal, as saved (#109)', () => {
+  // Greek yogurt, plain nonfat: 170 g reference, weighed portion 250 g.
+  const scaled = scaleServingMacros(
+    { caloriesKcal: 100, proteinG: 17.3, carbohydrateG: 6, fatG: 0.7, fibreG: 0 },
+    servingScale(250, 'g', 170, 'g')!,
+  );
+  assert.deepEqual(roundScaledMacros(scaled), { caloriesKcal: 147, proteinG: 25.4, carbohydrateG: 8.8, fatG: 1, fibreG: 0 });
+  assert.deepEqual(roundScaledMacros({ caloriesKcal: 14.71, proteinG: 2.545, carbohydrateG: 0.04, fatG: 0, fibreG: 0.05 }),
+    { caloriesKcal: 15, proteinG: 2.5, carbohydrateG: 0, fatG: 0, fibreG: 0.1 });
 });
