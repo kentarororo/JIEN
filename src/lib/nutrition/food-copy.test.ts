@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { buildFoodCopyMeals, type FoodCopyRow } from './food-copy.ts';
+import { buildFoodCopyMeals, describePreviousFoodCopyMeal, foodCopyEmptyMessage, type FoodCopyRow } from './food-copy.ts';
 
 const row = (overrides: Partial<FoodCopyRow> = {}): FoodCopyRow => ({
   mealId: 'lunch', mealName: 'Hawker lunch', mealType: 'lunch', eatenAt: '2026-10-20T04:30:00.000Z',
@@ -28,4 +28,30 @@ test('a selected subset copies only those foods and clamps a future same-day mea
   const [copied] = buildFoodCopyMeals([row({ itemId: 'rice' })], '2026-10-21', new Date('2026-10-21T03:00:00.000Z'));
   assert.deepEqual(copied?.items.map((item) => item.name), ['Chicken rice']);
   assert.ok(new Date(copied!.eatenAt).getTime() <= new Date('2026-10-21T03:00:00.000Z').getTime());
+});
+
+test('Copy previous meal names the meal it will copy before the tap (#97)', () => {
+  const format = { time: (iso: string) => ({ '2026-11-10T00:12:00.000Z': '8:12 am', '2026-11-09T14:00:00.000Z': '10:00 pm' } as Record<string, string>)[iso] ?? '?', date: () => '7 Nov' };
+  const breakfast = { name: 'Rolled oats, dry, Whey isolate', type: 'breakfast' as const, eatenAt: '2026-11-10T00:12:00.000Z',
+    eatenOn: '2026-11-10', itemCount: 2, caloriesKcal: 539.6 };
+  assert.deepEqual(describePreviousFoodCopyMeal(breakfast, '2026-11-10', format), {
+    line: 'Previous meal: Breakfast, today at 8:12 am · 2 foods, 540 kcal',
+    source: 'breakfast, today at 8:12 am',
+  });
+  // At 7am the previous meal is last night's: the card says so instead of leaving it to guesswork.
+  const preBed = { ...breakfast, name: 'Rolled oats, dry, Casein shake', type: 'other' as const,
+    eatenAt: '2026-11-09T14:00:00.000Z', eatenOn: '2026-11-09', itemCount: 1, caloriesKcal: 1272 };
+  assert.deepEqual(describePreviousFoodCopyMeal(preBed, '2026-11-10', format), {
+    line: 'Previous meal: Rolled oats, dry, Casein shake, yesterday at 10:00 pm · 1 food, 1,272 kcal',
+    source: 'Rolled oats, dry, Casein shake, yesterday at 10:00 pm',
+  });
+  const older = describePreviousFoodCopyMeal({ ...preBed, type: null, name: 'Lor mee, no fried fish, Ngoh hiang, Air tebu and more', eatenOn: '2026-11-07' }, '2026-11-10', format);
+  assert.equal(older.line, 'Previous meal: Lor mee, no fried fish, Ngoh hiang, Air…, 7 Nov at 10:00 pm · 1 food, 1,272 kcal');
+});
+
+test('the copy card only says nothing can be copied when nothing on it works (#102)', () => {
+  assert.equal(foodCopyEmptyMessage(true, true), null);
+  assert.equal(foodCopyEmptyMessage(true, false), null);
+  assert.equal(foodCopyEmptyMessage(false, true), 'No earlier days to copy yet. Copy previous meal works with meals from this day.');
+  assert.equal(foodCopyEmptyMessage(false, false), 'No earlier food is available to copy.');
 });
