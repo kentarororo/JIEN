@@ -8,6 +8,33 @@ export type CardioInput = { activity: CardioActivity; minutes: number; distanceK
 export type CardioSession = CardioInput & { id: string; loggedOn: string; loggedAt: string; notes: string };
 export const cardioLabel = (activity: CardioActivity) => CARDIO_ACTIVITIES.find(([key]) => key === activity)?.[1] ?? 'Cardio';
 
+const MINUTE_WORDS = '(?:m|min|mins|minute|minutes)';
+const HOUR_WORDS = '(?:h|hr|hrs|hour|hours)';
+const NUMBER = '(\\d+(?:\\.\\d+)?)';
+
+/**
+ * Reads a duration the way people type it (issue 134): "20", "20.5", "20,5", "15 mins",
+ * "1h", "1 h 5 min", or a clock reading such as "20:00" (minutes:seconds) or "1:05:00"
+ * (hours:minutes:seconds). Returns minutes, rounded to a tenth, or null when the text
+ * isn't a duration at all, so the screen can say so instead of blaming the number.
+ */
+export function parseCardioMinutes(text: string): number | null {
+  const value = text.trim().toLowerCase().replace(/^(\d+),(\d+)/, '$1.$2');
+  if (!value) return null;
+  const round = (minutes: number) => Math.round(minutes * 10) / 10;
+  let match = value.match(/^(\d{1,3}):([0-5]\d)$/);
+  if (match) return round(Number(match[1]) + Number(match[2]) / 60);
+  match = value.match(/^(\d{1,2}):([0-5]\d):([0-5]\d)$/);
+  if (match) return round(Number(match[1]) * 60 + Number(match[2]) + Number(match[3]) / 60);
+  match = value.match(new RegExp(`^${NUMBER}\\s*${MINUTE_WORDS}?$`));
+  if (match) return round(Number(match[1]));
+  match = value.match(new RegExp(`^${NUMBER}\\s*${HOUR_WORDS}$`));
+  if (match) return round(Number(match[1]) * 60);
+  match = value.match(new RegExp(`^(\\d+)\\s*${HOUR_WORDS}\\s*(\\d+)\\s*${MINUTE_WORDS}?$`));
+  if (match) return round(Number(match[1]) * 60 + Number(match[2]));
+  return null;
+}
+
 export function validateCardio(input: CardioInput): CardioInput {
   if (!CARDIO_ACTIVITIES.some(([key]) => key === input.activity)) throw new Error('Choose a supported cardio activity.');
   if (!Number.isFinite(input.minutes) || input.minutes <= 0 || input.minutes > 1440) throw new Error('Enter a duration greater than 0 and no more than 1,440 minutes.');
