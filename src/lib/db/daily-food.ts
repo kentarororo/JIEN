@@ -30,6 +30,9 @@ export type FoodCopyDay = {
 
 export type FoodCopyMeal = { id: string; name: string; type: MealType | null; eatenAt: string; itemCount: number };
 
+/** The meal Copy previous meal will copy, with what the card needs to name it before the tap (#97). */
+export type PreviousFoodCopyMeal = FoodCopyMeal & { eatenOn: string; caloriesKcal: number };
+
 export async function addFoodCatalogItemsToDay(
   db: SQLiteDatabase,
   date: string,
@@ -105,14 +108,13 @@ export async function listRecentFoodCopyDays(
 export async function getLatestFoodCopyMeal(
   db: SQLiteDatabase,
   throughDate: string,
-): Promise<FoodCopyMeal | null> {
-  const row = await db.getFirstAsync<{
-    id: string; name: string; type: MealType | null; eatenAt: string; itemCount: number;
-  }>(
-    `SELECT m.id, m.name, m.type, m.eaten_at AS eatenAt, COUNT(f.id) AS itemCount
+): Promise<PreviousFoodCopyMeal | null> {
+  const row = await db.getFirstAsync<PreviousFoodCopyMeal>(
+    `SELECT m.id, m.name, m.type, m.eaten_at AS eatenAt, m.eaten_on AS eatenOn,
+       COUNT(f.id) AS itemCount, COALESCE(SUM(f.calories_kcal), 0) AS caloriesKcal
      FROM meals m JOIN food_items f ON f.meal_id = m.id AND f.deleted_at IS NULL
      WHERE m.eaten_on <= ? AND m.deleted_at IS NULL
-     GROUP BY m.id, m.name, m.type, m.eaten_at
+     GROUP BY m.id, m.name, m.type, m.eaten_at, m.eaten_on
      ORDER BY m.eaten_at DESC, m.id DESC LIMIT 1`,
     [mealDateQueryKey(throughDate)],
   );
