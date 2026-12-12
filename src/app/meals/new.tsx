@@ -44,6 +44,7 @@ import {
   parsePortionQuantity,
   roundScaledMacros,
 } from '@/lib/nutrition/serving';
+import { checkPortion } from '@/lib/nutrition/portion-check';
 import { radii, spacing, typography, useJienTheme } from '@/theme';
 import { dayRouteParams, formatShortDate, localTimestampForDate, toLocalDateKey } from '@/lib/time';
 import { MAX_WEB_MEAL_PHOTO_BASE64_LENGTH, resolveMealPhotoPickerResult } from '@/lib/media/image-picker';
@@ -1275,6 +1276,17 @@ export default function NewMealScreen() {
             label={multiplier === 0.5 ? '½×' : multiplier === 1.5 ? '1½×' : `${multiplier}×`}
             active={food.unit === food.referenceUnit && typedQuantity(food.quantity) === multipliedPortion(food.referenceQuantity, multiplier)}
             onPress={() => usePortionMultiplier(food, multiplier)} />)}</View>
+          {(() => {
+            const portionCheck = checkPortion({ quantity: typedQuantity(food.quantity), unit: food.unit, referenceQuantity: food.referenceQuantity, referenceUnit: food.referenceUnit, caloriesKcal: Number(food.calories) });
+            if (!portionCheck) return null;
+            const suggested = portionCheck.suggestedQuantity;
+            return (
+              <View accessibilityLiveRegion="polite" style={[styles.message, styles.portionCheck, { backgroundColor: colors.accentSoft }]}>
+                <AppText>{portionCheck.message}</AppText>
+                {suggested != null ? <Button label={`Use ${formatFoodNumber(suggested)} ${food.unit}`} onPress={() => updateQuantity(food.key, formatFoodNumber(suggested))} variant="secondary" /> : null}
+              </View>
+            );
+          })()}
           <AppText style={[styles.autoNote, { color: colors.textMuted }]}>Changing the quantity scales calories and macros automatically. Changing compatible units keeps the same physical portion.</AppText>
           <View style={styles.fieldGrid}>
             <Field label="Calories" value={food.calories} onChangeText={(value) => updateMacro(food.key, 'calories', value)} keyboardType="decimal-pad" placeholder="kcal" containerStyle={styles.macroField} />
@@ -1531,6 +1543,7 @@ const styles = StyleSheet.create({
   photoSuccessCount: { ...typography.title, fontWeight: '700', minWidth: 36, textAlign: 'center', fontVariant: ['tabular-nums'] },
   message: { padding: spacing.md, borderRadius: radii.control },
   repeatNotice: { gap: spacing.sm },
+  portionCheck: { gap: spacing.sm, alignItems: 'flex-start' },
   repeatActions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
   foodTitle: { ...typography.section, fontWeight: '700' },
