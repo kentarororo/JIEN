@@ -92,6 +92,7 @@ export {
   type DailyFoodItem,
   type FoodCopyDay,
   type FoodCopyMeal,
+  type PreviousFoodCopyMeal,
 } from './daily-food';
 export {
   deleteMeal,

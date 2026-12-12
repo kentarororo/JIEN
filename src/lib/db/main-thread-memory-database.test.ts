@@ -235,6 +235,14 @@ test('daily food items preserve meal history, isolate edits and atomically sync 
     await saveMeal(db, { name: 'Replacement meal', type: 'other', eatenAt: new Date(2026, 0, 2, 18).toISOString(), items: [food] });
     assert.equal((await getDailyNutrition(db, '2026-01-02')).dayState, 'complete', 'adding food back restores the retained Complete state');
     assert.equal((await listDailyFoodItems(db, '2026-01-01')).length, 1, 'other days remain intact');
+    // #144: a title built from the foods drops the one removed; the outbox carries the new title.
+    const autoNamed = await saveMeal(db, { name: 'Kaya toast, Kopi C', type: 'breakfast', eatenAt: new Date(2026, 0, 3, 8).toISOString(),
+      items: [{ ...food, name: 'Kaya toast' }, { ...food, name: 'Kopi C' }] });
+    const kopi = (await listDailyFoodItems(db, '2026-01-03')).find((item) => item.name === 'Kopi C')!;
+    await removeDailyFoodItem(db, kopi.id);
+    assert.equal((await getMealDetail(db, autoNamed))?.name, 'Kaya toast');
+    assert.equal((await queue(autoNamed)).name, 'Kaya toast');
+    assert.equal((await queue(autoNamed)).deleted_at, null);
     await assert.rejects(changeDailyFoodPortion(db, rice!.id, 100), /no longer/);
   } finally { await db.closeAsync(); }
 });
@@ -548,6 +556,40 @@ test('main-thread database persists committed work and isolates delayed transact
     await database.execAsync('PRAGMA user_version = 19;');
     await migrateDatabase(database);
     assert.equal(await sgCount(), SINGAPORE_FOOD_ESTIMATES.length, 'the v21 upgrade should add the SG starter set to an existing database');
+    // Catalogue releases reach existing v21 devices without a schema bump (#121).
+    const sgRows = () => database.getAllAsync<{ id: string; calories_kcal: number; updated_at: string; last_used_at: string | null }>(
+      `SELECT id, calories_kcal, updated_at, last_used_at FROM food_catalog_cache WHERE source = 'sg_estimate' ORDER BY id`,
+    );
+    const lastSgIds = SINGAPORE_FOOD_ESTIMATES.slice(-3).map((food) => food.id);
+    const editedId = SINGAPORE_FOOD_ESTIMATES[0]!.id;
+    await database.runAsync(`UPDATE food_catalog_cache SET calories_kcal = 777, last_used_at = '2026-01-02T03:04:05.000Z' WHERE id = ?`, [editedId]);
+    const beforeRefresh = await sgRows();
+    const foodItemsBefore = (await database.getFirstAsync<{ count: number }>('SELECT COUNT(*) AS count FROM food_items'))?.count;
+    const privateFoodsBefore = (await database.getFirstAsync<{ count: number }>('SELECT COUNT(*) AS count FROM private_foods'))?.count;
+    await database.runAsync(`DELETE FROM food_catalog_cache WHERE id IN (${lastSgIds.map(() => '?').join(',')})`, lastSgIds);
+    assert.equal(await sgCount(), SINGAPORE_FOOD_ESTIMATES.length - 3);
+    // A failed insert rolls every addition back, then the next startup retries.
+    await database.execAsync(`CREATE TEMP TRIGGER reject_sg_refresh BEFORE INSERT ON food_catalog_cache
+      WHEN NEW.id = '${lastSgIds[2]}' BEGIN SELECT RAISE(ABORT, 'forced SG refresh failure'); END;`);
+    await assert.rejects(() => migrateDatabase(database), /forced SG refresh failure/);
+    assert.equal(await sgCount(), SINGAPORE_FOOD_ESTIMATES.length - 3, 'a failed refresh leaves no partial additions');
+    await database.execAsync('DROP TRIGGER reject_sg_refresh;');
+    await migrateDatabase(database);
+    assert.equal(await sgCount(), SINGAPORE_FOOD_ESTIMATES.length, 'the next startup restores the missing foods');
+    assert.deepEqual(
+      (await sgRows()).filter((row) => !lastSgIds.includes(row.id)),
+      beforeRefresh.filter((row) => !lastSgIds.includes(row.id)),
+      'existing rows keep their nutrition edits, usage timestamps and updated_at',
+    );
+    const editedRow = (await sgRows()).find((row) => row.id === editedId);
+    assert.equal(editedRow?.calories_kcal, 777, 'a refresh never overwrites an edited estimate');
+    const afterRefresh = await sgRows();
+    await migrateDatabase(database);
+    assert.deepEqual(await sgRows(), afterRefresh, 'repeated startup changes nothing');
+    assert.equal((await database.getFirstAsync<{ count: number }>('SELECT COUNT(*) AS count FROM food_items'))?.count, foodItemsBefore, 'logged meal snapshots are untouched');
+    assert.equal((await database.getFirstAsync<{ count: number }>('SELECT COUNT(*) AS count FROM private_foods'))?.count, privateFoodsBefore, 'private foods are untouched');
+    await database.runAsync(`UPDATE food_catalog_cache SET calories_kcal = ?, last_used_at = NULL WHERE id = ?`,
+      [SINGAPORE_FOOD_ESTIMATES[0]!.caloriesKcal, editedId]);
     const chickenRiceMeta = await database.getFirstAsync<{ metadata_json: string; brand: string }>(
       `SELECT metadata_json, brand FROM food_catalog_cache WHERE id = 'sg-estimate-chicken-rice-steamed'`,
     );
@@ -582,6 +624,35 @@ test('main-thread database persists committed work and isolates delayed transact
     assert.ok(eggResults.slice(1).some((item) => item.source === 'sg_estimate'), 'SG egg dishes still follow');
     const chickenResults = await searchLocalFoodCatalog(database, 'chicken', 12);
     assert.equal(chickenResults[0]?.name, 'Chicken breast, cooked', 'chicken finds the plain staple first');
+    // Provider-cache growth must not push catalogue or private foods past an SQL row limit (#121).
+    const fillerStamp = new Date().toISOString();
+    for (let index = 0; index < 1100; index += 1) {
+      await database.runAsync(
+        `INSERT INTO food_catalog_cache (id, name, serving_quantity, serving_unit, calories_kcal,
+          protein_g, carbohydrate_g, fat_g, fibre_g, source, source_ref, updated_at)
+         VALUES (?, ?, 100, 'g', 100, 5, 10, 3, NULL, 'open_food_facts', ?, ?)`,
+        [`filler-${index}`, `Filler cache food ${index}`, `filler-${index}`, fillerStamp],
+      );
+    }
+    await database.runAsync(
+      `INSERT INTO food_catalog_cache (id, name, serving_quantity, serving_unit, calories_kcal,
+        protein_g, carbohydrate_g, fat_g, fibre_g, source, source_ref, updated_at)
+       VALUES ('late-cache-target', 'Zanzibar lateglow stew', 100, 'g', 120, 6, 12, 4, NULL, 'open_food_facts', 'late-1', ?)`,
+      [fillerStamp],
+    );
+    const latePrivate = await savePrivateFood(database, {
+      id: 'late-private-target', name: 'Quillfeather private bowl', brand: null, barcode: null,
+      servingQuantity: 1, servingUnit: 'bowl', caloriesKcal: 300, proteinG: 20, carbohydrateG: 30, fatG: 9, fibreG: 3,
+    });
+    assert.equal((await searchLocalFoodCatalog(database, 'zanzibar lateglow'))[0]?.id, 'late-cache-target', 'a cache row beyond 500 is still searchable');
+    assert.equal((await searchLocalFoodCatalog(database, 'quillfeather'))[0]?.id, latePrivate.id, 'a private food beyond 500 catalogue rows is still searchable');
+    const lateChickenRice = await searchLocalFoodCatalog(database, 'chicken rice', 12);
+    assert.equal(lateChickenRice[0]?.source, 'sg_estimate', 'SG estimates still rank first with a large cache');
+    assert.deepEqual(await searchLocalFoodCatalog(database, 'qzxvjk no such food'), [], 'no-match still returns nothing');
+    assert.deepEqual(await searchLocalFoodCatalog(database, 'z'), [], 'one character still returns nothing');
+    await database.runAsync(`DELETE FROM food_catalog_cache WHERE id LIKE 'filler-%' OR id = 'late-cache-target'`);
+    await database.runAsync(`DELETE FROM private_foods WHERE catalog_id = ?`, [latePrivate.id]);
+    await database.runAsync(`DELETE FROM sync_queue WHERE table_name = 'private_foods' AND payload_json LIKE '%Quillfeather%'`);
     assert.equal(exerciseTargetsNeedReview({ primaryMuscleGroup: 'arms', secondaryMuscleGroups: [] }), true);
     assert.equal(exerciseTargetsNeedReview({ primaryMuscleGroup: 'biceps', secondaryMuscleGroups: ['forearms'] }), false);
 
