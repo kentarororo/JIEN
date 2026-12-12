@@ -159,3 +159,10 @@ that every local migration version has a matching remote version. If another rel
 records a version concurrently, it rechecks the complete history and continues only
 when every local migration is confirmed remotely; genuine migration failures still
 stop the deployment.
+
+## FatSecret Singapore switch-on checklist
+
+1. Obtain written permission for durable editable per-user nutrition snapshots; verify Singapore access is included.
+2. Set server secrets `FATSECRET_CLIENT_ID`, `FATSECRET_CLIENT_SECRET`, `FATSECRET_REGION=SG`, `FATSECRET_LANGUAGE=en` and, only with that permission, `FATSECRET_OFFLINE_SNAPSHOT_LICENSED=true`.
+3. Deploy `food-search`; run the mocked `supabase/functions/_shared/fatsecret-food.test.ts` integration check (included in `pnpm test`) to verify v5 requests carry `region=SG` and `language=en`.
+4. Search a known SG item while signed in, verify the FatSecret attribution and portion, then save and reopen it offline; credentials and licensing are still required for this live check.

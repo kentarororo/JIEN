@@ -720,7 +720,7 @@ export default function NewMealScreen() {
     }
   };
 
-  const chooseNativePhoto = async () => {
+  const chooseNativePhoto = async (description = '') => {
     if (Platform.OS === 'web' || cameraBusy) return;
     setCameraBusy(true);
     setToolMessage('Opening your photo library…');
@@ -752,6 +752,7 @@ export default function NewMealScreen() {
       if (resolution.kind === 'error') throw new Error(resolution.message);
       setToolMessage('Preparing the selected meal photo…');
       await preparePhoto(resolution.asset.uri, 'Photo library', resolution.asset.width);
+      dispatchPhoto({ type: 'description_changed', description });
       setToolMessage(null);
     } catch (cause) {
       setToolMessage(cause instanceof Error ? cause.message : 'The selected meal photo could not be analyzed.');
@@ -788,7 +789,7 @@ export default function NewMealScreen() {
     return () => { active = false; };
   }, []);
 
-  const handleWebPhoto = async (event: { target: { files?: FileList | null; value?: string } }) => {
+  const handleWebPhoto = async (event: { target: { files?: FileList | null; value?: string } }, description = '') => {
     const file = event.target.files?.[0];
     if (!file || cameraBusy) return;
     setCameraBusy(true);
@@ -796,6 +797,7 @@ export default function NewMealScreen() {
     try {
       const prepared = await prepareWebPhoto(file);
       dispatchPhoto({ type: 'selected', selection: prepared });
+      dispatchPhoto({ type: 'description_changed', description });
       setToolMessage(null);
     } catch (cause) {
       setToolMessage(cause instanceof Error ? cause.message : 'The meal photo could not be analyzed.');
@@ -999,7 +1001,7 @@ export default function NewMealScreen() {
                   accept: 'image/jpeg,image/png,image/webp',
                   capture: 'environment',
                   disabled: cameraBusy,
-                  onChange: handleWebPhoto,
+                  onChange: (event) => void handleWebPhoto(event),
                   style: { cursor: 'pointer', inset: 0, opacity: 0, position: 'absolute', width: '100%' },
                   type: 'file',
                 })}
@@ -1010,7 +1012,7 @@ export default function NewMealScreen() {
                   'aria-label': 'Choose a meal photo from this device',
                   accept: 'image/jpeg,image/png,image/webp',
                   disabled: cameraBusy,
-                  onChange: handleWebPhoto,
+                  onChange: (event) => void handleWebPhoto(event),
                   style: { cursor: 'pointer', inset: 0, opacity: 0, position: 'absolute', width: '100%' },
                   type: 'file',
                 })}
@@ -1053,6 +1055,20 @@ export default function NewMealScreen() {
               <AppText style={{ color: colors.textMuted }}>Enter its serving and nutrition label once, then reuse it from local search.</AppText>
             </View>
             <Button label="Create private food" onPress={() => beginPrivateFood()} variant="quiet" />
+            {Platform.OS === 'web' ? (
+              <View style={[styles.webPhotoButton, { backgroundColor: colors.accentSoft, borderColor: colors.accentSoft }]}>
+                <AppText style={[styles.webPhotoLabel, { color: colors.accent }]}>{cameraBusy ? 'Preparing photo...' : 'Photo estimate'}</AppText>
+                {createElement('input', {
+                  'aria-label': 'Photo estimate',
+                  accept: 'image/jpeg,image/png,image/webp',
+                  disabled: cameraBusy,
+                  onChange: (event) => void handleWebPhoto(event, noMatchQuery),
+                  style: { cursor: 'pointer', inset: 0, opacity: 0, position: 'absolute', width: '100%' },
+                  type: 'file',
+                })}
+              </View>
+            ) : <Button label="Photo estimate" onPress={() => void chooseNativePhoto(noMatchQuery)} busy={cameraBusy} variant="secondary" />}
+
           </View>
         ) : null}
         <AppText style={[styles.attribution, { color: colors.textMuted }]}>Sources appear on each result. USDA FoodData Central is public domain; Open Food Facts data is © contributors, ODbL. Review the serving and nutrition before adding.</AppText>
