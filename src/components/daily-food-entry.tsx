@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { Modal, Pressable, StyleSheet, View } from 'react-native';
+import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useSQLiteContext } from '@/lib/db/database-context';
-import { AppText, Button, Card, Field, Pill, Screen, ScreenHeading, StatePanel } from '@/components/ui';
+import { AppText, Button, Card, Field, Pill, ScreenHeading, StatePanel } from '@/components/ui';
 import {
   changeDailyFoodPortion, markFoodCatalogItemUsed, removeDailyFoodItem, saveMeal, searchLocalFoodCatalog,
   type DailyFoodItem, type FoodCatalogItem,
@@ -169,13 +169,33 @@ export function DailyFoodEntry({ selection, date, onClose, onSaved, onDetails }:
       setError(cause instanceof Error ? cause.message : 'The food could not be saved. Try again.');
     } finally { lock.current = false; setBusy(false); }
   };
-  return <Modal visible animationType="none" onRequestClose={() => { if (!busy) onClose(); }}>
-    <SafeAreaView style={{ flex: 1, backgroundColor: colors.canvas }} edges={['top', 'bottom']}>
-      <Screen contentContainerStyle={styles.content}>
-        <ScreenHeading title={selection.kind === 'logged' ? 'Edit portion' : 'Add food'} eyebrow={date}
-          action={<Button label="Close" variant="quiet" disabled={busy} onPress={onClose} />} />
-        <Card>
+  return <Modal visible transparent animationType="none" onRequestClose={() => { if (!busy) onClose(); }}>
+    <KeyboardAvoidingView style={[styles.overlay, { backgroundColor: colors.overlay }]}
+      behavior={Platform.OS === 'ios' ? 'padding' : Platform.OS === 'android' ? 'height' : undefined}>
+    <SafeAreaView style={[styles.sheet, { backgroundColor: colors.canvas }]} edges={['bottom', 'left', 'right']}>
+      <View style={styles.sheetContent}>
+        <ScreenHeading title={selection.kind === 'logged' ? 'Edit portion' : 'Add food'} eyebrow={new Intl.DateTimeFormat(undefined,
+          { weekday: 'short', month: 'short', day: 'numeric' }).format(new Date(`${date}T12:00:00`))} />
+        <View style={styles.editor}>
           <AppText style={styles.title}>{food.name}</AppText>
+          <View accessibilityLabel="Portion nutrition preview" accessibilityLiveRegion="polite">
+            <AppText style={styles.title}>{Math.round(totals.caloriesKcal)} kcal</AppText>
+            <AppText>P {round(totals.proteinG)} g · C {round(totals.carbohydrateG)} g · F {round(totals.fatG)} g</AppText>
+          </View>
+          <View style={styles.amountRow}>
+            <Field label="Portion" containerStyle={styles.amountField} value={quantity} onChangeText={setQuantity} keyboardType="decimal-pad" editable={!busy} />
+            <View style={styles.unitField}>
+              <AppText>Unit</AppText>
+              <ScrollView horizontal keyboardShouldPersistTaps="handled" contentContainerStyle={styles.unitOptions}>
+                {servingUnitOptions(unit).map((option) => <Pill key={option}
+                  label={option} active={unit === option} onPress={busy ? undefined : () => changeUnit(option)} />)}
+              </ScrollView>
+            </View>
+          </View>
+          {portionHint ? <AppText accessibilityLiveRegion="polite" style={{ color: colors.warning }}>{portionHint}</AppText> : null}
+        </View>
+        <ScrollView style={styles.details} contentContainerStyle={styles.detailsContent} keyboardShouldPersistTaps="handled">
+        <Card>
           {selection.kind === 'catalog' && selection.food.brand ? <AppText>{selection.food.brand}</AppText> : null}
           {selection.kind === 'catalog' ? <AppText style={{ color: colors.textMuted }}>{({
             starter: 'JIEN starter estimate', custom: 'Your saved food', community: 'JIEN community · unverified',
@@ -183,24 +203,16 @@ export function DailyFoodEntry({ selection, date, onClose, onSaved, onDetails }:
             usda_fdc: 'USDA FoodData Central · public domain', open_food_facts: 'Open Food Facts contributors · ODbL',
             fatsecret: 'FatSecret Platform', ai_photo: 'Photo estimate',
           })[selection.food.source]}</AppText> : null}
-          <Field label="Portion" hint={unit} value={quantity} onChangeText={setQuantity} keyboardType="decimal-pad" editable={!busy} />
-          {portionHint ? <AppText accessibilityLiveRegion="polite" style={{ color: colors.warning }}>{portionHint}</AppText> : null}
-          <View style={styles.multiplierRow}>{servingUnitOptions(unit).map((option) => <Pill key={option}
-            label={option} active={unit === option} onPress={() => changeUnit(option)} />)}</View>
           <View style={styles.multiplierRow}>
             {PORTION_MULTIPLIERS.map((multiplier) => <Button key={multiplier}
               label={portionChipLabel(multiplier, multiplierReference, originalUnit)}
               accessibilityLabel={`Set portion to ${multipliedPortion(multiplierReference, multiplier) ?? multiplier} ${originalUnit}`}
               onPress={() => useMultiplier(multiplier)} disabled={busy} variant="quiet" />)}
           </View>
-          <AppText style={{ color: colors.textMuted }}>Calories and macros scale with the portion.</AppText>
-          <AppText style={styles.title}>{Math.round(totals.caloriesKcal)} kcal</AppText>
-          <AppText>P {round(totals.proteinG)} g · C {round(totals.carbohydrateG)} g · F {round(totals.fatG)} g</AppText>
           <AppText style={{ color: colors.textMuted }}>{(selection.kind === 'logged' ? selection.food.originalSource : food.source) === 'ai_photo' ? 'Photo estimate. Check the portion and ingredients. Not medical advice.'
             : selection.kind === 'catalog' ? (selection.food.isShared || selection.food.source === 'community' ? 'Community food · unverified. Check the serving and nutrition.' : 'Check the serving and nutrition before adding.') : 'Only this item will change. Other foods in the same entry stay unchanged.'}</AppText>
         </Card>
         {error ? <StatePanel title="Food not saved" body={error} /> : null}
-        <Button label={selection.kind === 'logged' ? 'Save portion' : 'Add to day'} onPress={() => void save()} busy={busy} disabled={!valid || confirmRemove} />
         {selection.kind === 'logged' ? <>
           <Button label="Edit nutrition or view original entry" variant="quiet" disabled={busy} onPress={() => onDetails(selection.food.mealId)} />
           {confirmRemove ? <Card>
@@ -209,16 +221,32 @@ export function DailyFoodEntry({ selection, date, onClose, onSaved, onDetails }:
               <Button label="Remove item" variant="danger" busy={busy} onPress={() => void save(true)} />
               <Button label="Keep item" variant="secondary" disabled={busy} onPress={() => setConfirmRemove(false)} />
             </View>
-          </Card> : <Button label="Remove from day" variant="quiet" disabled={busy} onPress={() => setConfirmRemove(true)} />}
+          </Card> : <Button label="Remove from day" variant="danger" disabled={busy} onPress={() => setConfirmRemove(true)} />}
         </> : null}
-      </Screen>
+        </ScrollView>
+        <View style={[styles.footer, { borderColor: colors.border }]}>
+          <Button label={selection.kind === 'logged' ? 'Save portion' : 'Add to day'} onPress={() => void save()} busy={busy} disabled={!valid || confirmRemove} />
+          <Button label="Close" variant="quiet" disabled={busy} onPress={onClose} />
+        </View>
+      </View>
     </SafeAreaView>
+    </KeyboardAvoidingView>
   </Modal>;
 }
 
 function round(value: number) { return Math.round(value * 10) / 10; }
 const styles = StyleSheet.create({
-  content: { width: '100%', maxWidth: 700, alignSelf: 'center' },
+  overlay: { flex: 1, justifyContent: 'flex-end', paddingTop: spacing.xxl },
+  sheet: { width: '100%', maxWidth: 700, maxHeight: '100%', alignSelf: 'center', borderTopLeftRadius: radii.sheet, borderTopRightRadius: radii.sheet, overflow: 'hidden', flexShrink: 1 },
+  sheetContent: { padding: spacing.md, gap: spacing.sm, flexShrink: 1 },
+  editor: { gap: spacing.xs },
+  amountRow: { flexDirection: 'row', gap: spacing.sm, alignItems: 'flex-end' },
+  amountField: { width: 96 },
+  unitField: { flex: 1, minWidth: 0, gap: spacing.xs },
+  unitOptions: { gap: spacing.xs, alignItems: 'center' },
+  details: { flexShrink: 1 },
+  detailsContent: { gap: spacing.sm },
+  footer: { borderTopWidth: StyleSheet.hairlineWidth, paddingTop: spacing.sm, gap: spacing.xs },
   title: { ...typography.section, fontWeight: '700' },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   suggestionList: { gap: spacing.xs },
