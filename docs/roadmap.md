@@ -4,7 +4,7 @@ JIEN remains a lifting-first, local-first training and nutrition product. Milest
 close one complete user loop at a time; new activity types do not enter the product
 until their measurements and progression rules are explicit.
 
-## Status at a glance — 1 November 2026 (queue refreshed 9 December)
+## Status at a glance — 1 November 2026 (queue refreshed 13 December)
 
 Every milestone carries exactly one status. Move it up only when the evidence exists.
 
@@ -44,35 +44,35 @@ Every milestone carries exactly one status. Move it up only when the evidence ex
 
 Nothing is Phone-tested yet, so nothing is Beta-ready.
 
-### Next up — 9 December 2026
+### Next up — 13 December 2026: premium track
 
-Agents work this list top to bottom (see "Keeping the queue moving" in `AGENTS.md`).
-Nothing merged between 10 November and 9 December; this list restarts the queue.
-
-**Waiting on Ken (passed testing, Ken merges)**
-1. PR #149 (#120) — tester sign-in at `/qa-sign-in`, then the 5-minute Supabase setup in `docs/qa-sign-in.md`. Unblocks Grok on the live app.
-2. PR #83 (#45) — weigh-in shortcut on Today (taste)
-3. PR #48 (#21) — Singapore food starter set (taste: eyeball the dataset)
-4. PR #46 (#20) — import from Hevy or Strong (new dependency)
-5. PR #42 (#14) — recipes (migration: apply it in Supabase first)
-6. PR #106 — design direction; PR #131 is superseded by this list
+Ken's call (13 Dec): the app should visibly move toward a premium, paid-app standard,
+and bigger changes are welcome. Issues labelled `premium` come before everything else.
+Look-and-feel PRs that follow Ken's design direction now merge on Grok's PASS (see the
+merge rule in `AGENTS.md`). Agents work each list top to bottom; claim before starting.
 
 **Claude (cloud, three runs a day)**
-1. Back-up verdicts on PRs waiting 24 h for Grok
-2. Most severe unclaimed bugs it can finish in one run, starting with the S2s: #146, #127, #129, #69, #94, #125, #73, #119, #124
+1. #204 — foundation: grouped lists, sticky action bar, sheet; Settings rebuilt on them
+2. #206 — feel: skeleton loading, press feedback, native transitions
+3. #207 — app shell: tab bar, large titles, installed-app polish
+4. Any `premium` issue Codex hasn't claimed within a day, then back-up verdicts and S1/S2 bugs
 
 **Codex**
-1. #78 [S1] — a fully filled workout won't save. Grok's failing test is PR #122; build the fix on that branch.
-2. #117 [S1] — AI guidance not working on the live app
-3. PR #93 (#53 Google Sheets export), PR #92 (#52 supersets), PR #90 (#58 in-app feedback) — fix Grok's CHANGES findings and bring `main` in
-4. #121 — Singapore food coverage (after PR #48 merges)
-5. #118 — exercise measurement types (time, distance, reps-only)
-6. UI batch from the audit: #61–#67
+1. #61 — workout logger redesign (compact rows, sticky Finish with elapsed time)
+2. #63 — Today redesign (calories and protein against target lead)
+3. #205 — Food hero and one clean list
+4. #62 — Add food: results under the search box, one primary input
+5. #65 — Train, history and charts: content first
+6. Then #117 [S1] AI guidance, #118 measurement types, #121 Singapore food coverage
 
 **Grok (Ken's desktop)**
-1. Once PR #149 is set up: daily live-app runs as the three personas (#38), on the real app, not the local harness
-2. Nightly browser run: refresh the one stale screenshot (`training-history-390`, red since 10 Nov) with `pnpm e2e:web:update` for that spec, check the image, commit (#123)
-3. Test every `needs-test` PR; tag each verdict easy or taste
+1. Test every `needs-test` PR within a day; on `premium` PRs judge as a paying user
+   against the design direction and refresh baselines the PR intentionally changes
+2. Daily live-app persona runs (#38); nightly browser run back to green (#123, #166, #195)
+
+**Waiting on Ken**
+1. Supersets (#173) and recipes (#174): run the one-file SQL update in Supabase, then Claude merges both
+2. In-app feedback (#175, new dependency), Google Sheets export (#93, Google Cloud setup), AI guidance errors (#168, AI policy)
 
 ## Road to daily driver
 

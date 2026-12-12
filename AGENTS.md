@@ -75,8 +75,8 @@ Full feature spec: `PROJECT_BRIEF.md`. Current milestones: `docs/roadmap.md`.
 
 | Who | Role | Owns | Branch prefix |
 |---|---|---|---|
-| **Ken** | Product owner | Priorities, taste, final call, **merging "taste" PRs** | — |
-| **Claude** | Project manager + cloud dev + backup tester | Issues, acceptance criteria, `docs/roadmap.md`, weekly review, **merging "easy" PRs**, building the issues it claims (`agent:claude`), verdicts on PRs that waited 24 h for Grok | `claude/` |
+| **Ken** | Product owner | Priorities, app direction, final call, **merging migrations, new dependencies and direction calls** | — |
+| **Claude** | Project manager + cloud dev + backup tester | Issues, acceptance criteria, `docs/roadmap.md`, weekly review, **merging "easy" and design-direction PRs**, building the issues it claims (`agent:claude`), verdicts on PRs that waited 24 h for Grok | `claude/` |
 | **Codex** | Dev | Feature code, migrations, `docs/schema.md` | `codex/` |
 | **Grok** | Tester + assistant dev | Test code (`**/*.test.ts`, `**/*.test.mjs`, `e2e/`), PR verification, small assigned tickets | `grok/` |
 
@@ -111,20 +111,35 @@ no new npm dependency; no change to the core rules in this file; and it does onl
 its issue's acceptance criteria already agreed. Claude merges oldest first, in batches,
 and posts one line per merge for Ken.
 
+**Claude also merges look-and-feel PRs** (Ken, 13 Dec 2026). Ken wants JIEN to reach
+a premium, paid-app standard quickly and has handed visual taste to the team, within his
+recorded direction in `.codex/skills/design-system/SKILL.md` ("Ken's design direction").
+A PR whose verdict says `Merge: taste` only because of look and feel (layout, hierarchy,
+copy trims, a new sheet, list or component, a redesigned screen) merges on the same terms
+as an easy PR, provided the verdict confirms it follows that direction, keeps every
+existing capability reachable, and keeps loading/empty/error states. Bigger changes are
+welcome: a whole-screen redesign is one PR if it stays reviewable.
+
 **Ken merges** everything else: migrations (he applies them in Supabase first), new
-flows or screens where look and feel is a judgement call, feature behaviour beyond the
-agreed criteria, app direction and priorities, privacy/consent copy, money and store
-decisions. If in doubt, it goes to Ken.
+npm dependencies, changes to the core design decisions above or to this rulebook,
+feature behaviour beyond the agreed criteria, AI behaviour and key policy, app
+direction and priorities, privacy/consent copy, money and store decisions. If in
+doubt, it goes to Ken.
 
 ### Keeping the queue moving
 - The work order lives in `docs/roadmap.md` under **Next up**. Pull from it; don't wait
   to be assigned.
 - **Claude** runs on its own three times a day in the cloud (merge, back-up verdicts,
   build one claimed issue). Nobody needs to start it.
+- **Premium track first** (Ken, 13 Dec 2026). Issues labelled `premium` are the top
+  priority for every builder: they are the screen-level upgrades that make JIEN feel like
+  a paid app. Small input and copy fixes come after them.
 - **Codex:** before starting anything new, fix any of your PRs with a CHANGES verdict.
-  Then take the next open, unblocked item in your list. After opening a PR, go straight
+  Then take the next open, unblocked item in your list, `premium` issues first. After opening a PR, go straight
   to the next item; don't stop until the list is empty or blocked.
-- **Grok:** the routine tests every `needs-test` PR. Between runs, work your list.
+- **Grok:** the routine tests every `needs-test` PR. On a `premium` PR, judge it as a
+  paying user against Ken's design direction and refresh any visual baselines it
+  intentionally changes (`e2e/*-snapshots`) in the same review. Between runs, work your list.
   End each verdict with a **How Ken checks it** line: two or three taps on the live app
   after merge, since Vercel previews ask for a login.
 - Blocked on a decision? Comment on the issue, add `needs-ken`, and move on to the next
@@ -139,7 +154,7 @@ Checked: typecheck ✓/✗ · unit tests ✓/✗ · e2e <spec> ✓/✗/n/a
 Acceptance criteria: 1 ✓ · 2 ✓ · 3 ✗ (why)
 Rule checks: offline-first ✓ · loading/empty/error states ✓ · no client AI calls ✓ · disclaimer n/a
 Tests added: <files or "none">
-Merge: easy | taste (why)
+Merge: easy | design (follows Ken's design direction: yes/no) | taste (why it needs Ken)
 Findings (most severe first):
 - <file:line> — what breaks, how to reproduce
 ```
