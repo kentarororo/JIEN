@@ -5,7 +5,7 @@ import { useSQLiteContext } from '@/lib/db/database-context';
 import { AppText, Button, Card, Field, Pill, Screen, ScreenHeading, StatePanel } from '@/components/ui';
 import {
   changeDailyFoodPortion, markFoodCatalogItemUsed, removeDailyFoodItem, saveMeal, searchLocalFoodCatalog,
-  type DailyFoodItem, type FoodCatalogItem,
+  type DailyFoodItem, type DailyFoodRemoval, type FoodCatalogItem,
 } from '@/lib/db';
 import { localTimestampForDate } from '@/lib/time';
 import { convertServingQuantity, multipliedPortion, parsePortionQuantity, PORTION_MULTIPLIERS, portionChipLabel, portionReference, servingScale, servingUnitOptions } from '@/lib/nutrition/serving';
@@ -110,7 +110,9 @@ export function DailyFoodQuickAdd({ onSelect, onQuickAdd, onMultiAdd, onMore, on
 
 /** Mount a fresh sheet per selection so portions and confirmation cannot leak between items. */
 export function DailyFoodEntry({ selection, date, onClose, onSaved, onDetails }: {
-  selection: FoodSelection; date: string; onClose: () => void; onSaved: (message: string) => void;
+  selection: FoodSelection; date: string; onClose: () => void;
+  /** A removal hands back what it changed, so the day can offer Undo (issue 85). */
+  onSaved: (message: string, removal?: DailyFoodRemoval) => void;
   onDetails: (mealId: string) => void;
 }) {
   const db = useSQLiteContext();
@@ -147,9 +149,10 @@ export function DailyFoodEntry({ selection, date, onClose, onSaved, onDetails }:
   const save = async (remove = false) => {
     if (lock.current) return;
     lock.current = true; setBusy(true); setError(null);
+    let removal: DailyFoodRemoval | undefined;
     try {
       if (selection.kind === 'logged') {
-        if (remove) await removeDailyFoodItem(db, food.id);
+        if (remove) removal = await removeDailyFoodItem(db, food.id);
         else {
           if (portion == null) throw new Error('Enter a portion above 0, like 1.5 or 0.5.');
           await changeDailyFoodPortion(db, food.id, portion, unit);
@@ -164,7 +167,7 @@ export function DailyFoodEntry({ selection, date, onClose, onSaved, onDetails }:
         // A cache failure must not turn a committed food into a duplicate on retry.
         void markFoodCatalogItemUsed(db, food.id).catch(() => undefined);
       }
-      onSaved(remove ? `${food.name} removed.` : selection.kind === 'logged' ? 'Portion updated.' : `${food.name} added.`);
+      onSaved(remove ? `${food.name} removed.` : selection.kind === 'logged' ? 'Portion updated.' : `${food.name} added.`, removal);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'The food could not be saved. Try again.');
     } finally { lock.current = false; setBusy(false); }

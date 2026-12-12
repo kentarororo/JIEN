@@ -226,8 +226,14 @@ export async function changeDailyFoodPortion(db: SQLiteDatabase, itemId: string,
   });
 }
 
-export async function removeDailyFoodItem(db: SQLiteDatabase, itemId: string): Promise<void> {
-  await withExclusiveTransaction(db, async (tx) => {
+/** What one removal changed, so Undo can put back exactly that and nothing else (#85). */
+export type DailyFoodRemoval = {
+  itemId: string; mealId: string; name: string; removedAt: string;
+  mealRemoved: boolean; mealNameBefore: string | null; mealNameAfter: string | null;
+};
+
+export async function removeDailyFoodItem(db: SQLiteDatabase, itemId: string): Promise<DailyFoodRemoval> {
+  return withExclusiveTransaction(db, async (tx): Promise<DailyFoodRemoval> => {
     const row = await activeFood(tx, itemId);
     const now = new Date().toISOString();
     const activeNames = 'SELECT id, name FROM food_items WHERE meal_id = ? AND deleted_at IS NULL ORDER BY sort_order, created_at';
@@ -238,11 +244,12 @@ export async function removeDailyFoodItem(db: SQLiteDatabase, itemId: string): P
     const meal = await tx.getFirstAsync<Record<string, unknown> & { name: string }>(
       'SELECT id, name, type, eaten_on, eaten_at, source, notes, is_user_edited, created_at FROM meals WHERE id = ?', [row.meal_id],
     );
+    const base = { itemId, mealId: row.meal_id, name: row.name, removedAt: now };
     if (remaining.length === 0) {
       // An empty container must not appear as a meal in Calendar or reminders.
       await tx.runAsync('UPDATE meals SET deleted_at = ?, updated_at = ?, client_updated_at = ? WHERE id = ?', [now, now, now, row.meal_id]);
       await enqueueUpsert(tx, 'meals', row.meal_id, { ...meal, is_user_edited: Boolean(meal?.is_user_edited), client_updated_at: now, deleted_at: now });
-      return;
+      return { ...base, mealRemoved: true, mealNameBefore: null, mealNameAfter: null };
     }
     // A title built from the foods must not keep naming the one just removed (#144).
     const nextName = meal ? mealNameAfterItemChange(meal.name, before.map((food) => food.name), remaining.map((food) => food.name)) : null;
@@ -250,6 +257,38 @@ export async function removeDailyFoodItem(db: SQLiteDatabase, itemId: string): P
       await tx.runAsync('UPDATE meals SET name = ?, updated_at = ?, client_updated_at = ? WHERE id = ?', [nextName, now, now, row.meal_id]);
       await enqueueUpsert(tx, 'meals', row.meal_id, { ...meal, name: nextName, is_user_edited: Boolean(meal.is_user_edited), client_updated_at: now, deleted_at: null });
     }
+    return { ...base, mealRemoved: false, mealNameBefore: meal && nextName ? meal.name : null, mealNameAfter: meal && nextName ? nextName : null };
+  });
+}
+
+/**
+ * Undo one removal: put back the same food row, with its portion and nutrition, and its
+ * meal if that removal emptied it. Only undoes that removal: if the row or its meal changed
+ * since (another device, another removal), nothing is written and 'changed' is returned.
+ */
+export async function restoreDailyFoodItem(db: SQLiteDatabase, removal: DailyFoodRemoval): Promise<'restored' | 'already' | 'changed'> {
+  return withExclusiveTransaction(db, async (tx) => {
+    const row = await tx.getFirstAsync<FoodRow & { deleted_at: string | null }>('SELECT * FROM food_items WHERE id = ?', [removal.itemId]);
+    if (!row) return 'changed';
+    if (row.deleted_at == null) return 'already'; // A repeated Undo is a no-op.
+    if (row.deleted_at !== removal.removedAt) return 'changed';
+    const now = new Date().toISOString();
+    const meal = await tx.getFirstAsync<Record<string, unknown> & { name: string; deleted_at: string | null }>(
+      'SELECT id, name, type, eaten_on, eaten_at, source, notes, is_user_edited, created_at, deleted_at FROM meals WHERE id = ?', [removal.mealId],
+    );
+    if (!meal) return 'changed';
+    const { deleted_at: mealDeletedAt, ...mealPayload } = meal;
+    if (mealDeletedAt != null && !(removal.mealRemoved && mealDeletedAt === removal.removedAt)) return 'changed';
+    // Parent first, so the sync never sends a food whose meal is still a tombstone.
+    const restoreName = removal.mealNameBefore != null && meal.name === removal.mealNameAfter ? removal.mealNameBefore : null;
+    if (mealDeletedAt != null || restoreName != null) {
+      const name = restoreName ?? meal.name;
+      await tx.runAsync('UPDATE meals SET name = ?, deleted_at = NULL, updated_at = ?, client_updated_at = ? WHERE id = ?', [name, now, now, removal.mealId]);
+      await enqueueUpsert(tx, 'meals', removal.mealId, { ...mealPayload, name, is_user_edited: Boolean(meal.is_user_edited), client_updated_at: now, deleted_at: null });
+    }
+    await tx.runAsync('UPDATE food_items SET deleted_at = NULL, updated_at = ?, client_updated_at = ? WHERE id = ?', [now, now, removal.itemId]);
+    await enqueueUpsert(tx, 'food_items', removal.itemId, { ...foodPayload(row), client_updated_at: now, deleted_at: null });
+    return 'restored';
   });
 }
 

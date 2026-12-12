@@ -11,6 +11,15 @@ test('individual food writes refresh reminders and unclassified entries suppress
   assert.match(notifications, /daily\.meals\.some\(\(meal\) => meal\.type == null \|\| meal\.type === 'other'\)[\s\S]*?cancelMealGapNotification\(db\)/);
 });
 
+test('removing a logged food offers Undo that puts back that removal (#85)', () => {
+  const entry = readFileSync(new URL('../src/components/daily-food-entry.tsx', import.meta.url), 'utf8');
+  assert.match(entry, /removal = await removeDailyFoodItem\(db, food\.id\)/);
+  assert.match(entry, /onSaved\(remove \? `\$\{food\.name\} removed\.`[\s\S]*?, removal\)/);
+  assert.match(food, /onSaved=\{\(message, removal\) => \{[\s\S]*?showFoodMessage\(message, removal \? \{ kind: 'remove', removal \} : null\)/);
+  assert.match(food, /restoreDailyFoodItem\(db, undo\.removal\)/);
+  assert.match(food, /\{foodMessage && undo \? <View style=\{styles\.actionRow\}>[\s\S]*?label=\{undo\.kind === 'copy' \? 'Undo copy' : 'Undo'\}/);
+});
+
 test('Food keeps logging primary while progressively disclosing nutrition detail', () => {
   assert.match(food, /action=\{<View style=\{styles\.actionRow\}>[\s\S]*?label="My foods"[\s\S]*?label="Add food"/);
   assert.match(food, /label="My foods"[\s\S]*?router\.push\('\/foods'/);

@@ -19,8 +19,10 @@ import {
   markFoodCatalogItemUsed,
   processPendingMealPhotoJobs,
   retryQueuedMealPhotos,
+  restoreDailyFoodItem,
   setNutritionDayState,
   undoFoodCopy,
+  type DailyFoodRemoval,
   type FoodCatalogItem,
 } from '@/lib/db';
 import { dayRouteParams, historicalDateKey, shiftLocalDateKey, toLocalDateKey, formatTime } from '@/lib/time';
@@ -89,6 +91,8 @@ function MacroSnapshot({ label, value }: { label: string; value: string }) {
   );
 }
 
+type FoodUndo = { kind: 'copy' | 'add'; mealIds: string[] } | { kind: 'remove'; removal: DailyFoodRemoval };
+
 export default function FoodScreen() {
   const db = useSQLiteContext();
   const router = useRouter();
@@ -110,16 +114,14 @@ export default function FoodScreen() {
   const [showNutritionDetails, setShowNutritionDetails] = useState(false);
   const [selection, setSelection] = useState<FoodSelection | null>(null);
   const [foodMessage, setFoodMessage] = useState<string | null>(null);
-  // Meals created by the last copy. Any newer message replaces the offer, so Undo only ever
-  // removes the rows that copy added.
-  // Quick add uses the same offer, so a double tap is one tap to fix (issue 69).
-  const [copyUndo, setCopyUndo] = useState<string[] | null>(null);
-  const [undoKind, setUndoKind] = useState<'copy' | 'add'>('copy');
+  // What the last message can undo. Any newer message replaces the offer, so Undo only ever
+  // reverses that one action: the meals a copy or Quick add created (issues 129, 69), or the
+  // food just removed (issue 85).
+  const [undo, setUndo] = useState<FoodUndo | null>(null);
   const [undoBusy, setUndoBusy] = useState(false);
-  const showFoodMessage = (message: string | null, copiedMealIds: string[] | null = null, kind: 'copy' | 'add' = 'copy') => {
+  const showFoodMessage = (message: string | null, nextUndo: FoodUndo | null = null) => {
     setFoodMessage(message);
-    setCopyUndo(copiedMealIds?.length ? copiedMealIds : null);
-    setUndoKind(kind);
+    setUndo(nextUndo && (nextUndo.kind === 'remove' || nextUndo.mealIds.length) ? nextUndo : null);
   };
   const [dayStateBusy, setDayStateBusy] = useState(false);
   const [dayStateError, setDayStateError] = useState<string | null>(null);
@@ -150,31 +152,40 @@ export default function FoodScreen() {
 
   const savedFastFood = async (foods: FoodCatalogItem[]) => {
     const mealIds = await addFoodCatalogItemsToDay(db, selectedDate, foods);
-    showFoodMessage(`${foods.length} food${foods.length === 1 ? '' : 's'} added.`, mealIds, 'add');
+    showFoodMessage(`${foods.length} food${foods.length === 1 ? '' : 's'} added.`, { kind: 'add', mealIds });
     await reload();
     void Promise.all(foods.map((food) => markFoodCatalogItemUsed(db, food.id))).catch(() => undefined);
     void reconcileMealGapNotification(db).catch(() => undefined);
   };
 
   const refreshAfterFastWrite = (message: string, copiedMealIds: string[] | null = null) => {
-    showFoodMessage(message, copiedMealIds);
+    showFoodMessage(message, copiedMealIds ? { kind: 'copy', mealIds: copiedMealIds } : null);
     void reload();
     void reconcileMealGapNotification(db).catch(() => undefined);
   };
 
-  const undoCopy = async () => {
-    if (!copyUndo || undoBusy) return;
+  const undoLast = async () => {
+    if (!undo || undoBusy) return;
     setUndoBusy(true);
     try {
-      const removed = await undoFoodCopy(db, copyUndo);
-      refreshAfterFastWrite(undoKind === 'add'
-        ? `Removed. ${removed} food${removed === 1 ? '' : 's'} taken off this day.`
-        : `Copy undone. ${removed} food${removed === 1 ? '' : 's'} removed from this day.`);
+      if (undo.kind === 'remove') {
+        const result = await restoreDailyFoodItem(db, undo.removal);
+        refreshAfterFastWrite(result === 'changed'
+          ? `${undo.removal.name} has changed since it was removed, so it was not put back. Add it again from Quick add.`
+          : `${undo.removal.name} is back on this day.`);
+      } else {
+        const removed = await undoFoodCopy(db, undo.mealIds);
+        refreshAfterFastWrite(undo.kind === 'add'
+          ? `Removed. ${removed} food${removed === 1 ? '' : 's'} taken off this day.`
+          : `Copy undone. ${removed} food${removed === 1 ? '' : 's'} removed from this day.`);
+      }
     } catch {
-      // Keep the offer so a retry removes the same rows; meals already removed are skipped.
-      setFoodMessage(undoKind === 'add'
-        ? 'That food could not be removed. Try Undo again.'
-        : 'The copy could not be undone. No food was removed. Try Undo copy again.');
+      // Keep the offer so a retry reverses the same rows; rows already reversed are skipped.
+      setFoodMessage(undo.kind === 'remove'
+        ? `${undo.removal.name} could not be put back. Nothing changed. Try Undo again.`
+        : undo.kind === 'add'
+          ? 'That food could not be removed. Try Undo again.'
+          : 'The copy could not be undone. No food was removed. Try Undo copy again.');
     } finally { setUndoBusy(false); }
   };
 
@@ -363,9 +374,9 @@ export default function FoodScreen() {
             onCopied={refreshAfterFastWrite} onOpenChange={setCopyPickerOpen} />
           <QuickMacros date={selectedDate} onSaved={(message) => refreshAfterFastWrite(message)} />
           {foodMessage ? <AppText accessibilityLiveRegion="polite">{foodMessage}</AppText> : null}
-          {foodMessage && copyUndo ? <View style={styles.actionRow}>
-            <Button label={undoKind === 'add' ? 'Undo' : 'Undo copy'} variant="secondary"
-              busy={undoBusy} onPress={() => void undoCopy()} />
+          {foodMessage && undo ? <View style={styles.actionRow}>
+            <Button label={undo.kind === 'copy' ? 'Undo copy' : 'Undo'} variant="secondary"
+              busy={undoBusy} onPress={() => void undoLast()} />
           </View> : null}
           <SectionHeading title="Daily food log" detail={`${data.items.length} item${data.items.length === 1 ? '' : 's'} · Tap an item to adjust its portion`} />
           {data.items.length === 0 ? <StatePanel title="No food logged" body="Add foods as you go. No meal names or categories needed." actionLabel="Add your first food" onAction={() => addFood()} /> : null}
@@ -392,8 +403,9 @@ export default function FoodScreen() {
       ) : null}
       {selection ? <DailyFoodEntry key={selection.kind + selection.food.id} selection={selection} date={selectedDate}
         onClose={() => setSelection(null)}
-        onSaved={(message) => {
-          setSelection(null); setQuickAddResetKey((current) => current + 1); showFoodMessage(message); void reload();
+        onSaved={(message, removal) => {
+          setSelection(null); setQuickAddResetKey((current) => current + 1);
+          showFoodMessage(message, removal ? { kind: 'remove', removal } : null); void reload();
           void reconcileMealGapNotification(db).catch(() => undefined);
         }}
         onDetails={(mealId) => {

@@ -79,8 +79,10 @@ export {
   listDailyFoodItems,
   listRecentFoodCopyDays,
   removeDailyFoodItem,
+  restoreDailyFoodItem,
   undoFoodCopy,
   type DailyFoodItem,
+  type DailyFoodRemoval,
   type FoodCopyDay,
   type FoodCopyMeal,
 } from './daily-food';
