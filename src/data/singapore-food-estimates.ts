@@ -90,6 +90,8 @@ const INGREDIENTS = {
   cheese: ['Cheddar cheese', '173414', 23, 3.1, 33, 0],
   oats: ['Oats, dry', '173904', 13.2, 67.7, 6.5, 10.1],
   spinach: ['Spinach, cooked', '168463', 3, 3.8, 0.3, 2.4],
+  kangkong: ['Cooked spinach (kangkong proxy)', '168463', 3, 3.8, 0.3, 2.4, 'Cooked leafy-green proxy for water spinach.'],
+  cendolJelly: ['Cooked rice noodles (cendol jelly proxy)', '2708356', 1.8, 23.9, 0.2, 1, 'Cooked rice-starch proxy for pandan jelly; not an exact cendol record.'],
   mushrooms: ['White mushrooms, cooked', '169252', 2.17, 5.29, 0.47, 2.2],
   dough: ['Flour tortilla (wrapper/dough proxy)', '2707824', 8.2, 49.38, 7.99, 3.5, 'USDA flour-tortilla proxy for cooked wrappers and flatbreads.'],
 } satisfies Record<string, readonly [string, string | null, number, number, number, number, string?]>;
@@ -261,6 +263,23 @@ const recipes: RecipeRow[] = [
   ['soy-milk-sweetened', 'Soy milk, sweetened', 'cup', [['soyMilk', 220], ['sugar', 16]]],
   ['lime-juice', 'Lime juice', 'cup', [['sugar', 24], ['cucumber', 15]]],
   ['bandung', 'Bandung rose milk', 'cup', [['wholeMilk', 180], ['condensedMilk', 30], ['sugar', 12]]],
+
+  // Catalogue expansion: standalone sides use one side portion, not a full rice plate.
+  ['sambal-kangkong', 'Sambal kangkong', 'side portion', [['kangkong', 120], ['sambal', 25], ['oil', 8], ['garlic', 5]]],
+  ['kueh-pie-tee', 'Kueh pie tee (4 pieces)', 'portion', [['dough', 35], ['oil', 6], ['carrot', 35], ['cabbage', 55], ['shrimp', 35], ['sambal', 12]]],
+  ['kueh-salat', 'Kueh salat', 'piece', [['glutinousRice', 55], ['coconutMilk', 25], ['egg', 15], ['sugar', 18]]],
+  ['cendol', 'Cendol (chendol)', 'bowl', [['cendolJelly', 90], ['coconutMilk', 65], ['sugar', 35], ['redBeans', 35]]],
+  ['ayam-penyet', 'Ayam penyet with rice', 'plate', [['rice', 200], ['chickenThigh', 150], ['oil', 14], ['sambal', 35], ['cucumber', 50], ['tofu', 45]]],
+  ['roti-john', 'Roti john, beef and egg', 'roll', [['bread', 110], ['beef', 70], ['egg', 55], ['onion', 30], ['oil', 8], ['sambal', 25]]],
+  ['teh-o-peng', 'Teh O peng', 'cup', [['tea', 250], ['sugar', 24]]],
+  ['hainanese-curry-rice', 'Hainanese curry rice', 'plate', [['rice', 220], ['porkLean', 90], ['flour', 15], ['oil', 10], ['cabbage', 80], ['currySauce', 100], ['egg', 55]]],
+  ['bak-kut-teh', 'Bak kut teh, lean pork soup', 'bowl', [['porkLean', 150], ['broth', 350], ['garlic', 12], ['soySauce', 15]]],
+  ['rojak', 'Rojak', 'plate', [['cucumber', 80], ['beanSprouts', 50], ['tofu', 60], ['dough', 35], ['oil', 8], ['peanuts', 25], ['sugar', 25], ['sambal', 15]]],
+  ['sweet-sour-pork-side', 'Sweet and sour pork', 'side portion', [['porkLean', 90], ['flour', 18], ['oil', 12], ['tomato', 40], ['onion', 25], ['sugar', 15], ['soySauce', 8]]],
+  ['black-pepper-beef-side', 'Black pepper beef', 'side portion', [['beef', 90], ['onion', 40], ['oysterSauce', 15], ['oil', 6]]],
+  ['tomato-egg-side', 'Stir fried tomato and egg', 'side portion', [['egg', 100], ['tomato', 80], ['oil', 7], ['sugar', 3]]],
+  ['braised-tofu-side', 'Braised tofu', 'side portion', [['tofu', 120], ['soySauce', 15], ['sugar', 4], ['oil', 4], ['mushrooms', 25]]],
+  ['luncheon-meat-side', 'Fried luncheon meat', 'side portion', [['luncheonMeat', 60], ['oil', 4]]],
 ];
 
 function round(value: number): number {
@@ -303,3 +322,56 @@ function buildEstimate([slug, name, servingUnit, recipe]: RecipeRow): SingaporeF
 }
 
 export const SINGAPORE_FOOD_ESTIMATES = recipes.map(buildEstimate);
+
+export const ECONOMY_RICE_BASES = [
+  buildEstimate(['cai-fan-white-rice', 'White rice', 'portion (200 g)', [['rice', 200]]]),
+  buildEstimate(['cai-fan-brown-rice', 'Brown rice', 'portion (200 g)', [['brownRice', 200]]]),
+  buildEstimate(['cai-fan-half-rice', 'Half portion white rice', 'portion (100 g)', [['rice', 100]]]),
+];
+
+export const ECONOMY_RICE_DISHES = [
+  buildEstimate(['cai-fan-curry-chicken', 'Curry chicken', 'scoop', [['chickenThigh', 85], ['currySauce', 40], ['potato', 35]]]),
+  buildEstimate(['cai-fan-steamed-fish', 'Steamed fish', 'piece', [['fish', 100], ['soySauce', 10]]]),
+  buildEstimate(['cai-fan-fried-fish', 'Fried fish', 'piece', [['fish', 100], ['flour', 12], ['oil', 8]]]),
+  buildEstimate(['cai-fan-sweet-sour-pork', 'Sweet and sour pork', 'scoop', [['porkLean', 80], ['flour', 10], ['oil', 8], ['sugar', 10], ['tomato', 25]]]),
+  buildEstimate(['cai-fan-braised-pork', 'Braised pork', 'scoop', [['porkBelly', 70], ['soySauce', 15], ['sugar', 4]]]),
+  buildEstimate(['cai-fan-black-pepper-beef', 'Black pepper beef', 'scoop', [['beef', 80], ['onion', 30], ['oysterSauce', 12], ['oil', 5]]]),
+  buildEstimate(['cai-fan-tomato-egg', 'Tomato egg', 'scoop', [['egg', 65], ['tomato', 60], ['oil', 5]]]),
+  buildEstimate(['cai-fan-fried-egg', 'Fried egg', 'egg', [['egg', 55], ['oil', 4]]]),
+  buildEstimate(['cai-fan-steamed-egg', 'Steamed egg', 'scoop', [['egg', 60], ['broth', 40], ['soySauce', 5]]]),
+  buildEstimate(['cai-fan-braised-tofu', 'Braised tofu', 'scoop', [['tofu', 90], ['soySauce', 12], ['oil', 3]]]),
+  buildEstimate(['cai-fan-cabbage', 'Stir-fried cabbage', 'scoop', [['cabbage', 100], ['carrot', 15], ['oil', 5]]]),
+  buildEstimate(['cai-fan-bok-choy', 'Stir-fried bok choy', 'scoop', [['bokChoy', 100], ['oysterSauce', 10], ['oil', 5]]]),
+  buildEstimate(['cai-fan-spinach', 'Stir-fried spinach', 'scoop', [['spinach', 100], ['garlic', 3], ['oil', 5]]]),
+  buildEstimate(['cai-fan-bean-sprouts', 'Stir-fried bean sprouts', 'scoop', [['beanSprouts', 100], ['tofu', 20], ['oil', 5]]]),
+  buildEstimate(['cai-fan-curry-potato', 'Curry potatoes', 'scoop', [['potato', 100], ['currySauce', 40]]]),
+];
+
+export function buildEconomyRice(baseId: string, dishIds: readonly string[]):
+  | { ok: true; food: SingaporeFoodEstimate }
+  | { ok: false; message: string } {
+  const base = ECONOMY_RICE_BASES.find((item) => item.id === baseId);
+  if (!base) return { ok: false, message: 'Choose a rice portion.' };
+  if (dishIds.length < 1 || dishIds.length > 3 || new Set(dishIds).size !== dishIds.length) {
+    return { ok: false, message: 'Choose one to three different dishes.' };
+  }
+  const dishes: SingaporeFoodEstimate[] = [];
+  for (const id of dishIds) {
+    const dish = ECONOMY_RICE_DISHES.find((item) => item.id === id);
+    if (!dish) return { ok: false, message: 'Choose a dish from this list.' };
+    dishes.push(dish);
+  }
+  const parts = [base, ...dishes];
+  const sum = (key: 'caloriesKcal' | 'proteinG' | 'carbohydrateG' | 'fatG' | 'fibreG') =>
+    round(parts.reduce((total, item) => total + item[key], 0));
+  return { ok: true, food: {
+    ...base,
+    id: `economy-rice:${parts.map((item) => item.id).join('+')}`,
+    name: `Economy rice: ${parts.map((item) => item.name).join(' + ')}`,
+    servingUnit: 'plate',
+    caloriesKcal: sum('caloriesKcal'), proteinG: sum('proteinG'),
+    carbohydrateG: sum('carbohydrateG'), fatG: sum('fatG'), fibreG: sum('fibreG'),
+    sourceRef: `usda-fdc-recipe:${parts.map((item) => item.sourceRef.replace('usda-fdc-recipe:', '')).join('+')}`,
+    ingredients: parts.flatMap((item) => item.ingredients),
+  } };
+}
