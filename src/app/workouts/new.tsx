@@ -42,6 +42,7 @@ import {
 import { exerciseEquipmentLabel, filterExerciseCatalog } from '@/lib/training/exercise-catalog';
 import { hasStoredJointConsideration } from '@/lib/planning/workout-plan';
 import { liveSetTarget, type LiveSetTarget } from '@/lib/progression/live-set-target';
+import { checkSetLoad, type LoadCheck } from '@/lib/training/load-check';
 import { isSessionApproach } from '@/lib/planning/session-approach';
 import { radii, spacing, typography, useJienTheme } from '@/theme';
 import { formatShortDate, localTimestampForDate, toLocalDateKey } from '@/lib/time';
@@ -847,6 +848,11 @@ export default function NewWorkoutScreen() {
           : currentEffortHold ? 'Progression paused after failure or high/invalid effort. Your entered sets are unchanged.'
           : editWorkoutId ? 'Editing a completed record. No new progression targets are applied.'
           : planIncreaseHold || editedCountIds.includes(block.exerciseId) ? 'This plan keeps increase cues off. Set values remain editable.' : null;
+        const loadChecks = block.sets.map((set, rowIndex) => checkSetLoad({
+          load: set.load, unit, equipment: selected?.equipment,
+          recentSets: block.historyStatus === 'ready' ? block.sourceSets ?? [] : [],
+          earlierSets: block.sets.slice(0, rowIndex),
+        }));
         const targets = block.sets.map((_, rowIndex) => !editWorkoutId && block.historyStatus === 'ready' ? liveSetTarget({
           rows: block.sets, rowIndex, unit, history: block.sourceSets ?? [], plan: block.progression,
           allowIncrease: !editWorkoutId && !planIncreaseHold && !editedCountIds.includes(block.exerciseId), jointHold: jointProgressionHold,
@@ -938,6 +944,7 @@ export default function NewWorkoutScreen() {
                       style={({ pressed }) => [styles.removeSet, { borderColor: colors.border }, pressed && styles.pressed, block.sets.length === 1 && styles.disabled]}
                     ><AppText style={{ color: colors.textMuted }}>×</AppText></Pressable>
                   </View>
+                  {loadChecks[setIndex] ? <LoadCheckNote check={loadChecks[setIndex]!} unit={unit} onUse={(load) => updateSet(block.key, set.key, 'load', load)} /> : null}
                   <SetKindPicker value={set.kind} onChange={(kind) => setSetKind(block.key, set.key, kind)} />
                   {targets[setIndex] ? <LiveTargetRow target={targets[setIndex]!} onApply={() => useLiveTarget(block.key, setIndex)} /> : null}
                 </View>
@@ -952,6 +959,7 @@ export default function NewWorkoutScreen() {
                       <Field label="Reps" value={set.reps} onChangeText={(value) => updateSet(block.key, set.key, 'reps', value)} keyboardType="number-pad" containerStyle={styles.mobileSetField} />
                       <Field label="RPE" value={set.rpe} placeholder="optional" onChangeText={(value) => updateSet(block.key, set.key, 'rpe', value)} keyboardType="decimal-pad" containerStyle={styles.mobileSetField} />
                     </View>
+                    {loadChecks[setIndex] ? <LoadCheckNote check={loadChecks[setIndex]!} unit={unit} onUse={(load) => updateSet(block.key, set.key, 'load', load)} /> : null}
                     <SetKindPicker value={set.kind} onChange={(kind) => setSetKind(block.key, set.key, kind)} />
                     <Button label={set.completed ? 'Undo completed set' : 'Mark set complete'} onPress={() => toggleSetCompleted(block.key, set.key)} variant={set.completed ? 'quiet' : 'secondary'} />
                     {targets[setIndex] ? <LiveTargetRow target={targets[setIndex]!} compact onApply={() => useLiveTarget(block.key, setIndex)} /> : null}
@@ -1098,6 +1106,7 @@ export default function NewWorkoutScreen() {
 }
 
 const styles = StyleSheet.create({
+  loadCheck: { gap: spacing.sm, alignItems: 'flex-start', padding: spacing.md, borderRadius: radii.control },
   footerStack: { gap: spacing.sm },
   untickedPrompt: { gap: spacing.sm },
   screenContent: { width: '100%', maxWidth: 980, alignSelf: 'center' },
@@ -1290,6 +1299,15 @@ function blocksFromTemplate(template: WorkoutDetail, approach?: string): DraftEx
   });
   return [...grouped.values()].map((block) => approach === 'ease_off' && block.sets.length > 1
     ? { ...block, sets: block.sets.slice(0, -1) } : block);
+}
+
+function LoadCheckNote({ check, unit, onUse }: { check: LoadCheck; unit: LoadUnit; onUse: (load: string) => void }) {
+  const { colors } = useJienTheme();
+  const suggested = check.suggestedLoad;
+  return <View accessibilityLiveRegion="polite" style={[styles.loadCheck, { backgroundColor: colors.accentSoft }]}>
+    <AppText>{check.message}</AppText>
+    {suggested != null ? <Button label={`Use ${suggested} ${unit}`} onPress={() => onUse(suggested)} variant="secondary" /> : null}
+  </View>;
 }
 
 function LiveTargetRow({ target, onApply, compact = false }: { target: LiveSetTarget; onApply: () => void; compact?: boolean }) {
