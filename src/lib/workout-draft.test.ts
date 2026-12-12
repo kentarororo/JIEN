@@ -7,6 +7,7 @@ import {
   legacyWorkoutDraftStorageKey,
   parseWorkoutDraft,
   prefillWorkoutSetFromHistory,
+  removeSetLabel,
   resolveUntickedSets,
   summarizeWorkoutDraft,
   workoutDraftContext,
@@ -177,4 +178,12 @@ test('a loaded exercise with a blank load still needs attention (#177)', () => {
   ] }]);
   assert.equal(summary.needsAttentionCount, 1);
   assert.equal(summary.untickedSetCount, 0);
+});
+
+test('each set Remove button names its exercise, so set 3 of one exercise is never taken for another (#141)', () => {
+  assert.equal(removeSetLabel(3, 'Pallof Press', 4), 'Remove set 3 of Pallof Press');
+  assert.equal(removeSetLabel(3, 'Rope Pressdown', 2), 'Remove set 3 of Rope Pressdown');
+  assert.notEqual(removeSetLabel(3, 'Pallof Press', 4), removeSetLabel(3, 'Rope Pressdown', 2));
+  assert.equal(removeSetLabel(1, null, 2), 'Remove set 1 of exercise 2', 'an exercise not chosen yet is named by its position');
+  assert.equal(removeSetLabel(1, '  ', 3), 'Remove set 1 of exercise 3');
 });

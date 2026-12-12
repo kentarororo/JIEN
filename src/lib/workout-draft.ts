@@ -101,6 +101,17 @@ export function prefillWorkoutSetFromHistory<T extends WorkoutEntrySet>(
  * done and the set tick work without typing a fake 0 (issue 177). Loaded exercises
  * still need a load: a forgotten load on a barbell row shouldn't save as zero.
  */
+/**
+ * Accessible name for a set's Remove button (issue 141). Every exercise has a set 3, so
+ * "Remove set 3" alone matched several buttons and screen-reader, voice and test taps
+ * removed another exercise's filled set. The name carries the exercise, like the
+ * Complete-set checkbox next to it.
+ */
+export function removeSetLabel(setNumber: number, exerciseName: string | null | undefined, exerciseNumber: number): string {
+  const exercise = exerciseName?.trim() || `exercise ${exerciseNumber}`;
+  return `Remove set ${setNumber} of ${exercise}`;
+}
+
 export function blankLoadMeansBodyweight(equipment: string | null | undefined): boolean {
   return !equipment || equipment === 'bodyweight' || equipment === 'custom';
 }
