@@ -5,7 +5,7 @@ import { AppText, Button, Card, Field, Pill, Screen, SectionHeading, StatePanel 
 import { useSQLiteContext } from '@/lib/db/database-context';
 import { useScreenData } from '@/hooks/use-screen-data';
 import { deleteCardioSession, getCardioSession, listCardioSessions, saveCardioSession } from '@/lib/db/cardio';
-import { CARDIO_ACTIVITIES, cardioBaseline, cardioLabel, type CardioActivity } from '@/lib/training/cardio';
+import { CARDIO_ACTIVITIES, cardioBaseline, cardioLabel, parseCardioMinutes, type CardioActivity } from '@/lib/training/cardio';
 import { formatShortDate, localTimestampForDate, shiftLocalDateKey, toLocalDateKey } from '@/lib/time';
 import { spacing, typography, useJienTheme } from '@/theme';
 
@@ -49,7 +49,10 @@ function CardioEntry({ id, initialDate }: { id?: string; initialDate: string }) 
     try {
       const input = latestDraft.current;
       const loggedAt = id && data?.selected?.loggedOn === input.date ? data.selected.loggedAt : localTimestampForDate(input.date);
-      const savedId = await saveCardioSession(db, { activity: input.activity, minutes: input.minutes.trim() ? Number(input.minutes) : NaN,
+      if (!input.minutes.trim()) throw new Error('Enter how long you went for, in minutes.');
+      const minutes = parseCardioMinutes(input.minutes);
+      if (minutes == null) throw new Error('Type the duration in minutes, like 20, or as a clock time, like 20:00.');
+      const savedId = await saveCardioSession(db, { activity: input.activity, minutes,
         distanceKm: input.distance.trim() ? Number(input.distance) : null, effort: input.effort.trim() ? Number(input.effort) : null, notes: input.notes }, loggedAt, id);
       if (id) { await reload(); setNotice('Cardio updated on this device and queued for sync.'); }
       else { router.replace({ pathname: '/cardio', params: { id: savedId } } as never); navigating = true; }

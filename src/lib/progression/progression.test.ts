@@ -38,6 +38,17 @@ test('live targets react to entered values without treating them as completed hi
   assert.equal(JSON.stringify(rows), before);
 });
 
+test('live targets read a comma-decimal load as the same load (#107)', () => {
+  const rows = [{ load: '22,5', reps: '10', rpe: '', kind: 'working' as const, completed: false },
+    { load: '22.5', reps: '', rpe: '', kind: 'working' as const, completed: false }];
+  const input = { rows, rowIndex: 1, unit: 'kg' as const, history: [], plan: null, allowIncrease: true, jointHold: false };
+  const target = liveSetTarget(input);
+  assert.equal(target?.loadValue, 22.5);
+  assert.equal(target?.targetReps, 10);
+  // RPE 9,5 is high effort, so no target is offered, just as for 9.5.
+  assert.equal(liveSetTarget({ ...input, rows: [{ ...rows[0]!, rpe: '9,5' }, rows[1]!] }), null);
+});
+
 test('history-based live targets respect effort, failure, plan choice and different loads on every edit', () => {
   const history = [{ loadValue: 20, loadUnit: 'kg' as const, reps: 10, rpe: 8, kind: 'working' as const }];
   const plan = buildSetProgressionPlan({ sets: history, repMin: 8, repMax: 12, loadIncrement: 2.5 });
