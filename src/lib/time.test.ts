@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { dayRouteParams, historicalDateKey, localTimestampForDate, localTimestampForDateAndTime, shiftLocalDateKey, toLocalDateKey } from './time.ts';
+import { dayRouteParams, historicalDateKey, loggingDayLabel, localTimestampForDate, localTimestampForDateAndTime, shiftLocalDateKey, toLocalDateKey } from './time.ts';
 
 test('creates a local timestamp on the selected calendar day', () => {
   const timestamp = localTimestampForDate('2026-07-12', new Date(2026, 7, 14, 18, 25, 30));
@@ -52,4 +52,17 @@ test('a day route leaves today out so the view follows the clock across midnight
 
 test('a day route defaults to the local clock for today', () => {
   assert.deepEqual(dayRouteParams(toLocalDateKey()), {});
+});
+
+test('Add food names a day other than today with its weekday, and calls yesterday yesterday (#113)', () => {
+  assert.equal(loggingDayLabel(undefined, '2026-11-09'), null);
+  assert.equal(loggingDayLabel('2026-11-09', '2026-11-09'), null);
+  assert.equal(loggingDayLabel('2026-11-08', '2026-11-09'), 'yesterday, Sun 8 Nov');
+  assert.equal(loggingDayLabel('2026-11-06', '2026-11-09'), 'Fri 6 Nov');
+  // Across a month and a year boundary.
+  assert.equal(loggingDayLabel('2026-11-30', '2026-12-01'), 'yesterday, Mon 30 Nov');
+  assert.equal(loggingDayLabel('2026-12-31', '2027-01-01'), 'yesterday, Thu 31 Dec');
+  // A malformed or impossible date leaves the usual wording alone.
+  assert.equal(loggingDayLabel('2026-02-30', '2026-03-05'), null);
+  assert.equal(loggingDayLabel('yesterday', '2026-03-05'), null);
 });

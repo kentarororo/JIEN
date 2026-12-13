@@ -85,6 +85,7 @@ export {
   type DailyFoodRemoval,
   type FoodCopyDay,
   type FoodCopyMeal,
+  type PreviousFoodCopyMeal,
 } from './daily-food';
 export {
   deleteMeal,
