@@ -81,7 +81,10 @@ async function expectDayTotals(page: Page, kcal: number) {
   await expect(page.getByText(kcal.toLocaleString('en-SG'), { exact: true }).filter({ visible: true }).first()).toBeVisible();
   await expect(page.getByLabel('Food day status: Complete', { exact: true }).filter({ visible: true })).toBeVisible();
   await page.getByRole('tab', { name: 'Today', exact: true }).click();
-  await expect(page.getByText(`${kcal} / 2020 kcal`, { exact: true }).filter({ visible: true })).toBeVisible();
+  // #63: Today's calories hero shows the logged total next to the target.
+  const todayCalories = page.locator('[aria-label="Today calories"]:visible');
+  await expect(todayCalories.getByText(kcal.toLocaleString('en-SG'), { exact: true })).toBeVisible();
+  await expect(todayCalories.getByText('/ 2,020 kcal', { exact: true })).toBeVisible();
   await expect(page.getByRole('link', { name: new RegExp(`^${SESSION} .* · 9 sets · 1,800 kg·reps$`) }).filter({ visible: true }).first()).toBeVisible();
 }
 
@@ -126,7 +129,7 @@ test('a full offline day of training and food syncs cleanly after reconnecting',
   let breakfastKcal = 0;
   await test.step('log breakfast via quick add', async () => {
     await page.getByRole('tab', { name: 'Food', exact: true }).click();
-    await expect(page.getByText('Not logged', { exact: true })).toBeVisible();
+    await expect(page.getByText('Not logged', { exact: true }).filter({ visible: true })).toBeVisible();
     // Since #32 "Add <food>" logs the default portion in one tap; a different portion goes through
     // "Adjust <food> portion", which opens the portion sheet.
     await page.getByRole('button', { name: 'Adjust Banana portion', exact: true }).click();
