@@ -238,7 +238,13 @@ export function WebScreenTransition({
     };
   }, [navigation, presentation]);
 
-  return <View style={[styles.transition, entrance === 'none' ? null : webEntrances[entrance]]}>{children}</View>;
+  // The outer view clips the moving screen to its own bounds, so a slide never
+  // widens the page or passes over the tab bar.
+  return (
+    <View style={styles.transitionClip}>
+      <View style={[styles.transition, entrance === 'none' ? null : webEntrances[entrance]]}>{children}</View>
+    </View>
+  );
 }
 
 const styles = StyleSheet.create({
@@ -251,5 +257,6 @@ const styles = StyleSheet.create({
   list: { paddingVertical: 0, gap: 0 },
   row: { minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingVertical: spacing.sm },
   rowCopy: { flex: 1, gap: spacing.xs },
+  transitionClip: { flex: 1, overflow: 'hidden' },
   transition: { flex: 1 },
 });
