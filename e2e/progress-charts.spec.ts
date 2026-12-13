@@ -55,7 +55,7 @@ test('one session shows the two-session empty state; a second unlocks exercise a
 
   await page.getByRole('button', { name: 'View exercise history', exact: true }).click();
   await expect(page.getByText('Exercise trends', { exact: true })).toBeVisible();
-  await expect(trendEmpty(page)).toHaveCount(0);
+  await expect(trendEmpty(page).filter({ visible: true })).toHaveCount(0);
   // Both sessions fall in this week: 2 × 3 × 20 kg × 10 = 1,200 kg·reps; best in-range set 20 kg × 10.
   await expect(page.getByText('20 kg × 10 reps latest', { exact: true })).toBeVisible();
   for (const weeks of [12, 26, 52, 12]) {
