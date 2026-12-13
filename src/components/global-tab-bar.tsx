@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { useSoftKeyboardVisible } from '@/hooks/use-soft-keyboard';
 import { radii, spacing, typography, useJienTheme } from '@/theme';
 
 import { AppText } from './ui';
@@ -30,11 +31,14 @@ export function GlobalTabBar() {
   const router = useRouter();
   const { colors } = useJienTheme();
   const [focusedHref, setFocusedHref] = useState<string | null>(null);
+  // Like a native tab bar, it stays behind the keyboard rather than riding up on top of it.
+  const keyboardVisible = useSoftKeyboardVisible();
   if (pathname === '/' || pathname === '/onboarding' || pathname.startsWith('/auth/')) return null;
+  if (keyboardVisible) return null;
 
   return (
     <SafeAreaView edges={['bottom']} style={[styles.safeArea, { backgroundColor: colors.surface, borderTopColor: colors.border }]}>
-      <View style={styles.row}>
+      <View accessibilityRole="tablist" style={styles.row}>
         {ITEMS.map((item) => {
           const active = item.matches(pathname);
           const color = active ? colors.accent : colors.textMuted;
@@ -48,10 +52,10 @@ export function GlobalTabBar() {
               onPress={() => router.navigate(item.href as Href)}
               onFocus={() => setFocusedHref(item.href)}
               onBlur={() => setFocusedHref((current) => current === item.href ? null : current)}
-              style={({ pressed }) => [styles.item, { borderColor: focusedHref === item.href ? colors.accent : 'transparent' }, active && { backgroundColor: colors.accentSoft }, pressed && styles.pressed]}
+              style={({ pressed }) => [styles.item, { borderColor: focusedHref === item.href ? colors.accent : 'transparent' }, pressed && styles.pressed]}
             >
-              <Ionicons name={active ? item.activeIcon : item.icon} size={21} color={color} />
-              <AppText style={[styles.label, { color }]}>{item.label}</AppText>
+              <Ionicons name={active ? item.activeIcon : item.icon} size={24} color={color} />
+              <AppText numberOfLines={1} style={[styles.label, active && styles.labelActive, { color }]}>{item.label}</AppText>
             </Pressable>
           );
         })}
@@ -62,8 +66,9 @@ export function GlobalTabBar() {
 
 const styles = StyleSheet.create({
   safeArea: { borderTopWidth: StyleSheet.hairlineWidth },
-  row: { width: '100%', maxWidth: 760, alignSelf: 'center', flexDirection: 'row', paddingHorizontal: spacing.xs, paddingTop: spacing.xs, gap: spacing.xxs },
+  row: { width: '100%', maxWidth: 760, alignSelf: 'center', flexDirection: 'row', paddingHorizontal: spacing.xs, paddingVertical: spacing.xxs },
   item: { flex: 1, minHeight: 48, borderWidth: 2, borderRadius: radii.control, alignItems: 'center', justifyContent: 'center', gap: spacing.xxs, paddingHorizontal: spacing.xxs },
-  label: { ...typography.caption, fontWeight: '700' },
+  label: { ...typography.caption, fontWeight: '500' },
+  labelActive: { fontWeight: '600' },
   pressed: { opacity: 0.68 },
 });

@@ -83,3 +83,9 @@ Use the platform system face (SF Pro on iOS, Roboto on Android) and dynamic type
 - Radius: `8` compact controls, `12` buttons and inputs, `16` cards, `24` sheets. Use full pills only for chips and statuses.
 - Minimum touch target: 44 by 44 points.
 - Use one subtle shadow only for floating surfaces; prefer borders and tonal separation elsewhere.
+
+## App shell (issue 207)
+
+- Tab bar: icon plus a short label; the selected tab is the accent colour with a filled icon, no tinted pill. It sits above the home indicator and hides while the on-screen keyboard is up.
+- Each tab opens with a large title (`typography.title`, 28/34) that scrolls away with the content, and at most one action at its top right. The screen's primary action lives in the footer, in thumb reach.
+- Installed web app: the status bar, overscroll and launch screens use `colors.canvas` for the active theme. Shell rules live in `src/lib/ui/app-shell.ts`; regenerate the iPhone launch screens with `scripts/generate-splash-screens.mjs` when the icon or canvas changes.

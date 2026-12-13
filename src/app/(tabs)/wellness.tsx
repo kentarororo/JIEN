@@ -167,7 +167,7 @@ export default function WellnessScreen() {
 
   return (
     <Screen contentContainerStyle={styles.screenContent}>
-      <ScreenHeading title="Wellness" eyebrow="Today" />
+      <ScreenHeading title="Wellness" />
 
       <Card style={styles.quickCheckInCard}>
         <View style={styles.cardHeading}>
