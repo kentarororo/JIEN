@@ -7,7 +7,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { radii, spacing, typography, useJienTheme } from '@/theme';
 
-import { AppText } from './ui';
+import { AppText, pressedFeedback } from './ui';
 
 type IconName = ComponentProps<typeof Ionicons>['name'];
 
@@ -48,7 +48,7 @@ export function GlobalTabBar() {
               onPress={() => router.navigate(item.href as Href)}
               onFocus={() => setFocusedHref(item.href)}
               onBlur={() => setFocusedHref((current) => current === item.href ? null : current)}
-              style={({ pressed }) => [styles.item, { borderColor: focusedHref === item.href ? colors.accent : 'transparent' }, active && { backgroundColor: colors.accentSoft }, pressed && styles.pressed]}
+              style={({ pressed }) => [styles.item, { borderColor: focusedHref === item.href ? colors.accent : 'transparent' }, active && { backgroundColor: colors.accentSoft }, pressed && pressedFeedback]}
             >
               <Ionicons name={active ? item.activeIcon : item.icon} size={21} color={color} />
               <AppText style={[styles.label, { color }]}>{item.label}</AppText>
@@ -65,5 +65,4 @@ const styles = StyleSheet.create({
   row: { width: '100%', maxWidth: 760, alignSelf: 'center', flexDirection: 'row', paddingHorizontal: spacing.xs, paddingTop: spacing.xs, gap: spacing.xxs },
   item: { flex: 1, minHeight: 48, borderWidth: 2, borderRadius: radii.control, alignItems: 'center', justifyContent: 'center', gap: spacing.xxs, paddingHorizontal: spacing.xxs },
   label: { ...typography.caption, fontWeight: '700' },
-  pressed: { opacity: 0.68 },
 });

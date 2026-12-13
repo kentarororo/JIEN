@@ -4,7 +4,8 @@ import { useSQLiteContext } from '@/lib/db/database-context';
 import { useCallback, useState } from 'react';
 import { Alert, Platform, Pressable, StyleSheet, View } from 'react-native';
 
-import { AppText, Button, Card, ProgressBar, Screen, ScreenHeading, SectionHeading, StatePanel } from '@/components/ui';
+import { AnimatedNumber, ScreenSkeleton } from '@/components/motion';
+import { AppText, Button, Card, EmptyState, ProgressBar, Screen, ScreenHeading, SectionHeading, StatePanel } from '@/components/ui';
 import { useScreenData } from '@/hooks/use-screen-data';
 import { DailyFoodEntry, DailyFoodQuickAdd, type FoodSelection } from '@/components/daily-food-entry';
 import { FoodCopyActions } from '@/components/food-copy-actions';
@@ -81,12 +82,14 @@ function MacroCalorieSplit({ protein, carbs, fat }: { protein: number; carbs: nu
   );
 }
 
-function MacroSnapshot({ label, value }: { label: string; value: string }) {
+function MacroSnapshot({ label, value, grams }: { label: string; value: string; grams: number | null }) {
   const { colors } = useJienTheme();
   return (
     <View style={[styles.macroSnapshot, { backgroundColor: colors.surfaceMuted }]}>
       <AppText style={[styles.snapshotLabel, { color: colors.textMuted }]}>{label}</AppText>
-      <AppText style={styles.snapshotValue}>{value}</AppText>
+      {grams == null
+        ? <AppText style={styles.snapshotValue}>{value}</AppText>
+        : <AnimatedNumber style={styles.snapshotValue} value={grams} format={(amount) => `${Math.round(amount)} g`} />}
     </View>
   );
 }
@@ -191,9 +194,13 @@ export default function FoodScreen() {
 
   const toggleDayState = async () => {
     if (!nutrition || nutrition.dayState === 'not_logged') return;
-    const nextState = nutrition.dayState === 'complete' ? 'partial' : 'complete';
-    if (nextState === 'complete' && !await confirmNearEmptyDay(nutrition.totals.caloriesKcal)) return;
-    const qualifiesForAdaptiveAverages = isPlausibleCompleteDay(nutrition.totals.caloriesKcal);
+    // Read the day again: a food added a moment ago may still be on its way
+    // into the totals on screen, and the near-empty check must see it.
+    const current = await getDailyNutrition(db, selectedDate);
+    if (current.dayState === 'not_logged') return;
+    const nextState = current.dayState === 'complete' ? 'partial' : 'complete';
+    if (nextState === 'complete' && !await confirmNearEmptyDay(current.totals.caloriesKcal)) return;
+    const qualifiesForAdaptiveAverages = isPlausibleCompleteDay(current.totals.caloriesKcal);
     setDayStateBusy(true);
     setDayStateError(null);
     setDayStateMessage(null);
@@ -269,9 +276,9 @@ export default function FoodScreen() {
         </View>
         {selectedDate !== todayKey ? <Button label="Back to today" onPress={() => openDate(todayKey)} variant="secondary" /> : null}
       </Card>
-      {loading && !data ? <StatePanel title="Loading food" body="Reading this day’s local log." loading /> : null}
+      {loading && !data ? <ScreenSkeleton layout="food" label="Loading food" /> : null}
       {error ? <StatePanel title="Food log unavailable" body={error} actionLabel="Try again" onAction={() => void reload()} /> : null}
-      {loading && data && !nutrition ? <StatePanel title="Loading this day" body="Reading its food and macro totals." loading /> : null}
+      {loading && data && !nutrition ? <ScreenSkeleton layout="food" label="Loading this day" /> : null}
       {data && nutrition ? (
         <>
           {data.photoQueue.readyCount > 0 && data.photoQueue.latestReadyId ? (
@@ -300,18 +307,20 @@ export default function FoodScreen() {
           {queueMessage ? <Card style={{ backgroundColor: colors.surfaceMuted }}><AppText>{queueMessage}</AppText></Card> : null}
           <Card>
             <View style={styles.calorieLine}>
-              <View style={styles.calorieValue}><AppText style={[styles.kicker, { color: colors.textMuted }]}>CALORIES</AppText><AppText style={styles.calories}>{calorieDisplay.calories}</AppText>
+              <View style={styles.calorieValue}><AppText style={[styles.kicker, { color: colors.textMuted }]}>CALORIES</AppText>{nutrition.dayState === 'not_logged'
+                ? <AppText style={styles.calories}>{calorieDisplay.calories}</AppText>
+                : <AnimatedNumber style={styles.calories} value={nutrition.totals.caloriesKcal} />}
               <AppText style={{ color: colors.textMuted }}>{nutrition.target ? `of ${Math.round(nutrition.target.caloriesKcal).toLocaleString()} kcal` : 'No target set'}</AppText></View>
               {calorieDisplay.targetLine && nutrition.target ? <View style={styles.calorieValue}>
-                <AppText style={[styles.calories, { color: calorieDisplay.targetLine.over ? colors.warning : colors.textMuted }]}>{Math.abs(Math.round(nutrition.target.caloriesKcal - nutrition.totals.caloriesKcal)).toLocaleString()}</AppText>
+                <AnimatedNumber style={[styles.calories, { color: calorieDisplay.targetLine.over ? colors.warning : colors.textMuted }]} value={Math.abs(Math.round(nutrition.target.caloriesKcal - nutrition.totals.caloriesKcal))} />
                 <AppText style={{ color: colors.textMuted }}>{calorieDisplay.targetLine.over ? 'kcal above target' : 'kcal below target'}</AppText>
               </View> : null}
             </View>
             {calorieDisplay.showProgress ? <ProgressBar value={nutrition.target ? nutrition.totals.caloriesKcal / nutrition.target.caloriesKcal : 0} /> : null}
             <View style={styles.macroSummary}>
-              <MacroSnapshot label="Protein" value={foodDayMacroText(nutrition.dayState, nutrition.totals.proteinG)} />
-              <MacroSnapshot label="Carbs" value={foodDayMacroText(nutrition.dayState, nutrition.totals.carbohydrateG)} />
-              <MacroSnapshot label="Fat" value={foodDayMacroText(nutrition.dayState, nutrition.totals.fatG)} />
+              <MacroSnapshot label="Protein" value={foodDayMacroText(nutrition.dayState, nutrition.totals.proteinG)} grams={nutrition.dayState === 'not_logged' ? null : nutrition.totals.proteinG} />
+              <MacroSnapshot label="Carbs" value={foodDayMacroText(nutrition.dayState, nutrition.totals.carbohydrateG)} grams={nutrition.dayState === 'not_logged' ? null : nutrition.totals.carbohydrateG} />
+              <MacroSnapshot label="Fat" value={foodDayMacroText(nutrition.dayState, nutrition.totals.fatG)} grams={nutrition.dayState === 'not_logged' ? null : nutrition.totals.fatG} />
             </View>
             <Button
               label={showNutritionDetails ? 'Hide nutrition details' : 'Nutrition details'}
@@ -386,7 +395,7 @@ export default function FoodScreen() {
               busy={undoBusy} onPress={() => void undoLast()} />
           </View> : null}
           <SectionHeading title="Daily food log" detail={`${data.items.length} item${data.items.length === 1 ? '' : 's'} · Tap an item to adjust its portion`} />
-          {data.items.length === 0 ? <StatePanel title="No food logged" body="Add foods as you go. No meal names or categories needed." /> : null}
+          {data.items.length === 0 ? <EmptyState message="No food logged" /> : null}
           <View style={styles.list}>
             {data.items.map((item) => (
               <Pressable
