@@ -5,7 +5,7 @@ import { Modal, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } f
 
 import { ActionCard, AppText, Button, Card, HeroPanel, Pill, ProgressBar, Screen, SectionHeading, StatePanel } from '@/components/ui';
 import { useScreenData } from '@/hooks/use-screen-data';
-import { buildMonthGrid, calendarSelectionForDate, isRepeatedCalendarDayActivation, moveMonthSelection, type CalendarDayActivation } from '@/lib/calendar';
+import { buildMonthGrid, calendarSelectionForDate, dayAccessibilityText, daySummaryText, isRepeatedCalendarDayActivation, moveMonthSelection, type CalendarDayActivation } from '@/lib/calendar';
 import { getDashboardSummary, listBodyMeasurementsForDate, listCalendarActivity, listMealsForDate, listPlannedWorkoutsForDate, listSleepLogsForDate, listWorkoutsForDate, skipPlannedWorkout } from '@/lib/db';
 import { muscleGroupLabel, type MuscleGroupAdvisory } from '@/lib/progression';
 import { dayRouteParams, formatShortDate, formatTime, shiftLocalDateKey, toLocalDateKey } from '@/lib/time';
@@ -198,7 +198,7 @@ export default function TodayScreen() {
               <Pressable
                 key={cell.dateKey}
                 accessibilityRole="button"
-                accessibilityLabel={`${cell.date.toLocaleDateString()}${day ? `, ${day.workoutCount} completed workouts, ${day.plannedWorkoutCount} planned workouts, ${day.mealCount} meals, ${day.bodyMeasurementCount} body measurements, ${day.sleepLogCount} sleep logs` : ''}${data.cardio.some((entry) => entry.loggedOn === cell.dateKey) ? ', cardio logged' : ''}`}
+                accessibilityLabel={`${cell.date.toLocaleDateString()}${day ? `, ${dayAccessibilityText(day)}` : ''}${data.cardio.some((entry) => entry.loggedOn === cell.dateKey) ? ', cardio logged' : ''}`}
                 onPress={() => activateDate(cell.dateKey)}
                 style={({ pressed }) => [
                   styles.dayCell,
@@ -256,7 +256,7 @@ export default function TodayScreen() {
                 : selectedInFuture
                 ? `${selectedPlans.length} planned workout${selectedPlans.length === 1 ? '' : 's'} · completed logs are limited to today or earlier.`
                 : selectedActivity
-                  ? `${selectedActivity.workoutCount} completed · ${selectedActivity.plannedWorkoutCount} planned · ${selectedActivity.workingSetCount} training sets · ${selectedActivity.mealCount} meals · ${selectedActivity.bodyMeasurementCount} body logs · ${selectedActivity.sleepLogCount} sleep logs · ${Math.round(selectedActivity.caloriesKcal)} kcal${selectedCardio.length ? ` · ${selectedCardio.length} cardio` : ''}`
+                  ? daySummaryText(selectedActivity, selectedCardio.length)
                   : selectedCardio.length ? `${selectedCardio.length} cardio session${selectedCardio.length === 1 ? '' : 's'}` : 'No activity logged'}</AppText>
             </View>
             <Button label="›" accessibilityLabel="Next day" onPress={() => selectDate(shiftLocalDateKey(selectedDate, 1))} variant="quiet" />
