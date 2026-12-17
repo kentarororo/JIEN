@@ -111,3 +111,15 @@ test('spaced fishball, meepok and prata telur find the bundled dish (#121, PR #2
   assert.ok(!sgTop('fishball mee pok', 10).some((name) => name.startsWith('Mee pok')), 'fishball mee pok must not silently pick the pork Mee pok recipe');
 });
 
+test('reported SG name variants find the bundled dish first (#121, PR #243)', () => {
+  for (const query of ['chwee keuh', 'chui kueh', 'water rice cake']) {
+    assert.equal(sgTop(query, 1)[0], 'Chwee kueh', `"${query}" should find Chwee kueh first`);
+  }
+  for (const query of ['hakka thunder tea rice', 'thunder tee rice']) {
+    assert.equal(sgTop(query, 1)[0], 'Thunder tea rice (lei cha fan)', `"${query}" should find Thunder tea rice first`);
+  }
+  assert.deepEqual(new Set(sgTop('mixed veg rice', 3)), new Set([
+    'Economy rice, chicken and vegetables', 'Economy rice, fish and vegetables', 'Economy rice, tofu and vegetables',
+  ]));
+  assert.ok(!sgTop('tee', 10).includes('Thunder tea rice (lei cha fan)'), 'a bare "tee" must not match Thunder tea rice');
+});
