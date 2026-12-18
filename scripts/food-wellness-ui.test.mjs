@@ -15,9 +15,18 @@ test('removing a logged food offers Undo that puts back that removal (#85)', () 
   const entry = readFileSync(new URL('../src/components/daily-food-entry.tsx', import.meta.url), 'utf8');
   assert.match(entry, /removal = await removeDailyFoodItem\(db, food\.id\)/);
   assert.match(entry, /onSaved\(remove \? `\$\{food\.name\} removed\.`[\s\S]*?, removal\)/);
-  assert.match(food, /onSaved=\{\(message, removal\) => \{[\s\S]*?showFoodMessage\(message, removal \? \{ kind: 'remove', removal \} : null\)/);
+  assert.match(food, /onSaved=\{\(message, removal, move\) => \{[\s\S]*?showFoodMessage\(message, removal \? \{ kind: 'remove', removal \} : move \? \{ kind: 'move', move \} : null\)/);
   assert.match(food, /restoreDailyFoodItem\(db, undo\.removal\)/);
   assert.match(food, /\{foodMessage && undo \? <View style=\{styles\.actionRow\}>[\s\S]*?label=\{undo\.kind === 'copy' \? 'Undo copy' : 'Undo'\}/);
+});
+
+test('a logged food moves to another day in one tap, with Undo on the day (#87)', () => {
+  const entry = readFileSync(new URL('../src/components/daily-food-entry.tsx', import.meta.url), 'utf8');
+  assert.match(entry, /label="Move to another day"/);
+  assert.match(entry, /foodMoveDays\(date, todayKey\)\.map\(\(day\) => <Pill[\s\S]*?onPress=\{busy \? undefined : \(\) => void moveTo\(day\)\}/);
+  assert.match(entry, /const move = await moveDailyFoodItem\(db, food\.id, targetDate\);[\s\S]*?onSaved\(`\$\{food\.name\} moved to \$\{[^`]*\}\.`, undefined, move\)/);
+  assert.match(entry, /label="Keep on this day"/);
+  assert.match(food, /undoDailyFoodMove\(db, undo\.move\)/);
 });
 
 test('Food keeps logging primary while progressively disclosing nutrition detail', () => {

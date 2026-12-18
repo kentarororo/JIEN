@@ -21,7 +21,9 @@ import {
   retryQueuedMealPhotos,
   restoreDailyFoodItem,
   setNutritionDayState,
+  undoDailyFoodMove,
   undoFoodCopy,
+  type DailyFoodMove,
   type DailyFoodRemoval,
   type FoodCatalogItem,
 } from '@/lib/db';
@@ -91,7 +93,8 @@ function MacroSnapshot({ label, value }: { label: string; value: string }) {
   );
 }
 
-type FoodUndo = { kind: 'copy' | 'add'; mealIds: string[] } | { kind: 'remove'; removal: DailyFoodRemoval };
+type FoodUndo = { kind: 'copy' | 'add'; mealIds: string[] } | { kind: 'remove'; removal: DailyFoodRemoval }
+  | { kind: 'move'; move: DailyFoodMove };
 
 export default function FoodScreen() {
   const db = useSQLiteContext();
@@ -116,12 +119,12 @@ export default function FoodScreen() {
   const [foodMessage, setFoodMessage] = useState<string | null>(null);
   // What the last message can undo. Any newer message replaces the offer, so Undo only ever
   // reverses that one action: the meals a copy or Quick add created (issues 129, 69), or the
-  // food just removed (issue 85).
+  // food just removed (issue 85), or the food just moved to another day (issue 87).
   const [undo, setUndo] = useState<FoodUndo | null>(null);
   const [undoBusy, setUndoBusy] = useState(false);
   const showFoodMessage = (message: string | null, nextUndo: FoodUndo | null = null) => {
     setFoodMessage(message);
-    setUndo(nextUndo && (nextUndo.kind === 'remove' || nextUndo.mealIds.length) ? nextUndo : null);
+    setUndo(nextUndo && (nextUndo.kind === 'remove' || nextUndo.kind === 'move' || nextUndo.mealIds.length) ? nextUndo : null);
   };
   const [dayStateBusy, setDayStateBusy] = useState(false);
   const [dayStateError, setDayStateError] = useState<string | null>(null);
@@ -168,7 +171,12 @@ export default function FoodScreen() {
     if (!undo || undoBusy) return;
     setUndoBusy(true);
     try {
-      if (undo.kind === 'remove') {
+      if (undo.kind === 'move') {
+        const result = await undoDailyFoodMove(db, undo.move);
+        refreshAfterFastWrite(result === 'changed'
+          ? `${undo.move.name} has changed since it was moved, so it stayed where it is.`
+          : `${undo.move.name} is back on this day.`);
+      } else if (undo.kind === 'remove') {
         const result = await restoreDailyFoodItem(db, undo.removal);
         refreshAfterFastWrite(result === 'changed'
           ? `${undo.removal.name} has changed since it was removed, so it was not put back. Add it again from Quick add.`
@@ -181,7 +189,9 @@ export default function FoodScreen() {
       }
     } catch {
       // Keep the offer so a retry reverses the same rows; rows already reversed are skipped.
-      setFoodMessage(undo.kind === 'remove'
+      setFoodMessage(undo.kind === 'move'
+        ? `${undo.move.name} could not be moved back. Nothing changed. Try Undo again.`
+        : undo.kind === 'remove'
         ? `${undo.removal.name} could not be put back. Nothing changed. Try Undo again.`
         : undo.kind === 'add'
           ? 'That food could not be removed. Try Undo again.'
@@ -410,9 +420,9 @@ export default function FoodScreen() {
       ) : null}
       {selection ? <DailyFoodEntry key={selection.kind + selection.food.id} selection={selection} date={selectedDate}
         onClose={() => setSelection(null)}
-        onSaved={(message, removal) => {
+        onSaved={(message, removal, move) => {
           setSelection(null); setQuickAddResetKey((current) => current + 1);
-          showFoodMessage(message, removal ? { kind: 'remove', removal } : null); void reload();
+          showFoodMessage(message, removal ? { kind: 'remove', removal } : move ? { kind: 'move', move } : null); void reload();
           void reconcileMealGapNotification(db).catch(() => undefined);
         }}
         onDetails={(mealId) => {
