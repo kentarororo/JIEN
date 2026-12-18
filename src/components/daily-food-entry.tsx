@@ -4,7 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useSQLiteContext } from '@/lib/db/database-context';
 import { AppText, Button, Card, Field, Pill, ScreenHeading, StatePanel } from '@/components/ui';
 import {
-  changeDailyFoodPortion, markFoodCatalogItemUsed, removeDailyFoodItem, saveMeal, searchLocalFoodCatalog,
+  changeDailyFoodPortion, findUsualFoodServing, markFoodCatalogItemUsed, removeDailyFoodItem, saveMeal, searchLocalFoodCatalog,
   type DailyFoodItem, type DailyFoodRemoval, type FoodCatalogItem,
 } from '@/lib/db';
 import { localTimestampForDate } from '@/lib/time';
@@ -137,7 +137,9 @@ export function DailyFoodEntry({ selection, date, onClose, onSaved, onDetails }:
     fibreG: food.fibreG == null ? null : food.fibreG * scale,
   };
   // Soft check before saving (issues 76 and 139): an extra zero, or a count typed as grams.
-  const portionCheck = valid ? checkPortion({ quantity: portion, unit, referenceQuantity: originalQuantity, referenceUnit: originalUnit, caloriesKcal: totals.caloriesKcal }) : null;
+  // It compares against the food's usual serving, not a saved or last-logged slip (2 g).
+  const usual = useUsualServing(selection);
+  const portionCheck = valid ? checkPortion({ quantity: portion, unit, referenceQuantity: usual?.quantity ?? originalQuantity, referenceUnit: usual?.unit ?? originalUnit, caloriesKcal: totals.caloriesKcal }) : null;
   // Logged rows: 1× is one bowl/serving, not "keep what's saved" (issue 127).
   const multiplierReference = selection.kind === 'logged' ? portionReference(originalQuantity, originalUnit) : originalQuantity;
   const useMultiplier = (multiplier: number) => {
@@ -243,6 +245,23 @@ export function DailyFoodEntry({ selection, date, onClose, onSaved, onDetails }:
     </SafeAreaView>
     </KeyboardAvoidingView>
   </Modal>;
+}
+
+/** The catalogue serving to check a portion against; the row's own amount until it loads. */
+function useUsualServing(selection: FoodSelection): { quantity: number; unit: string } | null {
+  const db = useSQLiteContext();
+  const catalogUsual = selection.kind === 'catalog' && selection.food.usualServingQuantity != null && selection.food.usualServingUnit
+    ? { quantity: selection.food.usualServingQuantity, unit: selection.food.usualServingUnit } : null;
+  const [loggedUsual, setLoggedUsual] = useState<{ quantity: number; unit: string } | null>(null);
+  const loggedName = selection.kind === 'logged' ? selection.food.name : null;
+  useEffect(() => {
+    if (!loggedName) return;
+    let active = true;
+    // A lookup failure leaves the check on the row's own amount; it never blocks the sheet.
+    void findUsualFoodServing(db, loggedName).then((found) => { if (active) setLoggedUsual(found); }).catch(() => undefined);
+    return () => { active = false; };
+  }, [db, loggedName]);
+  return catalogUsual ?? loggedUsual;
 }
 
 function round(value: number) { return Math.round(value * 10) / 10; }

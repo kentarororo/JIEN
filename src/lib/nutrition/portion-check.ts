@@ -55,8 +55,13 @@ export function checkPortion(input: {
 
 /** A gram or millilitre amount at most this share of the usual portion is worth a second look. */
 const SMALL_PORTION_SHARE = 0.1;
-/** Typed numbers below this read like a count of portions, not a weight (2, 0.5, ¾). */
+/** Below this many grams or millilitres, an amount reads like a count of portions (2, 0.5, ¾). */
 const SMALL_AMOUNT_CEILING = 10;
+/** Weights and volumes a small amount is checked in; spoons and cups are portions in their own right. */
+const SMALL_CHECK_BASE: Record<string, 'g' | 'ml'> = {
+  g: 'g', gram: 'g', grams: 'g', kg: 'g', kilogram: 'g', kilograms: 'g', oz: 'g', ounce: 'g', ounces: 'g', lb: 'g', lbs: 'g',
+  ml: 'ml', millilitre: 'ml', millilitres: 'ml', l: 'ml', litre: 'ml', litres: 'ml',
+};
 /** Offer "that many usual portions" only up to this many; 8 bowls is not a likely meaning. */
 const MOST_PORTIONS_OFFERED = 4;
 
@@ -69,11 +74,15 @@ function checkSmallPortion(input: {
   caloriesKcal: number;
 }): PortionCheck | null {
   const { quantity, unit, unitKey, referenceQuantity, referenceUnit, caloriesKcal } = input;
-  if (!MASS_OR_VOLUME_UNITS.has(unitKey) || quantity >= SMALL_AMOUNT_CEILING) return null;
+  const base = SMALL_CHECK_BASE[unitKey];
+  if (!base) return null;
+  const baseAmount = convertServingQuantity(quantity, unit, base);
+  if (baseAmount == null || baseAmount >= SMALL_AMOUNT_CEILING) return null;
   const usualInUnit = convertServingQuantity(referenceQuantity, referenceUnit, unit);
   if (usualInUnit == null || !Number.isFinite(usualInUnit) || usualInUnit <= 0) return null;
-  const portions = quantity * usualInUnit;
-  const suggestedQuantity = quantity <= MOST_PORTIONS_OFFERED ? Math.round(portions * 100) / 100 : null;
+  // "2" in grams reads as two portions; 0.1 oz is named but not reinterpreted.
+  const typedAsCount = MASS_OR_VOLUME_UNITS.has(unitKey) && quantity <= MOST_PORTIONS_OFFERED;
+  const suggestedQuantity = typedAsCount ? Math.round(quantity * usualInUnit * 100) / 100 : null;
   return {
     message: `${amountWithUnit(quantity, unit)}: ${formatAmount(Math.round(caloriesKcal))} kcal. The usual portion is ${amountWithUnit(referenceQuantity, referenceUnit)}.`,
     suggestedQuantity,
@@ -90,5 +99,7 @@ function amountWithUnit(quantity: number, unit: string): string {
 }
 
 function formatAmount(value: number): string {
-  return (Math.round(value * 100) / 100).toLocaleString('en-GB');
+  // Keep a thousandth for tiny amounts, so 0.002 kg never reads as 0 kg.
+  const places = Math.abs(value) > 0 && Math.abs(value) < 0.1 ? 1000 : 100;
+  return (Math.round(value * places) / places).toLocaleString('en-GB', { maximumFractionDigits: 3 });
 }

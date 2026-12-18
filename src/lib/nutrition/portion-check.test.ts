@@ -84,3 +84,13 @@ test('ordinary small portions and weighed amounts of 10 g or more pass without a
   assert.equal(checkPortion({ quantity: 0.5, unit: 'serving', referenceQuantity: 1, referenceUnit: 'serving', caloriesKcal: 200 }), null, 'half a serving is a count, not a slip');
   assert.equal(checkPortion({ quantity: 0.1, unit: 'kg', referenceQuantity: 100, referenceUnit: 'g', caloriesKcal: 130 }), null, '0.1 kg is the usual 100 g');
 });
+
+test('a tiny amount in ounces or kilograms is named by its weight, without reinterpreting the number', () => {
+  const ounce = checkPortion({ quantity: 0.1, unit: 'oz', referenceQuantity: 100, referenceUnit: 'g', caloriesKcal: 3.7 });
+  assert.deepEqual(ounce, { message: '0.1 oz: 4 kcal. The usual portion is 100 g.', suggestedQuantity: null });
+  const kilo = checkPortion({ quantity: 0.002, unit: 'kg', referenceQuantity: 100, referenceUnit: 'g', caloriesKcal: 2.6 });
+  assert.equal(kilo?.suggestedQuantity, null);
+  assert.match(kilo!.message, /^0\.002 kg: 3 kcal\. The usual portion is 100 g\.$/);
+  assert.equal(checkPortion({ quantity: 1, unit: 'tsp', referenceQuantity: 100, referenceUnit: 'ml', caloriesKcal: 3 }), null, 'a teaspoon is a portion in its own right');
+  assert.equal(checkPortion({ quantity: 2, unit: 'oz', referenceQuantity: 100, referenceUnit: 'g', caloriesKcal: 74 }), null, '2 oz is 57 g');
+});

@@ -23,6 +23,7 @@ export { getCompleteExportSnapshot } from './export';
 export {
   analyzeMealPhoto,
   cacheFoodCatalogItems,
+  findUsualFoodServing,
   getMealPhotoAnalysisCapability,
   lookupFoodBarcode,
   lookupLocalFoodBarcode,
