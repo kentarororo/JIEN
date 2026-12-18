@@ -3,7 +3,8 @@ import { useSQLiteContext } from '@/lib/db/database-context';
 import { useCallback, useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 
-import { AppText, Button, Card, Field, Pill, ProgressBar, Screen, ScreenHeading, SectionHeading, StatePanel } from '@/components/ui';
+import { ScreenSkeleton } from '@/components/motion';
+import { AppText, Button, Card, EmptyState, Field, Pill, ProgressBar, Screen, ScreenHeading, SectionHeading, StatePanel } from '@/components/ui';
 import { useScreenData } from '@/hooks/use-screen-data';
 import { TrainingProgrammeCard } from '@/components/training-programme-card';
 import { getTrainingAdherence, getTrainingProgrammeProgress } from '@/lib/db';
@@ -101,9 +102,9 @@ export default function TrainScreen() {
         <Pill label="Overview" active={trainingView === 'overview'} onPress={() => setTrainingView('overview')} />
         <Pill label={data?.workouts.length ? `History ${data.workouts.length}` : 'History'} active={trainingView === 'history'} onPress={() => setTrainingView('history')} />
       </View>
-      {loading && !data ? <StatePanel title="Loading workouts" body="Reading your on-device history." loading /> : null}
+      {loading && !data ? <ScreenSkeleton layout="train" label="Loading workouts" /> : null}
       {error ? <StatePanel title="Workouts are unavailable" body={error} actionLabel="Try again" onAction={() => void reload()} /> : null}
-      {!loading && !error && data?.workouts.length === 0 && data.planned.length === 0 ? <StatePanel title="No workouts yet" body="Plan the work ahead or start with one exercise and record the sets you completed." actionLabel="Plan your first workout" onAction={() => router.push('/workouts/plan' as never)} /> : null}
+      {!loading && !error && data?.workouts.length === 0 && data.planned.length === 0 ? <EmptyState message="No workouts yet" actionLabel="Log workout" onAction={() => router.push('/workouts/new')} /> : null}
       {trainingView === 'overview' ? <>
       {data ? <TrainingProgrammeCard progress={data.programme} adherence={data.adherence} onEdit={() => router.push('/workouts/programme' as never)} onPlan={() => router.push({ pathname: '/workouts/plan', params: { source: 'programme_targets' } } as never)} /> : null}
       {data && !data.programme ? <MuscleAdvisoryCard advisory={data.advisory} onPlan={() => router.push({ pathname: '/workouts/plan', params: { source: 'advisory' } } as never)} onLog={() => router.push('/workouts/new')} /> : null}
@@ -189,7 +190,7 @@ export default function TrainScreen() {
           <MuscleWeeklyCharts muscleGroup={activeChartMuscle} points={muscleChartPoints} targetSetCredits={muscleChartTarget} />
           <AppText style={[styles.chartNote, { color: colors.textMuted }]}>Primary targets count 1.0 set credit and assisting targets count 0.5. Logged load × reps is shown separately; neither chart estimates maximum strength.</AppText>
         </Card>
-      </> : data && activeChartMuscle && data.workouts.length > 0 ? <StatePanel title="Log 2 sessions to see a trend" body={muscleChartSessionCount === 1 ? 'One completed session is saved as your baseline. Complete another session to compare weekly muscle work.' : `Train ${muscleGroupLabel(activeChartMuscle)} in two sessions to compare weekly muscle work.`} /> : null}
+      </> : data && activeChartMuscle && data.workouts.length > 0 ? <EmptyState message="Log 2 sessions to see a trend" /> : null}
       {data?.muscleTrends.length ? <>
         <SectionHeading title="Muscle-group coverage" detail="Completed training-set credits by muscle" />
         <Card>
@@ -244,7 +245,7 @@ export default function TrainScreen() {
           </View>
         </View>
       ))}
-      {data?.workouts.length && filteredHistory.length === 0 ? <StatePanel title="No matching sessions" body="Try another workout name, exercise, or muscle filter." actionLabel="Clear filters" onAction={() => { setHistoryQuery(''); setHistoryMuscle(null); }} /> : null}
+      {data?.workouts.length && filteredHistory.length === 0 ? <EmptyState message="No matching sessions" actionLabel="Clear filters" onAction={() => { setHistoryQuery(''); setHistoryMuscle(null); }} /> : null}
       {!filterActive && visibleHistory.length < filteredHistory.length ? <Button label={`Load ${Math.min(12, filteredHistory.length - visibleHistory.length)} older sessions`} onPress={() => setVisibleHistoryCount((count) => count + 12)} variant="secondary" /> : null}
       </> : null}
     </Screen>
