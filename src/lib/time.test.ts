@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { dayRouteParams, historicalDateKey, loggingDayLabel, localTimestampForDate, localTimestampForDateAndTime, shiftLocalDateKey, toLocalDateKey } from './time.ts';
+import { dayRouteParams, historicalDateKey, lastNightDateKey, loggingDayLabel, localTimestampForDate, localTimestampForDateAndTime, mealTimestampForDate, shiftLocalDateKey, toLocalDateKey, weekdayDateLabel } from './time.ts';
 
 test('creates a local timestamp on the selected calendar day', () => {
   const timestamp = localTimestampForDate('2026-07-12', new Date(2026, 7, 14, 18, 25, 30));
@@ -65,4 +65,42 @@ test('Add food names a day other than today with its weekday, and calls yesterda
   // A malformed or impossible date leaves the usual wording alone.
   assert.equal(loggingDayLabel('2026-02-30', '2026-03-05'), null);
   assert.equal(loggingDayLabel('yesterday', '2026-03-05'), null);
+});
+
+test('in the small hours Add food offers last night, and only then (#88)', () => {
+  // Fri 00:20: Thursday's supper is the likely meal.
+  assert.equal(lastNightDateKey(new Date(2026, 11, 18, 0, 20)), '2026-12-17');
+  assert.equal(lastNightDateKey(new Date(2026, 11, 18, 3, 59)), '2026-12-17');
+  // From 04:00 a meal logged for today is today's.
+  assert.equal(lastNightDateKey(new Date(2026, 11, 18, 4, 0)), null);
+  assert.equal(lastNightDateKey(new Date(2026, 11, 18, 12, 30)), null);
+  assert.equal(lastNightDateKey(new Date(2026, 11, 17, 23, 50)), null);
+  // Across a month and a year boundary.
+  assert.equal(lastNightDateKey(new Date(2026, 11, 1, 1, 0)), '2026-11-30');
+  assert.equal(lastNightDateKey(new Date(2027, 0, 1, 0, 5)), '2026-12-31');
+});
+
+test('a meal back-filled onto last night sorts at the end of that evening (#88)', () => {
+  // Logged Fri 00:20 for Thursday: stamped Thu 23:59, not Thu 00:20 (before breakfast).
+  const lastNight = new Date(mealTimestampForDate('2026-12-17', new Date(2026, 11, 18, 0, 20)));
+  assert.equal(toLocalDateKey(lastNight), '2026-12-17');
+  assert.equal(lastNight.getHours(), 23);
+  assert.equal(lastNight.getMinutes(), 59);
+  // Any other day, or the same back-fill after 04:00, keeps the clock time.
+  const twoDaysBack = new Date(mealTimestampForDate('2026-12-16', new Date(2026, 11, 18, 0, 20)));
+  assert.equal(toLocalDateKey(twoDaysBack), '2026-12-16');
+  assert.equal(twoDaysBack.getHours(), 0);
+  assert.equal(twoDaysBack.getMinutes(), 20);
+  const morning = new Date(mealTimestampForDate('2026-12-17', new Date(2026, 11, 18, 9, 0)));
+  assert.equal(morning.getHours(), 9);
+  // Today in the small hours is still today at the clock time.
+  const today = new Date(mealTimestampForDate('2026-12-18', new Date(2026, 11, 18, 0, 20)));
+  assert.equal(toLocalDateKey(today), '2026-12-18');
+  assert.equal(today.getMinutes(), 20);
+});
+
+test('a date key reads as weekday, day and month', () => {
+  assert.equal(weekdayDateLabel('2026-12-17'), 'Thu 17 Dec');
+  assert.equal(weekdayDateLabel('2026-02-30'), null);
+  assert.equal(weekdayDateLabel('last night'), null);
 });

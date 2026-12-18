@@ -48,7 +48,7 @@ import {
 import { checkPortion } from '@/lib/nutrition/portion-check';
 import { checkCaloriesAgainstMacros } from '@/lib/nutrition/calorie-check';
 import { radii, spacing, typography, useJienTheme } from '@/theme';
-import { dayRouteParams, formatShortDate, localTimestampForDate, loggingDayLabel, toLocalDateKey } from '@/lib/time';
+import { dayRouteParams, formatShortDate, lastNightDateKey, loggingDayLabel, mealTimestampForDate, toLocalDateKey, weekdayDateLabel } from '@/lib/time';
 import { MAX_WEB_MEAL_PHOTO_BASE64_LENGTH, resolveMealPhotoPickerResult } from '@/lib/media/image-picker';
 import { useJienCameraPermissions } from '@/lib/media/camera-permission';
 import {
@@ -118,6 +118,9 @@ export default function NewMealScreen() {
   const now = new Date();
   const initialMealTypeRef = useRef<MealType>('other');
   const todayKeyRef = useRef(toLocalDateKey(now));
+  // Opened for today in the small hours: the supper just eaten most likely belongs to
+  // last night, so Add food offers that day in one tap (#88).
+  const lastNightKeyRef = useRef(lastNightDateKey(now));
   const [name, setName] = useState('Meal');
   const [showMealDetails, setShowMealDetails] = useState(false);
   const [expandedFoodDetails, setExpandedFoodDetails] = useState<string[]>([]);
@@ -160,10 +163,15 @@ export default function NewMealScreen() {
   const photoCanAnalyze = photoFlow.phase === 'failed'
     ? photoFlow.failure?.retryable === true
     : photoFlow.capability?.available === true;
-  // "Log for today instead" moves an Add food opened from another day onto today (issue 113).
-  const [switchedToToday, setSwitchedToToday] = useState(false);
-  const logDate = switchedToToday ? undefined : date;
+  // A day picked on this screen: "Log for today instead" (issue 113) moves an Add food
+  // opened from another day onto today; "Log for <last night>" (#88) moves one opened for
+  // today in the small hours onto yesterday. Null keeps the day the screen opened with.
+  const [dayChoice, setDayChoice] = useState<{ date?: string } | null>(null);
+  const logDate = dayChoice ? dayChoice.date : date;
   const otherDayLabel = loggingDayLabel(logDate, todayKeyRef.current);
+  const lastNightOffer = !logDate && !dayChoice && lastNightKeyRef.current
+    ? { date: lastNightKeyRef.current, label: weekdayDateLabel(lastNightKeyRef.current) }
+    : null;
   const draftContext = useMemo(
     () => mealDraftContext(logDate ?? todayKeyRef.current, photoJob, templateMealId),
     [logDate, photoJob, templateMealId],
@@ -937,7 +945,7 @@ export default function NewMealScreen() {
       if (items.some((item) => [item.quantity, item.caloriesKcal, item.proteinG, item.carbohydrateG, item.fatG, item.fibreG ?? 0].some((value) => !Number.isFinite(value)))) {
         throw new Error('Enter a valid portion and macro estimate for every food.');
       }
-      const eatenAt = logDate ? localTimestampForDate(logDate) : new Date().toISOString();
+      const eatenAt = logDate ? mealTimestampForDate(logDate) : new Date().toISOString();
       const activeAiItemKeys = completedFoods
         .filter((food) => food.source === 'ai_photo')
         .map((food) => food.key);
@@ -964,9 +972,9 @@ export default function NewMealScreen() {
     }
   };
 
-  const switchToToday = () => {
-    // The draft moves with the meal: drop the other day's recovery copy so it can't
-    // reappear there later; the next save writes it under today.
+  const switchDay = (nextDate: string | undefined) => {
+    // The draft moves with the meal: drop the old day's recovery copy so it can't
+    // reappear there later; the next save writes it under the new day.
     if (process.env.EXPO_OS === 'web' && draftOwnerUserId) {
       try {
         globalThis.localStorage?.removeItem(mealDraftStorageKey(draftOwnerUserId, draftContext));
@@ -974,13 +982,14 @@ export default function NewMealScreen() {
         // Recovery storage is best-effort; the meal itself is unaffected.
       }
     }
-    setSwitchedToToday(true);
+    setDayChoice({ date: nextDate });
     try {
-      router.setParams({ date: undefined });
+      router.setParams({ date: nextDate });
     } catch {
-      // The screen state already says today; the URL is a convenience for reloads.
+      // The screen state already holds the day; the URL is a convenience for reloads.
     }
   };
+  const switchToToday = () => switchDay(undefined);
 
   if (templateMealId && templateLoading && !draftRecovered) {
     return <Screen><StatePanel title="Copying saved meal" body="Loading its editable portions and macros from this device." loading /></Screen>;
@@ -1010,6 +1019,17 @@ export default function NewMealScreen() {
           <Button label="Log for today instead" onPress={switchToToday} variant="secondary" />
         </Card>
       ) : logDate ? <Card style={{ backgroundColor: colors.surfaceMuted }}><AppText>Logging for <AppText style={{ fontWeight: '700' }}>{formatShortDate(`${logDate}T12:00:00`)}</AppText></AppText></Card> : null}
+      {lastNightOffer?.label ? (
+        <View style={[styles.lastNightRow, { borderColor: colors.border }]}>
+          <AppText style={[styles.flex, { color: colors.textMuted }]}>Eaten last night?</AppText>
+          <Button
+            label={`Log for ${lastNightOffer.label}`}
+            accessibilityLabel={`Log for last night, ${lastNightOffer.label}`}
+            onPress={() => switchDay(lastNightOffer.date)}
+            variant="quiet"
+          />
+        </View>
+      ) : null}
       {draftRecovered ? <View accessibilityLiveRegion="polite" style={[styles.message, { backgroundColor: colors.successSoft }]}><AppText>Your unfinished meal was restored. The draft remains available until you save it.</AppText></View> : null}
       {templateLoaded && !draftRecovered ? <View accessibilityLiveRegion="polite" style={[styles.message, { backgroundColor: colors.successSoft }]}><AppText>Saved meal copied. Adjust any portion or macro, then save it as a new log.</AppText></View> : null}
       {templateError ? <View accessibilityRole="alert" style={[styles.message, { backgroundColor: colors.warningSoft }]}><AppText style={{ color: colors.warning }}>{templateError}</AppText></View> : null}
@@ -1600,6 +1620,7 @@ const styles = StyleSheet.create({
   photoSuccessCount: { ...typography.title, fontWeight: '700', minWidth: 36, textAlign: 'center', fontVariant: ['tabular-nums'] },
   message: { padding: spacing.md, borderRadius: radii.control },
   otherDayBanner: { gap: spacing.sm, borderWidth: 1 },
+  lastNightRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingLeft: spacing.md, borderBottomWidth: StyleSheet.hairlineWidth },
   repeatNotice: { gap: spacing.sm },
   portionCheck: { gap: spacing.sm, alignItems: 'flex-start' },
   repeatActions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
