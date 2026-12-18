@@ -4,7 +4,7 @@ import { useSQLiteContext } from '@/lib/db/database-context';
 import { useCallback, useState } from 'react';
 import { Alert, Platform, Pressable, StyleSheet, View } from 'react-native';
 
-import { AppText, Button, Card, ProgressBar, Screen, ScreenHeading, SectionHeading, StatePanel } from '@/components/ui';
+import { AppText, Button, Card, ProgressBar, Screen, ScreenHeading, StatePanel } from '@/components/ui';
 import { useScreenData } from '@/hooks/use-screen-data';
 import { DailyFoodEntry, DailyFoodQuickAdd, type FoodSelection } from '@/components/daily-food-entry';
 import { FoodCopyActions } from '@/components/food-copy-actions';
@@ -22,11 +22,13 @@ import {
   restoreDailyFoodItem,
   setNutritionDayState,
   undoFoodCopy,
+  type DailyFoodItem,
   type DailyFoodRemoval,
   type FoodCatalogItem,
 } from '@/lib/db';
+import type { NutritionDayState } from '@/lib/db/types';
 import { dayRouteParams, historicalDateKey, shiftLocalDateKey, toLocalDateKey, formatTime } from '@/lib/time';
-import { foodDayCalorieDisplay, foodDayMacroText, UNKNOWN_INTAKE } from '@/lib/nutrition/food-day-display';
+import { foodDayCalorieDisplay, foodDayMacroDisplay, UNKNOWN_INTAKE, type FoodDayMacroDisplay } from '@/lib/nutrition/food-day-display';
 import {
   isPlausibleCompleteDay,
   MIN_PLAUSIBLE_COMPLETE_DAY_KCAL,
@@ -50,13 +52,23 @@ function confirmNearEmptyDay(caloriesKcal: number): Promise<boolean> {
   });
 }
 
-function Macro({ label, value, target, color, notLogged = false }: { label: string; value: number; target?: number; color?: string; notLogged?: boolean }) {
-  const remaining = target == null || notLogged ? null : target - value;
+function MacroLine({ label, macro, color, compact = false }: { label: string; macro: FoodDayMacroDisplay; color: string; compact?: boolean }) {
+  const { colors } = useJienTheme();
+  const suffix = macro.target ? ` / ${macro.target}` : macro.logged === UNKNOWN_INTAKE ? '' : ' g';
   return (
-    <View style={styles.macro}>
-      <View style={styles.row}><AppText>{label}</AppText><AppText style={styles.value}>{notLogged ? UNKNOWN_INTAKE : Math.round(value)}{target ? ` / ${Math.round(target)}` : ''} g</AppText></View>
-      {notLogged ? null : <ProgressBar value={target ? value / target : 0} color={color} />}
-      {remaining != null ? <AppText style={styles.remaining}>{remaining >= 0 ? `${Math.round(remaining)} g remaining` : `${Math.abs(Math.round(remaining))} g over`}</AppText> : null}
+    <View accessible role="group" accessibilityLabel={macro.accessibilityLabel} style={[styles.macroLine, compact && styles.macroLineCompact]}>
+      <View style={styles.row}>
+        <View style={styles.macroLabelRow}>
+          <AppText style={[compact ? styles.macroLabelCompact : styles.macroLabel, compact && { color: colors.textMuted }]}>{label}</AppText>
+          {!compact && macro.remaining ? (
+            <AppText style={[styles.macroRemaining, { color: macro.remaining.over ? colors.warning : colors.textMuted }]}>{macro.remaining.text}</AppText>
+          ) : null}
+        </View>
+        <AppText style={compact ? styles.macroAmountCompact : styles.macroAmount}>
+          {macro.logged}<AppText style={[compact ? styles.macroAmountCompact : styles.macroAmount, styles.macroTarget, { color: colors.textMuted }]}>{suffix}</AppText>
+        </AppText>
+      </View>
+      {macro.progress != null ? <ProgressBar value={macro.progress} color={color} /> : null}
     </View>
   );
 }
@@ -81,14 +93,39 @@ function MacroCalorieSplit({ protein, carbs, fat }: { protein: number; carbs: nu
   );
 }
 
-function MacroSnapshot({ label, value }: { label: string; value: string }) {
+/** One logged food in the day's grouped list: name, portion and time, calories trailing. */
+function FoodRow({ item, onPress }: { item: DailyFoodItem; onPress: () => void }) {
   const { colors } = useJienTheme();
+  const [focused, setFocused] = useState(false);
   return (
-    <View style={[styles.macroSnapshot, { backgroundColor: colors.surfaceMuted }]}>
-      <AppText style={[styles.snapshotLabel, { color: colors.textMuted }]}>{label}</AppText>
-      <AppText style={styles.snapshotValue}>{value}</AppText>
-    </View>
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`Edit ${item.name}, ${Math.round(item.caloriesKcal)} calories`}
+      onPress={onPress}
+      onFocus={() => setFocused(true)}
+      onBlur={() => setFocused(false)}
+      style={({ pressed }) => [styles.foodRow, { borderColor: focused ? colors.accent : 'transparent' }, pressed && { backgroundColor: colors.surfaceMuted }]}
+    >
+      <View style={styles.flex}>
+        <AppText numberOfLines={2} style={styles.foodName}>{item.name}</AppText>
+        <AppText style={[styles.foodDetail, { color: colors.textMuted }]}>{Math.round(item.quantity * 100) / 100} {item.unit} · {formatTime(item.eatenAt)}</AppText>
+      </View>
+      <AppText style={[styles.foodCalories, { color: colors.textMuted }]}>{Math.round(item.caloriesKcal).toLocaleString()} kcal</AppText>
+      <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
+    </Pressable>
   );
+}
+
+function dayStateLabel(dayState: NutritionDayState): string {
+  return dayState === 'not_logged' ? 'Not logged' : dayState === 'complete' ? 'Complete' : 'Partial';
+}
+
+function dayStateNote(dayState: NutritionDayState, caloriesKcal: number): string {
+  if (dayState === 'not_logged') return 'Intake counts as unknown, not zero.';
+  if (dayState === 'partial') return 'Left out of adaptive nutrition until complete.';
+  return isPlausibleCompleteDay(caloriesKcal)
+    ? 'Counts in adaptive nutrition.'
+    : `Left out of adaptive averages until ${MIN_PLAUSIBLE_COMPLETE_DAY_KCAL.toLocaleString()} kcal are logged.`;
 }
 
 type FoodUndo = { kind: 'copy' | 'add'; mealIds: string[] } | { kind: 'remove'; removal: DailyFoodRemoval };
@@ -244,52 +281,63 @@ export default function FoodScreen() {
     }
   };
 
+  const dayLabel = selectedDate === todayKey ? 'Today' : selectedDate === shiftLocalDateKey(todayKey, -1) ? 'Yesterday' : formatFoodDate(selectedDate);
+  const target = nutrition?.target ?? null;
+  const macros = nutrition ? {
+    protein: foodDayMacroDisplay({ label: 'Protein', dayState: nutrition.dayState, grams: nutrition.totals.proteinG, targetG: target?.proteinG }),
+    carbs: foodDayMacroDisplay({ label: 'Carbs', dayState: nutrition.dayState, grams: nutrition.totals.carbohydrateG, targetG: target?.carbohydrateG }),
+    fat: foodDayMacroDisplay({ label: 'Fat', dayState: nutrition.dayState, grams: nutrition.totals.fatG, targetG: target?.fatG }),
+  } : null;
+  const calorieLabel = nutrition ? [
+    'Calories',
+    notLogged ? 'not logged' : target ? `${calorieDisplay.calories} of ${Math.round(target.caloriesKcal).toLocaleString()} kcal` : `${calorieDisplay.calories} kcal`,
+    calorieDisplay.targetLine?.text ?? (target ? null : 'no target set'),
+  ].filter(Boolean).join(', ') : 'Calories';
+
   return (
     <Screen footer={!selection ? <Button label="Add food" accessibilityLabel="Add food" icon="add-circle-outline" onPress={() => addFood()} /> : undefined}>
       <ScreenHeading
         title="Food"
-        eyebrow={selectedDate === todayKey ? 'Today' : formatFoodDate(selectedDate)}
         action={<View style={styles.actionRow}>
-          <Button label="My foods" accessibilityLabel="My foods" icon="library-outline" onPress={() => router.push('/foods' as never)} variant="secondary" />
-          <Button label="Add food" accessibilityLabel="Add food from header" onPress={() => addFood()} variant="quiet" />
+          <Button label="My foods" accessibilityLabel="My foods" icon="library-outline" onPress={() => router.push('/foods' as never)} variant="quiet" />
         </View>}
       />
-      <Card style={[styles.dateNavigator, { backgroundColor: colors.surfaceMuted }]}>
+      <View style={styles.dateNavigator}>
         <View style={styles.dateNavigatorRow}>
-          <Pressable accessibilityRole="button" accessibilityLabel="Previous day" onPress={() => openDate(shiftLocalDateKey(selectedDate, -1))} style={({ pressed }) => [styles.dayButton, { borderColor: colors.border }, pressed && styles.pressed]}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Previous day" onPress={() => openDate(shiftLocalDateKey(selectedDate, -1))} style={({ pressed }) => [styles.dayButton, pressed && { backgroundColor: colors.surfaceMuted }]}>
             <Ionicons name="chevron-back" size={24} color={colors.accent} />
           </Pressable>
           <View style={styles.dateNavigatorLabel}>
-            <AppText style={styles.mealName}>{selectedDate === todayKey ? 'Today' : selectedDate === shiftLocalDateKey(todayKey, -1) ? 'Yesterday' : formatFoodDate(selectedDate)}</AppText>
-            <AppText style={{ color: colors.textMuted }}>{formatFoodDate(selectedDate)}</AppText>
+            <AppText style={styles.dateLabel}>{dayLabel}</AppText>
+            {dayLabel !== formatFoodDate(selectedDate) ? <AppText style={[styles.dateDetail, { color: colors.textMuted }]}>{formatFoodDate(selectedDate)}</AppText> : null}
           </View>
-          {selectedDate < todayKey ? <Pressable accessibilityRole="button" accessibilityLabel="Next day" onPress={() => openDate(shiftLocalDateKey(selectedDate, 1))} style={({ pressed }) => [styles.dayButton, { borderColor: colors.border }, pressed && styles.pressed]}>
+          {selectedDate < todayKey ? <Pressable accessibilityRole="button" accessibilityLabel="Next day" onPress={() => openDate(shiftLocalDateKey(selectedDate, 1))} style={({ pressed }) => [styles.dayButton, pressed && { backgroundColor: colors.surfaceMuted }]}>
             <Ionicons name="chevron-forward" size={24} color={colors.accent} />
           </Pressable> : <View style={styles.dayButtonSpace} />}
         </View>
         {selectedDate !== todayKey ? <Button label="Back to today" onPress={() => openDate(todayKey)} variant="secondary" /> : null}
-      </Card>
+      </View>
       {loading && !data ? <StatePanel title="Loading food" body="Reading this day’s local log." loading /> : null}
       {error ? <StatePanel title="Food log unavailable" body={error} actionLabel="Try again" onAction={() => void reload()} /> : null}
       {loading && data && !nutrition ? <StatePanel title="Loading this day" body="Reading its food and macro totals." loading /> : null}
-      {data && nutrition ? (
+      {data && nutrition && macros ? (
         <>
           {data.photoQueue.readyCount > 0 && data.photoQueue.latestReadyId ? (
             <Card style={{ backgroundColor: colors.successSoft, borderColor: colors.success }}>
-              <AppText style={styles.mealName}>{data.photoQueue.readyCount} photo result{data.photoQueue.readyCount === 1 ? '' : 's'} ready</AppText>
+              <AppText style={styles.cardTitle}>{data.photoQueue.readyCount} photo result{data.photoQueue.readyCount === 1 ? '' : 's'} ready</AppText>
               <AppText style={{ color: colors.textMuted }}>Open the latest estimate, then review and edit every item before saving.</AppText>
               <Button label="Review latest result" onPress={() => router.push({ pathname: '/meals/new', params: { photoJob: data.photoQueue.latestReadyId! } })} variant="secondary" />
             </Card>
           ) : null}
           {data.photoQueue.pendingCount > 0 ? (
             <Card style={{ backgroundColor: colors.accentSoft, borderColor: colors.accent }}>
-              <AppText style={styles.mealName}>{data.photoQueue.pendingCount} meal photo{data.photoQueue.pendingCount === 1 ? '' : 's'} waiting</AppText>
+              <AppText style={styles.cardTitle}>{data.photoQueue.pendingCount} meal photo{data.photoQueue.pendingCount === 1 ? '' : 's'} waiting</AppText>
               <AppText style={{ color: colors.textMuted }}>Stored on this device and processed after your signed-in connection is ready.</AppText>
             </Card>
           ) : null}
           {data.photoQueue.actionRequiredCount > 0 ? (
             <Card style={{ backgroundColor: colors.warningSoft, borderColor: colors.warning }}>
-              <AppText style={styles.mealName}>Queued photo needs attention</AppText>
+              <AppText style={styles.cardTitle}>Queued photo needs attention</AppText>
               <AppText>{data.photoQueue.latestFailureMessage ?? 'Check sign-in, AI consent, or the server configuration, then try again.'}</AppText>
               <View style={styles.actionRow}>
                 <Button label="Try again" onPress={() => void retryQueuedPhotos()} busy={queueBusy} variant="secondary" />
@@ -298,21 +346,31 @@ export default function FoodScreen() {
             </Card>
           ) : null}
           {queueMessage ? <Card style={{ backgroundColor: colors.surfaceMuted }}><AppText>{queueMessage}</AppText></Card> : null}
-          <Card>
-            <View style={styles.calorieLine}>
-              <View style={styles.calorieValue}><AppText style={[styles.kicker, { color: colors.textMuted }]}>CALORIES</AppText><AppText style={styles.calories}>{calorieDisplay.calories}</AppText>
-              <AppText style={{ color: colors.textMuted }}>{nutrition.target ? `of ${Math.round(nutrition.target.caloriesKcal).toLocaleString()} kcal` : 'No target set'}</AppText></View>
-              {calorieDisplay.targetLine && nutrition.target ? <View style={styles.calorieValue}>
-                <AppText style={[styles.calories, { color: calorieDisplay.targetLine.over ? colors.warning : colors.textMuted }]}>{Math.abs(Math.round(nutrition.target.caloriesKcal - nutrition.totals.caloriesKcal)).toLocaleString()}</AppText>
-                <AppText style={{ color: colors.textMuted }}>{calorieDisplay.targetLine.over ? 'kcal above target' : 'kcal below target'}</AppText>
-              </View> : null}
+
+          <View style={[styles.group, styles.hero, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+            <View accessible role="group" accessibilityLabel={calorieLabel} style={styles.calorieBlock}>
+              <View style={styles.calorieLine}>
+                <View style={styles.calorieValue}>
+                  <AppText style={styles.calories}>{calorieDisplay.calories}</AppText>
+                  <AppText style={[styles.calorieUnit, { color: colors.textMuted }]}>{target ? `of ${Math.round(target.caloriesKcal).toLocaleString()} kcal` : 'kcal · no target set'}</AppText>
+                </View>
+                {calorieDisplay.targetLine ? (
+                  <AppText style={[styles.calorieLeft, { color: calorieDisplay.targetLine.over ? colors.warning : colors.textMuted }]}>{calorieDisplay.targetLine.text}</AppText>
+                ) : null}
+              </View>
+              {calorieDisplay.showProgress && target ? <ProgressBar value={nutrition.totals.caloriesKcal / target.caloriesKcal} color={calorieDisplay.targetLine?.over ? colors.warning : colors.accent} /> : null}
             </View>
-            {calorieDisplay.showProgress ? <ProgressBar value={nutrition.target ? nutrition.totals.caloriesKcal / nutrition.target.caloriesKcal : 0} /> : null}
+            <View style={[styles.divider, { backgroundColor: colors.border }]} />
             <View style={styles.macroSummary}>
-              <MacroSnapshot label="Protein" value={foodDayMacroText(nutrition.dayState, nutrition.totals.proteinG)} />
-              <MacroSnapshot label="Carbs" value={foodDayMacroText(nutrition.dayState, nutrition.totals.carbohydrateG)} />
-              <MacroSnapshot label="Fat" value={foodDayMacroText(nutrition.dayState, nutrition.totals.fatG)} />
+              <MacroLine label="Protein" macro={macros.protein} color={colors.success} />
+              <View style={styles.macroPair}>
+                <MacroLine label="Carbs" macro={macros.carbs} color={colors.wood} compact />
+                <MacroLine label="Fat" macro={macros.fat} color={colors.warning} compact />
+              </View>
             </View>
+            {target ? null : <Button label="Set macro targets" onPress={() => router.push('/settings/macros')} variant="secondary" />}
+          </View>
+          <View style={styles.details}>
             <Button
               label={showNutritionDetails ? 'Hide nutrition details' : 'Nutrition details'}
               icon={showNutritionDetails ? 'chevron-up-outline' : 'chevron-down-outline'}
@@ -322,29 +380,61 @@ export default function FoodScreen() {
             />
             {showNutritionDetails ? (
               <View style={styles.nutritionDetails}>
-                <Macro label="Protein" value={nutrition.totals.proteinG} target={nutrition.target?.proteinG} color={colors.success} notLogged={notLogged} />
-                <Macro label="Carbs" value={nutrition.totals.carbohydrateG} target={nutrition.target?.carbohydrateG} color={colors.wood} notLogged={notLogged} />
-                <Macro label="Fat" value={nutrition.totals.fatG} target={nutrition.target?.fatG} color={colors.warning} notLogged={notLogged} />
                 <MacroCalorieSplit protein={nutrition.totals.proteinG} carbs={nutrition.totals.carbohydrateG} fat={nutrition.totals.fatG} />
-                {nutrition.target ? <AppText style={{ color: colors.textMuted }}>Targets use your profile and goal. You can edit them at any time.</AppText> : null}
-                <Button label={nutrition.target ? 'Edit macro targets' : 'Set macro targets'} onPress={() => router.push('/settings/macros')} variant="secondary" />
+                {target ? <AppText style={{ color: colors.textMuted }}>Targets use your profile and goal. You can edit them at any time.</AppText> : null}
+                {target ? <Button label="Edit macro targets" onPress={() => router.push('/settings/macros')} variant="quiet" /> : null}
               </View>
             ) : null}
-          </Card>
+          </View>
 
-          <Card
-            accessibilityLabel={`Food day status: ${nutrition.dayState === 'not_logged' ? 'Not logged' : nutrition.dayState === 'complete' ? 'Complete' : 'Partial'}`}
-            style={{
-              backgroundColor: nutrition.dayState === 'complete' ? colors.successSoft : colors.surface,
-              borderColor: nutrition.dayState === 'complete' ? colors.success : colors.border,
-            }}
+          <View style={styles.section}>
+            <View style={styles.groupHeader}>
+              <AppText role="heading" aria-level={2} style={[styles.groupTitle, { color: colors.textMuted }]}>Daily food log</AppText>
+              {data.items.length ? <AppText style={[styles.groupTitle, { color: colors.textMuted }]}>{data.items.length} item{data.items.length === 1 ? '' : 's'}</AppText> : null}
+            </View>
+            {data.items.length === 0 ? (
+              <View style={[styles.group, styles.emptyGroup, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+                <AppText style={[styles.emptyText, { color: colors.textMuted }]}>No food logged</AppText>
+              </View>
+            ) : (
+              <View style={[styles.group, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+                {data.items.map((item, index) => (
+                  <View key={item.id}>
+                    {index > 0 ? <View style={[styles.divider, styles.rowDivider, { backgroundColor: colors.border }]} /> : null}
+                    <FoodRow item={item} onPress={() => setSelection({ kind: 'logged', food: item })} />
+                  </View>
+                ))}
+              </View>
+            )}
+            {foodMessage ? <AppText accessibilityLiveRegion="polite" style={styles.message}>{foodMessage}</AppText> : null}
+            {foodMessage && undo ? <View style={styles.actionRow}>
+              <Button label={undo.kind === 'copy' ? 'Undo copy' : 'Undo'} variant="secondary"
+                busy={undoBusy} onPress={() => void undoLast()} />
+            </View> : null}
+          </View>
+
+          {copyPickerOpen ? null : (
+            <DailyFoodQuickAdd key={selectedDate} refreshKey={data.items.length} resetKey={quickAddResetKey} onSelect={setSelection}
+              onQuickAdd={(food) => savedFastFood([food])} onMultiAdd={savedFastFood} onMore={addFood}
+              onActionStart={() => showFoodMessage(null)} />
+          )}
+          <FoodCopyActions key={`copy-${selectedDate}-${data.items.length}`} date={selectedDate}
+            onCopied={refreshAfterFastWrite} onOpenChange={setCopyPickerOpen} />
+          <QuickMacros date={selectedDate} onSaved={(message) => refreshAfterFastWrite(message)} />
+
+          <View
+            accessibilityLabel={`Food day status: ${dayStateLabel(nutrition.dayState)}`}
+            style={[styles.group, styles.dayState, { backgroundColor: colors.surface, borderColor: colors.border }]}
           >
             <View style={styles.dayStateHeader}>
-              <View style={styles.flex}>
-                <AppText style={[styles.kicker, { color: colors.textMuted }]}>FOOD DAY STATUS</AppText>
-                <AppText style={styles.mealName}>
-                  {nutrition.dayState === 'not_logged' ? 'Not logged' : nutrition.dayState === 'complete' ? 'Complete' : 'Partial'}
-                </AppText>
+              <Ionicons
+                name={nutrition.dayState === 'complete' ? 'checkmark-circle' : nutrition.dayState === 'partial' ? 'ellipse-outline' : 'remove-circle-outline'}
+                size={22}
+                color={nutrition.dayState === 'complete' ? colors.success : colors.textMuted}
+              />
+              <View style={styles.dayStateCopy}>
+                <AppText style={styles.dayStateTitle}>{dayStateLabel(nutrition.dayState)}</AppText>
+                <AppText style={[styles.foodDetail, { color: colors.textMuted }]}>{dayStateNote(nutrition.dayState, nutrition.totals.caloriesKcal)}</AppText>
               </View>
               {nutrition.dayState !== 'not_logged' ? (
                 <Button
@@ -355,56 +445,12 @@ export default function FoodScreen() {
                 />
               ) : null}
             </View>
-            <AppText style={{ color: colors.textMuted }}>
-              {nutrition.dayState === 'not_logged'
-                ? 'No food is recorded for this day. Adaptive nutrition treats the intake as unknown, not zero.'
-                : nutrition.dayState === 'complete'
-                  ? isPlausibleCompleteDay(nutrition.totals.caloriesKcal)
-                    ? 'This day’s calorie and protein totals count in adaptive nutrition.'
-                    : `This day is marked complete, but its totals stay out of adaptive nutrition averages until at least ${MIN_PLAUSIBLE_COMPLETE_DAY_KCAL.toLocaleString()} kcal are logged.`
-                  : 'This day’s calorie and protein totals stay out of adaptive nutrition until the log is complete.'}
-            </AppText>
             {dayStateMessage ? <AppText accessibilityLiveRegion="polite">{dayStateMessage}</AppText> : null}
             {dayStateError ? (
               <AppText accessibilityLiveRegion="assertive" style={{ color: colors.danger }}>
                 {dayStateError} Try again.
               </AppText>
             ) : null}
-          </Card>
-
-          {copyPickerOpen ? null : (
-            <DailyFoodQuickAdd key={selectedDate} refreshKey={data.items.length} resetKey={quickAddResetKey} onSelect={setSelection}
-              onQuickAdd={(food) => savedFastFood([food])} onMultiAdd={savedFastFood} onMore={addFood}
-              onActionStart={() => showFoodMessage(null)} />
-          )}
-          <FoodCopyActions key={`copy-${selectedDate}-${data.items.length}`} date={selectedDate}
-            onCopied={refreshAfterFastWrite} onOpenChange={setCopyPickerOpen} />
-          <QuickMacros date={selectedDate} onSaved={(message) => refreshAfterFastWrite(message)} />
-          {foodMessage ? <AppText accessibilityLiveRegion="polite">{foodMessage}</AppText> : null}
-          {foodMessage && undo ? <View style={styles.actionRow}>
-            <Button label={undo.kind === 'copy' ? 'Undo copy' : 'Undo'} variant="secondary"
-              busy={undoBusy} onPress={() => void undoLast()} />
-          </View> : null}
-          <SectionHeading title="Daily food log" detail={`${data.items.length} item${data.items.length === 1 ? '' : 's'} · Tap an item to adjust its portion`} />
-          {data.items.length === 0 ? <StatePanel title="No food logged" body="Add foods as you go. No meal names or categories needed." /> : null}
-          <View style={styles.list}>
-            {data.items.map((item) => (
-              <Pressable
-                key={item.id}
-                accessibilityRole="button"
-                accessibilityLabel={`Edit ${item.name}, ${Math.round(item.caloriesKcal)} calories`}
-                onPress={() => setSelection({ kind: 'logged', food: item })}
-                style={({ pressed }) => [styles.mealPressable, pressed && styles.pressed]}
-              >
-                <Card>
-                  <View style={styles.mealRow}>
-                    <View style={styles.flex}><AppText style={styles.mealName}>{item.name}</AppText><AppText style={{ color: colors.textMuted }}>{Math.round(item.quantity * 100) / 100} {item.unit} · {formatTime(item.eatenAt)}</AppText></View>
-                    <View style={styles.mealTotal}><AppText style={styles.value}>{Math.round(item.caloriesKcal)} kcal</AppText><Ionicons name="chevron-forward" size={18} color={colors.textMuted} /></View>
-                  </View>
-                  <AppText style={{ color: colors.textMuted }}>P {Math.round(item.proteinG)} g · C {Math.round(item.carbohydrateG)} g · F {Math.round(item.fatG)} g</AppText>
-                </Card>
-              </Pressable>
-            ))}
           </View>
         </>
       ) : null}
@@ -427,35 +473,57 @@ export default function FoodScreen() {
 }
 
 const styles = StyleSheet.create({
-  dayButton: { minWidth: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center', borderRadius: radii.control, borderWidth: StyleSheet.hairlineWidth },
+  dayButton: { minWidth: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center', borderRadius: radii.pill },
   dayButtonSpace: { width: 48 },
   dateNavigator: { gap: spacing.xs },
   dateNavigatorRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
   dateNavigatorLabel: { flex: 1, minWidth: 0, alignItems: 'center' },
+  dateLabel: { ...typography.bodyLarge, fontWeight: '600' },
+  dateDetail: { ...typography.label },
+  group: { borderRadius: radii.card, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden' },
+  hero: { padding: spacing.lg, gap: spacing.lg },
+  calorieBlock: { gap: spacing.sm },
   calorieLine: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-end', justifyContent: 'space-between', gap: spacing.md },
-  calorieValue: { flex: 1, minWidth: 0 },
-  kicker: { ...typography.caption, fontWeight: '700', letterSpacing: 0.7 },
-  calories: { ...typography.display, fontWeight: '700' },
-  macro: { gap: spacing.xs },
-  remaining: { ...typography.caption, opacity: 0.7, textAlign: 'right' },
+  calorieValue: { flexShrink: 1, minWidth: 0 },
+  calories: { ...typography.display, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  calorieUnit: { ...typography.label },
+  calorieLeft: { ...typography.bodyLarge, fontWeight: '500', fontVariant: ['tabular-nums'], paddingBottom: spacing.xxs },
+  divider: { height: StyleSheet.hairlineWidth },
+  rowDivider: { marginLeft: spacing.md },
+  macroSummary: { gap: spacing.md },
+  macroPair: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.lg },
+  macroLine: { gap: spacing.xs },
+  macroLineCompact: { flexGrow: 1, flexBasis: 120, minWidth: 0 },
+  macroLabel: { fontWeight: '600' },
+  macroLabelCompact: { ...typography.label, fontWeight: '500' },
+  macroAmount: { fontWeight: '600', fontVariant: ['tabular-nums'] },
+  macroAmountCompact: { ...typography.label, fontWeight: '600', fontVariant: ['tabular-nums'] },
+  macroTarget: { fontWeight: '400' },
+  macroLabelRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', gap: spacing.xs, flexShrink: 1, minWidth: 0 },
+  macroRemaining: { ...typography.label, fontVariant: ['tabular-nums'] },
+  details: { gap: spacing.sm },
   splitSection: { gap: spacing.xs, marginTop: spacing.xs },
   splitTrack: { height: 12, borderRadius: radii.pill, overflow: 'hidden', flexDirection: 'row' },
   row: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: spacing.md },
-  dayStateHeader: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.md },
+  section: { gap: spacing.xs },
+  groupHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end', gap: spacing.md, paddingHorizontal: spacing.md },
+  groupTitle: { ...typography.label, fontWeight: '600' },
+  emptyGroup: { minHeight: 56, alignItems: 'center', justifyContent: 'center', padding: spacing.md },
+  emptyText: { textAlign: 'center' },
+  foodRow: { minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.md, paddingVertical: spacing.sm, borderWidth: 2, borderRadius: radii.control },
+  foodName: { fontWeight: '500' },
+  foodDetail: { ...typography.label },
+  foodCalories: { fontVariant: ['tabular-nums'] },
+  message: { paddingHorizontal: spacing.md, paddingTop: spacing.xs },
+  dayState: { padding: spacing.md, gap: spacing.sm },
+  dayStateHeader: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm },
+  dayStateCopy: { flexGrow: 1, flexShrink: 1, flexBasis: 200, minWidth: 0 },
+  dayStateTitle: { fontWeight: '600' },
+  cardTitle: { ...typography.bodyLarge, fontWeight: '700' },
   actionRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm },
   value: { fontWeight: '700' },
   flex: { flex: 1, minWidth: 0 },
-  macroSummary: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs },
-  macroSnapshot: { flexGrow: 1, flexBasis: 80, minWidth: 80, borderRadius: radii.control, paddingHorizontal: spacing.sm, paddingVertical: spacing.xs },
-  snapshotLabel: { ...typography.caption, fontWeight: '600' },
-  snapshotValue: { ...typography.bodyLarge, fontWeight: '700', fontVariant: ['tabular-nums'] },
   nutritionDetails: { gap: spacing.sm },
-  list: { gap: spacing.sm },
-  mealName: { ...typography.bodyLarge, fontWeight: '700' },
-  mealPressable: { minHeight: 44 },
-  mealRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm },
-  mealTotal: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
-  pressed: { opacity: 0.68 },
 });
 
 function formatFoodDate(dateKey: string): string {
