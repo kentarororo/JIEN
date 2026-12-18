@@ -1,5 +1,6 @@
 import type { LoadUnit, SetKind } from './db/types';
 import { countsTowardTraining, targetSetKind } from '../../supabase/functions/_shared/training-set-policy.ts';
+import { readTypedDecimal } from './typed-number.ts';
 
 const DRAFT_VERSION = 2;
 
@@ -45,23 +46,9 @@ export type WorkoutDraftSummary = {
   work: number;
 };
 
-/**
- * Read a typed load or RPE (issue 107). Phone keypads set to a comma-decimal locale give
- * "102,5", so a lone comma is a decimal point. "1,500" is left unread, as with food
- * portions, because it could mean 1.5 or 1500. Returns NaN for anything that is not a
- * plain non-negative number.
- */
+/** Read a typed load or RPE (issue 107); see `readTypedDecimal`. */
 export function readWorkoutNumber(text: string): number {
-  let clean = text.trim();
-  if (!clean) return Number.NaN;
-  const comma = /^(\d*),(\d+)$/.exec(clean);
-  if (comma) {
-    const [, whole, decimals] = comma;
-    if (decimals!.length === 3 && whole !== '' && Number(whole) !== 0) return Number.NaN;
-    clean = `${whole || '0'}.${decimals}`;
-  }
-  if (!/^(\d+\.?\d*|\.\d+)$/.test(clean)) return Number.NaN;
-  return Number(clean);
+  return readTypedDecimal(text);
 }
 
 function isReadableLoad(text: string): boolean {
