@@ -1,15 +1,19 @@
-import { servingScale } from './serving.ts';
+import { convertServingQuantity, servingScale } from './serving.ts';
 
 /**
  * A soft, non-blocking check on a typed portion (issue 76). Extra-zero typos (1500 g of
  * rice for 150 g, 60 wings for 6) logged silently and wrecked the day's total. The check
  * never blocks Add to day: it states what the portion comes to and, when the amount
  * reads like one extra zero, offers the amount without it in one tap.
+ *
+ * The opposite slip is checked too (issue 139): a food weighed in grams, typed as a count
+ * ("2" for two bowls of rice, "0.5" for half a plate), logs 2 g or 0.5 g and a near-zero
+ * calorie row. That offers the same number of usual portions instead (2 × 100 g = 200 g).
  */
 export type PortionCheck = {
   /** What the portion comes to, e.g. "1,500 g: 1,950 kcal, 15× the usual 100 g." */
   message: string;
-  /** The amount without the extra zero, when that reads as a normal portion. */
+  /** The amount to offer in one tap, when one reads as a normal portion. */
   suggestedQuantity: number | null;
 };
 
@@ -32,8 +36,10 @@ export function checkPortion(input: {
   const { quantity, unit, referenceQuantity, referenceUnit, caloriesKcal } = input;
   if (!Number.isFinite(quantity) || quantity <= 0 || !Number.isFinite(caloriesKcal)) return null;
   const scale = servingScale(quantity, unit, referenceQuantity, referenceUnit);
-  if (scale == null || scale < PORTION_MULTIPLE) return null;
+  if (scale == null) return null;
   const unitKey = unit.trim().toLocaleLowerCase();
+  if (scale <= SMALL_PORTION_SHARE) return checkSmallPortion({ quantity, unit, unitKey, referenceQuantity, referenceUnit, caloriesKcal });
+  if (scale < PORTION_MULTIPLE) return null;
   const largeAmount = MASS_OR_VOLUME_UNITS.has(unitKey) && quantity >= MASS_OR_VOLUME_FLOOR;
   if (caloriesKcal < ENERGY_FLOOR_KCAL && !largeAmount) return null;
 
@@ -43,6 +49,33 @@ export function checkPortion(input: {
   const multiple = Math.round(scale);
   return {
     message: `${amountWithUnit(quantity, unit)}: ${formatAmount(Math.round(caloriesKcal))} kcal, ${multiple}× the usual ${usual}.`,
+    suggestedQuantity,
+  };
+}
+
+/** A gram or millilitre amount at most this share of the usual portion is worth a second look. */
+const SMALL_PORTION_SHARE = 0.1;
+/** Typed numbers below this read like a count of portions, not a weight (2, 0.5, ¾). */
+const SMALL_AMOUNT_CEILING = 10;
+/** Offer "that many usual portions" only up to this many; 8 bowls is not a likely meaning. */
+const MOST_PORTIONS_OFFERED = 4;
+
+function checkSmallPortion(input: {
+  quantity: number;
+  unit: string;
+  unitKey: string;
+  referenceQuantity: number;
+  referenceUnit: string;
+  caloriesKcal: number;
+}): PortionCheck | null {
+  const { quantity, unit, unitKey, referenceQuantity, referenceUnit, caloriesKcal } = input;
+  if (!MASS_OR_VOLUME_UNITS.has(unitKey) || quantity >= SMALL_AMOUNT_CEILING) return null;
+  const usualInUnit = convertServingQuantity(referenceQuantity, referenceUnit, unit);
+  if (usualInUnit == null || !Number.isFinite(usualInUnit) || usualInUnit <= 0) return null;
+  const portions = quantity * usualInUnit;
+  const suggestedQuantity = quantity <= MOST_PORTIONS_OFFERED ? Math.round(portions * 100) / 100 : null;
+  return {
+    message: `${amountWithUnit(quantity, unit)}: ${formatAmount(Math.round(caloriesKcal))} kcal. The usual portion is ${amountWithUnit(referenceQuantity, referenceUnit)}.`,
     suggestedQuantity,
   };
 }

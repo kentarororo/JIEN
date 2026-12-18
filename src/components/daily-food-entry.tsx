@@ -8,6 +8,7 @@ import {
   type DailyFoodItem, type DailyFoodRemoval, type FoodCatalogItem,
 } from '@/lib/db';
 import { localTimestampForDate } from '@/lib/time';
+import { checkPortion } from '@/lib/nutrition/portion-check';
 import { convertServingQuantity, multipliedPortion, parsePortionQuantity, PORTION_MULTIPLIERS, portionChipLabel, portionReference, servingScale, servingUnitOptions } from '@/lib/nutrition/serving';
 import { radii, spacing, typography, useJienTheme } from '@/theme';
 
@@ -135,6 +136,8 @@ export function DailyFoodEntry({ selection, date, onClose, onSaved, onDetails }:
     carbohydrateG: food.carbohydrateG * scale, fatG: food.fatG * scale,
     fibreG: food.fibreG == null ? null : food.fibreG * scale,
   };
+  // Soft check before saving (issues 76 and 139): an extra zero, or a count typed as grams.
+  const portionCheck = valid ? checkPortion({ quantity: portion, unit, referenceQuantity: originalQuantity, referenceUnit: originalUnit, caloriesKcal: totals.caloriesKcal }) : null;
   // Logged rows: 1× is one bowl/serving, not "keep what's saved" (issue 127).
   const multiplierReference = selection.kind === 'logged' ? portionReference(originalQuantity, originalUnit) : originalQuantity;
   const useMultiplier = (multiplier: number) => {
@@ -196,6 +199,11 @@ export function DailyFoodEntry({ selection, date, onClose, onSaved, onDetails }:
             </View>
           </View>
           {portionHint ? <AppText accessibilityLiveRegion="polite" style={{ color: colors.warning }}>{portionHint}</AppText> : null}
+          {portionCheck ? <View accessibilityLiveRegion="polite" style={[styles.portionCheck, { backgroundColor: colors.accentSoft }]}>
+            <AppText>{portionCheck.message}</AppText>
+            {portionCheck.suggestedQuantity != null ? <Button label={`Use ${formatAmount(portionCheck.suggestedQuantity)} ${unit}`}
+              variant="secondary" disabled={busy} onPress={() => setQuantity(String(portionCheck.suggestedQuantity))} /> : null}
+          </View> : null}
         </View>
         <ScrollView style={styles.details} contentContainerStyle={styles.detailsContent} keyboardShouldPersistTaps="handled">
         <Card>
@@ -238,11 +246,13 @@ export function DailyFoodEntry({ selection, date, onClose, onSaved, onDetails }:
 }
 
 function round(value: number) { return Math.round(value * 10) / 10; }
+function formatAmount(value: number) { return (Math.round(value * 100) / 100).toLocaleString('en-GB'); }
 const styles = StyleSheet.create({
   overlay: { flex: 1, justifyContent: 'flex-end', paddingTop: spacing.xxl },
   sheet: { width: '100%', maxWidth: 700, maxHeight: '100%', alignSelf: 'center', borderTopLeftRadius: radii.sheet, borderTopRightRadius: radii.sheet, overflow: 'hidden', flexShrink: 1 },
   sheetContent: { padding: spacing.md, gap: spacing.sm, flexShrink: 1 },
   editor: { gap: spacing.xs },
+  portionCheck: { padding: spacing.md, borderRadius: radii.control, gap: spacing.sm, alignItems: 'flex-start' },
   amountRow: { flexDirection: 'row', gap: spacing.sm, alignItems: 'flex-end' },
   amountField: { width: 96 },
   unitField: { flex: 1, minWidth: 0, gap: spacing.xs },
