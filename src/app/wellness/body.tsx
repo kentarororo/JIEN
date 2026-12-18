@@ -8,6 +8,7 @@ import { useScreenData } from '@/hooks/use-screen-data';
 import { getAdaptiveNutritionHistory, listBodyMeasurements, saveBodyMeasurement } from '@/lib/db';
 import { buildAdaptiveNutritionMetrics } from '@/lib/nutrition/adaptive-metrics';
 import { formatShortDate, localTimestampForDate, toLocalDateKey } from '@/lib/time';
+import { readTypedDecimal } from '@/lib/typed-number';
 import { radii, spacing, typography, useJienTheme } from '@/theme';
 
 export default function BodyMeasurementsScreen() {
@@ -51,10 +52,11 @@ export default function BodyMeasurementsScreen() {
     setBusy(true);
     setNotice(null);
     try {
-      const bodyFat = bodyFatPercent.trim() ? Number(bodyFatPercent) : null;
+      // A comma decimal from a phone keypad ("78,6") is the same weight as 78.6 (issue 264).
+      const bodyFat = bodyFatPercent.trim() ? readTypedDecimal(bodyFatPercent) : null;
       await saveBodyMeasurement(db, {
-        heightCm: Number(heightCm),
-        bodyWeightKg: Number(bodyWeightKg),
+        heightCm: readTypedDecimal(heightCm),
+        bodyWeightKg: readTypedDecimal(bodyWeightKg),
         bodyFatPercent: bodyFat,
         bodyFatIsEstimated: bodyFat == null ? null : bodyFatIsEstimated,
       }, localTimestampForDate(selectedDate));
