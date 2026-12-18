@@ -7,7 +7,8 @@ import {
   changeDailyFoodPortion, markFoodCatalogItemUsed, removeDailyFoodItem, saveMeal, searchLocalFoodCatalog,
   type DailyFoodItem, type DailyFoodRemoval, type FoodCatalogItem,
 } from '@/lib/db';
-import { localTimestampForDate } from '@/lib/time';
+import { buildFoodAgainMeal } from '@/lib/nutrition/food-copy';
+import { localTimestampForDate, toLocalDateKey } from '@/lib/time';
 import { convertServingQuantity, multipliedPortion, parsePortionQuantity, PORTION_MULTIPLIERS, portionChipLabel, portionReference, servingScale, servingUnitOptions } from '@/lib/nutrition/serving';
 import { radii, spacing, typography, useJienTheme } from '@/theme';
 
@@ -109,10 +110,12 @@ export function DailyFoodQuickAdd({ onSelect, onQuickAdd, onMultiAdd, onMore, on
 }
 
 /** Mount a fresh sheet per selection so portions and confirmation cannot leak between items. */
-export function DailyFoodEntry({ selection, date, onClose, onSaved, onDetails }: {
+export function DailyFoodEntry({ selection, date, onClose, onSaved, onLoggedAgain, onDetails }: {
   selection: FoodSelection; date: string; onClose: () => void;
   /** A removal hands back what it changed, so the day can offer Undo (issue 85). */
   onSaved: (message: string, removal?: DailyFoodRemoval) => void;
+  /** Log again hands back the new entry, so the day can offer Undo (issue 142). */
+  onLoggedAgain?: (message: string, mealIds: string[]) => void;
   onDetails: (mealId: string) => void;
 }) {
   const db = useSQLiteContext();
@@ -172,6 +175,18 @@ export function DailyFoodEntry({ selection, date, onClose, onSaved, onDetails }:
       setError(cause instanceof Error ? cause.message : 'The food could not be saved. Try again.');
     } finally { lock.current = false; setBusy(false); }
   };
+  // Only the food on this row, at the portion shown, as a new entry on today (issue 142).
+  const logAgain = async () => {
+    if (lock.current || selection.kind !== 'logged' || !onLoggedAgain) return;
+    lock.current = true; setBusy(true); setError(null);
+    try {
+      if (portion == null || !valid) throw new Error('Enter a portion above 0, like 1.5 or 0.5.');
+      const mealId = await saveMeal(db, buildFoodAgainMeal({ name: food.name, quantity: portion, unit, ...totals }, toLocalDateKey()));
+      onLoggedAgain(`${food.name} added to today.`, [mealId]);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'The food could not be added. Try again.');
+    } finally { lock.current = false; setBusy(false); }
+  };
   return <Modal visible transparent animationType="none" onRequestClose={() => { if (!busy) onClose(); }}>
     <KeyboardAvoidingView style={[styles.overlay, { backgroundColor: colors.overlay }]}
       behavior={Platform.OS === 'ios' ? 'padding' : Platform.OS === 'android' ? 'height' : undefined}>
@@ -217,6 +232,8 @@ export function DailyFoodEntry({ selection, date, onClose, onSaved, onDetails }:
         </Card>
         {error ? <StatePanel title="Food not saved" body={error} /> : null}
         {selection.kind === 'logged' ? <>
+          {onLoggedAgain ? <Button label="Log again today" accessibilityLabel={`Log ${food.name} again today`} variant="secondary"
+            disabled={busy || !valid || confirmRemove} onPress={() => void logAgain()} /> : null}
           <Button label="Edit nutrition or view original entry" variant="quiet" disabled={busy} onPress={() => onDetails(selection.food.mealId)} />
           {confirmRemove ? <Card>
             <AppText>Remove {food.name} from this day? This removal will sync to your account.</AppText>
