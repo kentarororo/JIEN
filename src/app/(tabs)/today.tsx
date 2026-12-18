@@ -3,7 +3,7 @@ import { useSQLiteContext } from '@/lib/db/database-context';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 
-import { ActionCard, AppText, Button, Card, HeroPanel, Pill, ProgressBar, Screen, SectionHeading, StatePanel } from '@/components/ui';
+import { ActionCard, AppText, Button, Card, ScreenHeading, Pill, ProgressBar, Screen, SectionHeading, StatePanel } from '@/components/ui';
 import { useScreenData } from '@/hooks/use-screen-data';
 import { buildMonthGrid, calendarSelectionForDate, dayAccessibilityText, daySummaryText, isRepeatedCalendarDayActivation, moveMonthSelection, type CalendarDayActivation } from '@/lib/calendar';
 import { getDashboardSummary, listBodyMeasurementsForDate, listCalendarActivity, listMealsForDate, listPlannedWorkoutsForDate, listSleepLogsForDate, listWorkoutsForDate, skipPlannedWorkout } from '@/lib/db';
@@ -85,7 +85,7 @@ export default function TodayScreen() {
   const calorieTarget = summary.nutrition.target?.caloriesKcal ?? 0;
   const proteinTarget = summary.nutrition.target?.proteinG ?? 0;
   const activityByDate = new Map(data.activity.map((day) => [day.date, day]));
-  const todayActivity = activityByDate.get(todayKey);
+  const foodLogged = summary.nutrition.dayState !== 'not_logged';
   const selectedActivity = activityByDate.get(selectedDate);
   const selectedWorkouts = data.selectedDate === selectedDate ? data.selectedWorkouts : [];
   const selectedPlans = data.selectedDate === selectedDate ? data.selectedPlans : [];
@@ -124,38 +124,51 @@ export default function TodayScreen() {
   };
   return (
     <Screen contentContainerStyle={compactRecords ? styles.screenCompact : undefined}>
-      <HeroPanel
-        eyebrow={new Intl.DateTimeFormat(undefined, { weekday: 'long', month: 'long', day: 'numeric' }).format(new Date())}
-        title="Today"
-        body="Training, meals and recovery."
-      >
-        <View accessibilityLabel="Today summary" style={styles.heroStats}>
-          <View style={[styles.heroStat, { backgroundColor: colors.surfaceRaised }]}>
-            <AppText style={[styles.heroStatValue, { color: colors.accent }]}>{todayActivity?.workoutCount ?? 0}</AppText>
-            <AppText style={styles.heroStatLabel}>Workouts</AppText>
-            <AppText style={[styles.heroStatDetail, { color: colors.textMuted }]}>completed</AppText>
+      <ScreenHeading title="Today" />
+      <View accessibilityLabel="Today nutrition" style={styles.nutritionSummary}>
+        <AppText style={{ color: colors.textMuted }}>{new Intl.DateTimeFormat(undefined, { weekday: 'long', month: 'short', day: 'numeric' }).format(new Date())}</AppText>
+        <View accessibilityLabel="Today calories" style={styles.nutrient}>
+          <AppText style={styles.heroStatLabel}>Calories</AppText>
+          <View style={styles.nutrientNumbers}>
+            <AppText style={styles.heroStatValue}>{foodLogged ? Math.round(summary.nutrition.totals.caloriesKcal).toLocaleString() : 'Not logged'}</AppText>
+            <AppText style={{ color: colors.textMuted }}>{calorieTarget ? `/ ${Math.round(calorieTarget).toLocaleString()} kcal` : 'Target not set'}</AppText>
           </View>
-          <View style={[styles.heroStat, { backgroundColor: colors.surfaceRaised }]}>
-            <AppText style={[styles.heroStatValue, { color: colors.wood }]}>{summary.nutrition.meals.reduce((count, meal) => count + meal.itemCount, 0)}</AppText>
-            <AppText style={styles.heroStatLabel}>Food items</AppText>
-            <AppText style={[styles.heroStatDetail, { color: colors.textMuted }]}>logged</AppText>
-          </View>
-          <View style={[styles.heroStat, { backgroundColor: colors.surfaceRaised }]}>
-            <AppText style={[styles.heroStatValue, { color: colors.success }]}>{todayActivity?.sleepLogCount ?? 0}</AppText>
-            <AppText style={styles.heroStatLabel}>Sleep</AppText>
-            <AppText style={[styles.heroStatDetail, { color: colors.textMuted }]}>entries</AppText>
-          </View>
+          {foodLogged && calorieTarget > 0 ? <>
+            <ProgressBar value={summary.nutrition.totals.caloriesKcal / calorieTarget} />
+            <AppText style={{ color: colors.textMuted }}>{nutritionRemainder(summary.nutrition.totals.caloriesKcal, calorieTarget, 'kcal')}</AppText>
+          </> : null}
         </View>
-        <View style={styles.actions}>
-          {data?.todayPlan ? <ActionCard tone="accent" title="Start today's workout" detail={`${data.todayPlan.title} · ${data.todayPlan.exerciseCount} exercise${data.todayPlan.exerciseCount === 1 ? '' : 's'} open in the logger${data.todayPlan.scheduledAt ? ` · planned ${formatTime(data.todayPlan.scheduledAt)}` : ''}`} icon="play-outline" onPress={() => router.push({ pathname: '/workouts/new', params: { planWorkoutId: data.todayPlan!.id } })} /> : null}
-          <ActionCard tone={data?.todayPlan ? undefined : 'accent'} title="Log workout" detail="Sets, reps and load" icon="barbell-outline" onPress={() => router.push('/workouts/new')} />
-          <ActionCard title="Food log" detail="Today’s food and macros" icon="restaurant-outline" onPress={() => router.push('/food')} />
-          <ActionCard title="Weigh in" detail="Weight and body trend" icon="scale-outline" onPress={() => router.push('/wellness/body' as never)} />
+        <View accessibilityLabel="Today protein" style={styles.nutrient}>
+          <AppText style={styles.heroStatLabel}>Protein</AppText>
+          <View style={styles.nutrientNumbers}>
+            <AppText style={styles.heroStatValue}>{foodLogged ? Math.round(summary.nutrition.totals.proteinG).toLocaleString() : 'Not logged'}</AppText>
+            <AppText style={{ color: colors.textMuted }}>{proteinTarget ? `/ ${Math.round(proteinTarget).toLocaleString()} g` : 'Target not set'}</AppText>
+          </View>
+          {foodLogged && proteinTarget > 0 ? <>
+            <ProgressBar value={summary.nutrition.totals.proteinG / proteinTarget} />
+            <AppText style={{ color: colors.textMuted }}>{nutritionRemainder(summary.nutrition.totals.proteinG, proteinTarget, 'g')}</AppText>
+          </> : null}
         </View>
-      </HeroPanel>
+        {!summary.nutrition.target ? <Button label="Set macro targets" onPress={() => router.push('/settings/macros')} variant="secondary" /> : null}
+      </View>
+      <View accessibilityLabel="Next workout" style={[styles.nextWorkoutRow, { borderColor: colors.border }]}>
+        <View style={styles.flex}>
+          <AppText style={styles.value}>Next workout</AppText>
+          <AppText style={{ color: colors.textMuted }}>{data.todayPlan?.title ?? 'Unplanned session'}</AppText>
+        </View>
+        <Button label={data.todayPlan ? 'Start' : 'Log workout'} onPress={() => {
+          const plan = data.todayPlan;
+          router.push(plan ? { pathname: '/workouts/new', params: { planWorkoutId: plan.id } } : '/workouts/new');
+        }} />
+      </View>
+      <View style={styles.actions}>
+        <ActionCard title="Food log" detail="Today’s food and macros" icon="restaurant-outline" onPress={() => router.push('/food')} />
+        <ActionCard title="Weigh in" detail="Weight and body trend" icon="scale-outline" onPress={() => router.push('/wellness/body' as never)} />
+      </View>
 
-      <SectionHeading title="Missed session" detail="Scheduled workouts only" />
       {summary.missedWorkout ? (
+        <>
+        <SectionHeading title="Missed session" />
         <Card accessibilityLabel={`Missed workout: ${summary.missedWorkout.title}`} style={{ backgroundColor: colors.warningSoft, borderColor: colors.warning }}>
           <AppText style={[styles.kicker, { color: colors.warning }]}>PLANNED TIME PASSED</AppText>
           <AppText style={styles.sessionTitle}>{summary.missedWorkout.title}</AppText>
@@ -170,9 +183,8 @@ export default function TodayScreen() {
             <Button label="Skip" busy={skippingMissed} onPress={() => void skipMissedWorkout(summary.missedWorkout!.id)} variant="quiet" />
           </View>
         </Card>
-      ) : (
-        <StatePanel title="No missed sessions" body="No scheduled workout is more than one day past its planned time." />
-      )}
+        </>
+      ) : null}
 
       <SectionHeading title={monthExpanded ? 'Calendar' : 'Your week'} detail="Training, meals and wellness" />
       <Card style={[styles.calendarCard, compactRecords && styles.calendarCardCompact]}>
@@ -400,13 +412,9 @@ export default function TodayScreen() {
         <Button label="Review weekly targets" onPress={() => router.push('/settings/macros')} variant="secondary" />
       </Card>
 
-      <SectionHeading title="Today’s food" detail={summary.nutrition.meals.length === 0 ? 'Nothing logged yet' : `${summary.nutrition.meals.reduce((count, meal) => count + meal.itemCount, 0)} food items logged`} />
+      {summary.nutrition.meals.length ? <>
+      <SectionHeading title="Today’s food" />
       <Card>
-        <View style={styles.macroRow}><AppText>Calories</AppText><AppText style={styles.value}>{Math.round(summary.nutrition.totals.caloriesKcal)}{calorieTarget ? ` / ${Math.round(calorieTarget)}` : ''} kcal</AppText></View>
-        <ProgressBar value={calorieTarget ? summary.nutrition.totals.caloriesKcal / calorieTarget : 0} />
-        <View style={styles.macroRow}><AppText>Protein</AppText><AppText style={styles.value}>{Math.round(summary.nutrition.totals.proteinG)}{proteinTarget ? ` / ${Math.round(proteinTarget)}` : ''} g</AppText></View>
-        <ProgressBar value={proteinTarget ? summary.nutrition.totals.proteinG / proteinTarget : 0} color={colors.success} />
-        {!summary.nutrition.target ? <Button label="Set macro targets" onPress={() => router.push('/settings/macros')} variant="secondary" /> : null}
         {summary.nutrition.meals.length ? <View style={styles.todayMeals}>{summary.nutrition.meals.map((meal) => (
           <Link key={meal.id} href={`/meals/${meal.id}` as Href} asChild>
             <Pressable accessibilityLabel={`Open ${meal.name}`} style={({ pressed }) => [styles.todayMeal, { borderColor: colors.border }, pressed && styles.pressed]}>
@@ -416,6 +424,7 @@ export default function TodayScreen() {
           </Link>
         ))}</View> : null}
       </Card>
+      </> : null}
 
       <SectionHeading title="Last session" />
       {summary.latestWorkout ? (
@@ -429,11 +438,12 @@ export default function TodayScreen() {
 
 const styles = StyleSheet.create({
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
-  heroStats: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs },
-  heroStat: { flexGrow: 1, flexBasis: 104, minWidth: 96, borderRadius: radii.control, padding: spacing.sm },
+  nutritionSummary: { gap: spacing.md },
+  nutrient: { gap: spacing.xxs },
+  nutrientNumbers: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', gap: spacing.xs },
+  nextWorkoutRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingVertical: spacing.sm, borderTopWidth: StyleSheet.hairlineWidth, borderBottomWidth: StyleSheet.hairlineWidth },
   heroStatValue: { ...typography.title, fontWeight: '700', fontVariant: ['tabular-nums'] },
   heroStatLabel: { ...typography.label, fontWeight: '700' },
-  heroStatDetail: { ...typography.caption },
   sessionTitle: { ...typography.bodyLarge, fontWeight: '700' },
   metricCard: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs, padding: spacing.xs },
   weekMetric: { flexGrow: 1, flexBasis: 180, minHeight: 112, justifyContent: 'center', borderRadius: radii.control, padding: spacing.md },
@@ -534,4 +544,9 @@ function formatWeekRange(cells: ReturnType<typeof buildMonthGrid>): string {
     day: 'numeric',
   }).format(last);
   return `${firstLabel}–${lastLabel}`;
+}
+
+function nutritionRemainder(logged: number, target: number, unit: string): string {
+  const difference = Math.round(target - logged);
+  return difference >= 0 ? `${difference.toLocaleString()} ${unit} left` : `${Math.abs(difference).toLocaleString()} ${unit} over target`;
 }
