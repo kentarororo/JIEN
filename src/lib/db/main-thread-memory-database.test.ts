@@ -18,7 +18,7 @@ import { getUserProfile, saveUserProfile } from './profile.ts';
 import { applyRemoteProfile, applyRemoteRows } from './cloud-sync.ts';
 import { migratePrivateFoods } from './private-food-migration.ts';
 import { acknowledgeQueuedUpsert } from './sync-queue.ts';
-import { searchLocalFoodCatalog, lookupLocalFoodBarcode } from './food-catalog.ts';
+import { findUsualFoodServing, searchLocalFoodCatalog, lookupLocalFoodBarcode } from './food-catalog.ts';
 import { acknowledgeMedicalDisclaimer } from './wellness.ts';
 import { saveCardioSession, listCardioSessions, getCardioSession, deleteCardioSession } from './cardio.ts';
 import { cardioBaseline, parseCardioMetadata, validateCardio } from '../training/cardio.ts';
@@ -243,6 +243,35 @@ test('daily food items preserve meal history, isolate edits and atomically sync 
     assert.equal((await queue(autoNamed)).name, 'Kaya toast');
     assert.equal((await queue(autoNamed)).deleted_at, null);
     await assert.rejects(changeDailyFoodPortion(db, rice!.id, 100), /no longer/);
+  } finally { await db.closeAsync(); }
+});
+
+test('a 2 g slip saved for a catalogue food keeps the usual 100 g beside it for portion checks (#139)', async () => {
+  const module = await WaSQLiteFactory({ wasmBinary: readFileSync(new URL('../../../node_modules/expo-sqlite/web/wa-sqlite/wa-sqlite.wasm', import.meta.url)) });
+  const sqlite = SQLite.Factory(module);
+  const vfs = await MemoryVFS.create('usual-serving-test', module);
+  sqlite.vfs_register(vfs, false);
+  const pointer = await sqlite.open_v2(':memory:', SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, 'usual-serving-test');
+  const db = new MainThreadMemoryDatabase(sqlite as MainThreadSQLiteApi, pointer, vfs, { done: SQLITE_DONE, row: SQLITE_ROW },
+    { save: async () => undefined, close: async () => undefined }) as unknown as SQLiteDatabase;
+  try {
+    await migrateDatabase(db);
+    const slip = { name: 'White rice, cooked', quantity: 2, unit: 'g', caloriesKcal: 2.6, proteinG: 0.1, carbohydrateG: 0.6, fatG: 0, fibreG: null, source: 'manual' as const, confidence: null };
+    await saveMeal(db, { name: 'Dinner', type: 'other', eatenAt: new Date(2026, 0, 2, 19).toISOString(), items: [slip] });
+
+    const recalled = (await searchLocalFoodCatalog(db, 'white rice')).find((item) => item.name === 'White rice, cooked');
+    assert.equal(recalled?.isFromHistory, true);
+    assert.equal(recalled?.servingQuantity, 2, 'the suggestion still offers the last logged portion');
+    assert.equal(recalled?.usualServingQuantity, 100, 'and keeps the catalogue serving for the check');
+    assert.equal(recalled?.usualServingUnit, 'g');
+
+    assert.deepEqual(await findUsualFoodServing(db, 'white rice, cooked'), { quantity: 100, unit: 'g' }, 'a logged row finds its usual serving by name');
+    assert.equal(await findUsualFoodServing(db, 'Auntie Mei\'s fried rice'), null, 'a food only in history has no catalogue serving');
+
+    const historyOnly = { ...slip, name: 'Office pantry rice', quantity: 150 };
+    await saveMeal(db, { name: 'Lunch', type: 'other', eatenAt: new Date(2026, 0, 3, 12).toISOString(), items: [historyOnly] });
+    const pantry = (await searchLocalFoodCatalog(db, 'office pantry rice'))[0];
+    assert.equal(pantry?.usualServingQuantity, undefined, 'no usual serving is invented for a history-only food');
   } finally { await db.closeAsync(); }
 });
 
