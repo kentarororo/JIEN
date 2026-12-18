@@ -36,6 +36,9 @@ test('planned workouts open directly in editable sets and recover without loggin
   await expect(loads.first()).toHaveValue('');
   await expect(page.getByRole('button', { name: 'Undo completed set', exact: true })).toHaveCount(0);
   await loads.first().fill('20'); await reps.first().fill('10');
+  // Per-row targets and RPE now live behind the set badge (#61).
+  await page.getByRole('button', { name: 'Set 1 type and details', exact: true }).first().click();
+  await page.getByRole('button', { name: 'Set 2 type and details', exact: true }).first().click();
   await expect(page.getByText('Repeat 20 kg × 10', { exact: true }).first()).toBeVisible();
   const firstTarget = page.getByRole('button', { name: 'Use target', exact: true }).first();
   const targetBox = await firstTarget.boundingBox();
@@ -144,6 +147,8 @@ test('direct next workouts use live history targets and keep repeat drafts separ
   const loads = page.getByRole('textbox', { name: 'Load (kg)', exact: true });
   const reps = page.getByRole('textbox', { name: 'Reps', exact: true });
   const effort = page.getByRole('textbox', { name: 'RPE', exact: true });
+  const badge = (n: number) => page.getByRole('button', { name: `Set ${n} type and details`, exact: true });
+  await badge(1).click(); await badge(2).click();
   for (let index = 0; index < 2; index += 1) {
     await loads.nth(index).fill('20'); await reps.nth(index).fill('10'); await effort.nth(index).fill('8');
   }
@@ -153,7 +158,7 @@ test('direct next workouts use live history targets and keep repeat drafts separ
   const completedUrl = page.url();
   await page.getByRole('radio', { name: /^Progress\./ }).click();
   await page.getByRole('button', { name: 'Start next workout', exact: true }).click();
-  await expect(loads.first()).toHaveValue('20'); await expect(effort.first()).toHaveValue('');
+  await expect(loads.first()).toHaveValue('20'); await badge(1).click(); await expect(effort.first()).toHaveValue('');
   await expect(page.getByRole('button', { name: 'Undo completed set', exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Use target', exact: true }).first()).toBeVisible();
   await effort.first().fill('10');
@@ -172,7 +177,7 @@ test('direct next workouts use live history targets and keep repeat drafts separ
   await page.getByRole('radio', { name: /^Ease off\./ }).click();
   await page.getByRole('button', { name: 'Start next workout', exact: true }).click();
   await expect(loads).toHaveCount(1); await expect(reps.first()).toHaveValue('10');
-  await expect(effort.first()).toHaveValue('');
+  await badge(1).click(); await expect(effort.first()).toHaveValue('');
   await expect(page.getByRole('button', { name: 'Use target', exact: true })).toHaveCount(0);
   expect(errors).toEqual([]);
 });
