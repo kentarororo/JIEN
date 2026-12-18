@@ -91,7 +91,7 @@ function MacroSnapshot({ label, value }: { label: string; value: string }) {
   );
 }
 
-type FoodUndo = { kind: 'copy' | 'add'; mealIds: string[] } | { kind: 'remove'; removal: DailyFoodRemoval };
+type FoodUndo = { kind: 'copy' | 'add'; mealIds: string[]; dayLabel?: string } | { kind: 'remove'; removal: DailyFoodRemoval };
 
 export default function FoodScreen() {
   const db = useSQLiteContext();
@@ -176,7 +176,7 @@ export default function FoodScreen() {
       } else {
         const removed = await undoFoodCopy(db, undo.mealIds);
         refreshAfterFastWrite(undo.kind === 'add'
-          ? `Removed. ${removed} food${removed === 1 ? '' : 's'} taken off this day.`
+          ? `Removed. ${removed} food${removed === 1 ? '' : 's'} taken off ${undo.dayLabel ?? 'this day'}.`
           : `Copy undone. ${removed} food${removed === 1 ? '' : 's'} removed from this day.`);
       }
     } catch {
@@ -413,6 +413,11 @@ export default function FoodScreen() {
         onSaved={(message, removal) => {
           setSelection(null); setQuickAddResetKey((current) => current + 1);
           showFoodMessage(message, removal ? { kind: 'remove', removal } : null); void reload();
+          void reconcileMealGapNotification(db).catch(() => undefined);
+        }}
+        onLoggedAgain={(message, mealIds) => {
+          setSelection(null); setQuickAddResetKey((current) => current + 1);
+          showFoodMessage(message, { kind: 'add', mealIds, dayLabel: 'today' }); void reload();
           void reconcileMealGapNotification(db).catch(() => undefined);
         }}
         onDetails={(mealId) => {
