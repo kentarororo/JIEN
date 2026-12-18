@@ -21,7 +21,10 @@ test('removing a logged food offers Undo that puts back that removal (#85)', () 
 });
 
 test('Food keeps logging primary while progressively disclosing nutrition detail', () => {
-  assert.match(food, /action=\{<View style=\{styles\.actionRow\}>[\s\S]*?label="My foods"[\s\S]*?label="Add food"/);
+  // One header action (#207 AC2); Add food is the primary action in the footer, in thumb reach.
+  assert.match(food, /action=\{<Button label="My foods"/);
+  assert.match(food, /footer=\{!selection \? <Button label="Add food"/);
+  assert.doesNotMatch(food, /Add food from header/);
   assert.match(food, /label="My foods"[\s\S]*?router\.push\('\/foods'/);
   assert.match(food, /const addFood =[\s\S]*?pathname: '\/meals\/new'/);
   assert.match(food, /listDailyFoodItems\(db, selectedDate\)/);
