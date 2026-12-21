@@ -48,6 +48,20 @@ Decided by Ken after Grok's UI audit (#59). These override older visual choices.
    secondary value next to it. Same pattern for protein. Never show a macro without
    its target.
 
+### Calls made on Ken's behalf (13 Dec 2026)
+
+Ken handed visual taste to the team to reach a paid-app standard faster. These settle
+the questions that held the UI audit issues:
+
+- **Workout logger (#61):** compact table rows like Strong/Hevy (set badge, previous,
+  load, reps, check box); elapsed time in a sticky top bar next to Finish.
+- **Add food (#62):** Scan and Photo shown as icon plus label.
+- **Today (#63):** calories and protein against target replace the count tiles;
+  workouts appear as one Next workout row with Start.
+- **Train (#65):** Overview stays the default, content first, buttons last.
+- **Everywhere:** build on the shared grouped-list, sticky-bar and sheet components
+  (#204) rather than one-off cards.
+
 ## Approved tokens
 
 Direction: **Warm Utility**, softened with pastel cream, royal-brown, and restrained wood accents.
