@@ -16,6 +16,11 @@ const LOCAL_SEARCH_ALIASES: Record<string, string[]> = {
   'chye tow kueh': ['carrot cake'],
   'chwee kway': ['chwee kueh'],
   'chwee kuey': ['chwee kueh'],
+  'chwee keuh': ['chwee kueh'],
+  'chui kueh': ['chwee kueh'],
+  'water rice cake': ['chwee kueh'],
+  'hakka thunder tea rice': ['thunder tea rice'],
+  'thunder tee rice': ['thunder tea rice'],
   'bee hon': ['bee hoon'],
   'economic bee hoon': ['fried bee hoon'],
   'economy bee hoon': ['fried bee hoon'],
@@ -24,6 +29,11 @@ const LOCAL_SEARCH_ALIASES: Record<string, string[]> = {
   'mee pok tah': ['bak chor mee dry', 'fishball noodles dry'],
   'bak chor mee': ['minced pork noodles'],
   'fishball noodles': ['fish ball noodles'],
+  'fish ball': ['fishball'],
+  'fish ball noodle': ['fishball noodles'],
+  'fish ball noodles': ['fishball noodles'],
+  meepok: ['mee pok'],
+  'prata telur': ['roti prata egg'],
   'soya bean milk': ['soy milk'],
   'soya milk': ['soy milk'],
   'soy bean milk': ['soy milk'],
@@ -41,6 +51,7 @@ const LOCAL_SEARCH_ALIASES: Record<string, string[]> = {
   'cai png': ['cai fan', 'economy rice', 'mixed rice'],
   'cai fan': ['cai png', 'economy rice', 'mixed rice'],
   'economy rice': ['cai png', 'cai fan', 'mixed rice'],
+  'mixed veg rice': ['economy rice'],
 };
 
 export function normalizeFoodSearch(value: string): string {
