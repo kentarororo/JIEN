@@ -754,26 +754,38 @@ export async function migrateDatabase(db: SQLiteDatabase): Promise<void> {
   if (currentVersion < 21) {
     await withExclusiveTransaction(db, async (db) => {
       await addColumnIfMissing(db, 'food_catalog_cache', 'metadata_json', "TEXT NOT NULL DEFAULT '{}'");
-      const foodNow = new Date().toISOString();
-      for (const food of SINGAPORE_FOOD_ESTIMATES) {
-        await db.runAsync(
-          `INSERT OR IGNORE INTO food_catalog_cache (
-            id, name, brand, serving_quantity, serving_unit, calories_kcal,
-            protein_g, carbohydrate_g, fat_g, fibre_g, source, source_ref,
-            metadata_json, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'sg_estimate', ?, ?, ?)`,
-          [
-            food.id, food.name, food.brand, food.servingQuantity, food.servingUnit,
-            food.caloriesKcal, food.proteinG, food.carbohydrateG, food.fatG,
-            food.fibreG, food.sourceRef, JSON.stringify({
-              method: 'recipe-derived estimate',
-              source: 'USDA FoodData Central (CC0 1.0)',
-              ingredients: food.ingredients,
-            }), foodNow,
-          ],
-        );
-      }
       await db.execAsync('PRAGMA user_version = 21;');
     });
   }
+  await seedMissingSingaporeFoods(db);
+}
+
+// Catalogue releases are independent of schema versions. Existing devices need
+// additions too; never replace a cached row or a user's logged nutrition snapshot.
+async function seedMissingSingaporeFoods(db: SQLiteDatabase): Promise<void> {
+  const rows = await db.getAllAsync<{ id: string }>(
+    "SELECT id FROM food_catalog_cache WHERE source = 'sg_estimate'",
+  );
+  const existing = new Set(rows.map((row) => row.id));
+  const missing = SINGAPORE_FOOD_ESTIMATES.filter((food) => !existing.has(food.id));
+  if (!missing.length) return;
+  await withExclusiveTransaction(db, async (transactionDb) => {
+    const now = new Date().toISOString();
+    for (const food of missing) {
+      await transactionDb.runAsync(
+        `INSERT OR IGNORE INTO food_catalog_cache (
+          id, name, brand, serving_quantity, serving_unit, calories_kcal,
+          protein_g, carbohydrate_g, fat_g, fibre_g, source, source_ref,
+          metadata_json, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'sg_estimate', ?, ?, ?)`,
+        [food.id, food.name, food.brand, food.servingQuantity, food.servingUnit,
+          food.caloriesKcal, food.proteinG, food.carbohydrateG, food.fatG,
+          food.fibreG, food.sourceRef, JSON.stringify({
+            method: 'recipe-derived estimate',
+            source: 'USDA FoodData Central (CC0 1.0)',
+            ingredients: food.ingredients,
+          }), now],
+      );
+    }
+  });
 }

@@ -80,11 +80,17 @@ export {
   getLatestFoodCopyMeal,
   listDailyFoodItems,
   listRecentFoodCopyDays,
+  moveDailyFoodItem,
   removeDailyFoodItem,
+  restoreDailyFoodItem,
+  undoDailyFoodMove,
   undoFoodCopy,
   type DailyFoodItem,
+  type DailyFoodMove,
+  type DailyFoodRemoval,
   type FoodCopyDay,
   type FoodCopyMeal,
+  type PreviousFoodCopyMeal,
 } from './daily-food';
 export {
   deleteMeal,

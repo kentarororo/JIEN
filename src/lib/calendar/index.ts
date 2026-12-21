@@ -1,4 +1,5 @@
 import { toLocalDateKey } from '../time.ts';
+import type { CalendarDayActivity } from '../db/types.ts';
 
 export type MonthCell = {
   date: Date;
@@ -68,4 +69,35 @@ export function calendarSelectionForDate(dateKey: string): { month: Date; dateKe
     month: new Date(year, monthIndex, 1),
     dateKey: toLocalDateKey(date),
   };
+}
+
+type DayActivityCounts = Pick<CalendarDayActivity, 'workoutCount' | 'plannedWorkoutCount' | 'workingSetCount' | 'mealCount' | 'bodyMeasurementCount' | 'sleepLogCount' | 'caloriesKcal'>;
+
+function count(value: number, singular: string, plural = `${singular}s`): string {
+  return `${value} ${value === 1 ? singular : plural}`;
+}
+
+/** The day sheet's summary line: "1 completed · 0 planned · 1 training set · 1 meal · …" (#212). */
+export function daySummaryText(day: DayActivityCounts, cardioCount = 0): string {
+  return [
+    `${day.workoutCount} completed`,
+    `${day.plannedWorkoutCount} planned`,
+    count(day.workingSetCount, 'training set'),
+    count(day.mealCount, 'meal'),
+    count(day.bodyMeasurementCount, 'body log'),
+    count(day.sleepLogCount, 'sleep log'),
+    `${Math.round(day.caloriesKcal)} kcal`,
+    ...(cardioCount ? [`${cardioCount} cardio`] : []),
+  ].join(' · ');
+}
+
+/** What a screen reader hears for a calendar day with records. */
+export function dayAccessibilityText(day: DayActivityCounts): string {
+  return [
+    count(day.workoutCount, 'completed workout'),
+    count(day.plannedWorkoutCount, 'planned workout'),
+    count(day.mealCount, 'meal'),
+    count(day.bodyMeasurementCount, 'body measurement'),
+    count(day.sleepLogCount, 'sleep log'),
+  ].join(', ');
 }
