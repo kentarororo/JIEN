@@ -194,6 +194,7 @@ test('live workout summary matches the save boundary without inventing work', ()
     completedSetCount: 2,
     untickedSetCount: 0,
     needsAttentionCount: 2,
+    unsavableUntickedCount: 0,
     blankSetCount: 1,
     work: 640,
   });
