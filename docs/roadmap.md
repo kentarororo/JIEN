@@ -1,10 +1,39 @@
-# JIEN rollout roadmap
+# JIEN roadmap
 
-JIEN remains a lifting-first, local-first training and nutrition product. Milestones
-close one complete user loop at a time; new activity types do not enter the product
-until their measurements and progression rules are explicit.
+## Launch: Sunday 27 December 2026
+Ken's goal (21 Dec): a polished, production-ready workout and food tracker that can
+stand next to MacroFactor and the top-10 App Store fitness apps, launched publicly on
+the web this Sunday. Big pushes every day. Store submission (iOS, Android) follows the
+web launch. Live board: issue #292.
 
-## Status at a glance — 1 November 2026 (queue refreshed 9 December)
+### Daily pushes
+| Day | Big push |
+|---|---|
+| Mon 21 | Clear the backlog: merge every passed PR, premium shell and food hero live |
+| Tue 22 | Both S1s (#78 workout won't save, #117 AI guidance) and finish the premium screens |
+| Wed 23 | Food logging at MacroFactor speed: search, recents, quick add, Singapore foods, barcode |
+| Thu 24 | Workout logging: no "tick every set" step, rest timer, history and progress that feel premium |
+| Fri 25 | Onboarding, first run, empty states, one consistent design across every screen |
+| Sat 26 | Launch basics: landing page, privacy and PDPA consent, account deletion, error monitoring, speed, install to home screen |
+| Sun 27 | Release candidate, full persona week in a day, go/no-go |
+
+### Launch gate
+- No open `launch-blocker` or S1 issues
+- All three personas (`docs/qa/personas.md`) complete a full food day and a full workout on the live app with no blocker
+- Every screen passes the design-system check at 390px and desktop width
+- Sign-in, sync and restore work across two devices
+- Privacy notice, PDPA consent, "not medical advice" disclaimer and account deletion are live
+- A landing page explains JIEN in one screen
+- Error monitoring is on, with no new crash in the last 24 hours
+
+### Queue order (every agent)
+1. Your PRs with a CHANGES verdict or a merge conflict
+2. `push:today`
+3. `launch-blocker`
+4. Persona findings (`from:persona`), S1 first
+5. The rest of the `agent:codex` queue, premium first
+
+## Milestone status (carried over) — 1 November 2026 (queue refreshed 9 December)
 
 Every milestone carries exactly one status. Move it up only when the evidence exists.
 
@@ -44,49 +73,7 @@ Every milestone carries exactly one status. Move it up only when the evidence ex
 
 Nothing is Phone-tested yet, so nothing is Beta-ready.
 
-### Next up — 9 December 2026
-
-Agents work this list top to bottom (see "Keeping the queue moving" in `AGENTS.md`).
-Nothing merged between 10 November and 9 December; this list restarts the queue.
-
-**Waiting on Ken (passed testing, Ken merges)**
-1. PR #149 (#120) — tester sign-in at `/qa-sign-in`, then the 5-minute Supabase setup in `docs/qa-sign-in.md`. Unblocks Grok on the live app.
-2. PR #83 (#45) — weigh-in shortcut on Today (taste)
-3. PR #48 (#21) — Singapore food starter set (taste: eyeball the dataset)
-4. PR #46 (#20) — import from Hevy or Strong (new dependency)
-5. PR #42 (#14) — recipes (migration: apply it in Supabase first)
-6. PR #106 — design direction; PR #131 is superseded by this list
-
-**Claude (cloud, three runs a day)**
-1. Back-up verdicts on PRs waiting 24 h for Grok
-2. Most severe unclaimed bugs it can finish in one run, starting with the S2s: #146, #127, #129, #69, #94, #125, #73, #119, #124
-
-**Codex**
-1. #78 [S1] — a fully filled workout won't save. Grok's failing test is PR #122; build the fix on that branch.
-2. #117 [S1] — AI guidance not working on the live app
-3. PR #93 (#53 Google Sheets export), PR #92 (#52 supersets), PR #90 (#58 in-app feedback) — fix Grok's CHANGES findings and bring `main` in
-4. #121 — Singapore food coverage (after PR #48 merges)
-5. #118 — exercise measurement types (time, distance, reps-only)
-6. UI batch from the audit: #61–#67
-
-**Grok (Ken's desktop)**
-1. Once PR #149 is set up: daily live-app runs as the three personas (#38), on the real app, not the local harness
-2. Nightly browser run: refresh the one stale screenshot (`training-history-390`, red since 10 Nov) with `pnpm e2e:web:update` for that spec, check the image, commit (#123)
-3. Test every `needs-test` PR; tag each verdict easy or taste
-
-## Road to daily driver
-
-Goal: JIEN replaces a workout logger (Hevy/Strong) and MacroFactor for Ken, used every
-day on his phone. Four gates, in order:
-
-1. **On the phone** (#18, #24): installable and offline, so every day of use is a test.
-2. **Switch in a day** (#20, #23): history comes across, so nothing is lost by moving.
-3. **MacroFactor parity** (#19, #14, #21): trend weight, expenditure, weekly check-in,
-   recipes and Singapore food that is fast to log.
-4. **Lifter parity** (#22): progress charts, on top of the existing volume engine.
-
-Validation: Grok's nightly daily-driver journey (#25) plus Ken's own daily use. Bugs
-Ken hits go to Claude as one line each and become issues.
+## Background
 
 ## October follow-up: food-photo trust
 

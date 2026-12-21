@@ -44,6 +44,7 @@ export function GlobalTabBar() {
               accessibilityRole="tab"
               accessibilityState={{ selected: active }}
               accessibilityLabel={item.label}
+              nativeID={`jien-tab-${item.label}`}
               onPress={() => router.navigate(item.href as Href)}
               onFocus={() => setFocusedHref(item.href)}
               onBlur={() => setFocusedHref((current) => current === item.href ? null : current)}

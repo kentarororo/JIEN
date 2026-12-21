@@ -91,9 +91,14 @@ export function recommendNextSession(input: {
     approach: 'repeat', code: 'high_effort',
     reason: 'At least one main set exceeded RPE 9. Keep the targets without an increase cue.',
   };
-  if (mainSets.some((set) => set.rpe == null || !Number.isFinite(set.rpe) || set.rpe < 1 || set.rpe > 10)) return {
+  const withoutEffort = mainSets.filter((set) => set.rpe == null || !Number.isFinite(set.rpe) || set.rpe < 1 || set.rpe > 10);
+  if (withoutEffort.length) return {
     approach: 'repeat', code: 'missing_effort',
-    reason: 'Some main sets have no valid effort rating. Repeat as a starting point and record fresh RPE next time; the session check-in does not replace it.',
+    // RPE is optional, so leaving it blank is correct input: say what that means for
+    // suggestions and explain RPE once, without implying the sets are wrong (#126).
+    reason: `${withoutEffort.length === mainSets.length ? 'Saved without RPE' : 'Some sets were saved without RPE'}, which is optional. `
+      + 'Without it, no increase is suggested, so repeat these weights and reps next time. '
+      + 'For increase suggestions, add RPE: how hard a set felt, from 1 to 10, where 10 means no reps left.',
   };
   const plans = [...grouped.values()].map((sets) => buildSetProgressionPlan({
     sets, repMin: sets[0]!.targetRepMin, repMax: sets[0]!.targetRepMax,

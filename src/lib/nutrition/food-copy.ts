@@ -1,4 +1,4 @@
-import { localTimestampForDate } from '../time.ts';
+import { formatShortDate, formatTime, localTimestampForDate, shiftLocalDateKey } from '../time.ts';
 import type { MealType, SaveMealInput } from '../db/types.ts';
 
 export type FoodCopyRow = {
@@ -52,4 +52,87 @@ export function buildFoodCopyMeals(
         })),
     };
   });
+}
+
+export type FoodAgainSource = {
+  name: string;
+  quantity: number;
+  unit: string;
+  caloriesKcal: number;
+  proteinG: number;
+  carbohydrateG: number;
+  fatG: number;
+  fibreG: number | null;
+};
+
+/**
+ * One logged food as a new entry of its own on the target day, for Log again from a food row
+ * (#142). Only this food is copied, never the rest of its meal. The time is now, so the copy
+ * lands where it was eaten, and it is a manual log like every other copy.
+ */
+export function buildFoodAgainMeal(food: FoodAgainSource, targetDate: string, now = new Date()): SaveMealInput {
+  const numbers = [food.quantity, food.caloriesKcal, food.proteinG, food.carbohydrateG, food.fatG];
+  if (!(food.quantity > 0) || numbers.some((value) => !Number.isFinite(value) || value < 0)
+    || (food.fibreG != null && (!Number.isFinite(food.fibreG) || food.fibreG < 0))) {
+    throw new Error('Enter a portion above 0, like 1.5 or 0.5.');
+  }
+  return {
+    name: food.name,
+    type: 'other',
+    eatenAt: localTimestampForDate(targetDate, now),
+    items: [{
+      name: food.name,
+      quantity: food.quantity,
+      unit: food.unit,
+      caloriesKcal: food.caloriesKcal,
+      proteinG: food.proteinG,
+      carbohydrateG: food.carbohydrateG,
+      fatG: food.fatG,
+      fibreG: food.fibreG,
+      source: 'manual',
+      confidence: null,
+    }],
+  };
+}
+
+const MEAL_TYPE_NAMES: Partial<Record<MealType, string>> = {
+  breakfast: 'Breakfast', lunch: 'Lunch', dinner: 'Dinner', snack: 'Snack',
+};
+
+/**
+ * Names the meal Copy previous meal will copy, so the person sees it before the tap
+ * (#97): "Breakfast, today at 8:12 am · 2 foods, 540 kcal". `source` is the same meal
+ * for the "copied from" message.
+ */
+export function describePreviousFoodCopyMeal(
+  meal: { name: string; type: MealType | null; eatenAt: string; eatenOn: string; itemCount: number; caloriesKcal: number },
+  today: string,
+  format: { time: (iso: string) => string; date: (iso: string) => string } = { time: formatTime, date: formatShortDate },
+): { line: string; source: string } {
+  const typed = meal.type ? MEAL_TYPE_NAMES[meal.type] : undefined;
+  const name = meal.name.trim();
+  const what = typed ?? (name ? (name.length > 40 ? `${name.slice(0, 39).trimEnd()}…` : name) : 'Meal');
+  const day = meal.eatenOn === today
+    ? 'today'
+    : meal.eatenOn === shiftLocalDateKey(today, -1)
+      ? 'yesterday'
+      : format.date(`${meal.eatenOn}T12:00:00`);
+  const when = `${day} at ${format.time(meal.eatenAt)}`;
+  const foods = `${meal.itemCount} food${meal.itemCount === 1 ? '' : 's'}`;
+  const kcal = `${Math.round(meal.caloriesKcal).toLocaleString('en-GB')} kcal`;
+  return {
+    line: `Previous meal: ${what}, ${when} · ${foods}, ${kcal}`,
+    source: `${typed ? what.toLowerCase() : what}, ${when}`,
+  };
+}
+
+/**
+ * The line under the Copy food buttons when part of the card can't be used. Only
+ * says there is nothing to copy when nothing on the card works (#102).
+ */
+export function foodCopyEmptyMessage(hasEarlierDays: boolean, hasPreviousMeal: boolean): string | null {
+  if (hasEarlierDays) return null;
+  return hasPreviousMeal
+    ? 'No earlier days to copy yet. Copy previous meal works with meals from this day.'
+    : 'No earlier food is available to copy.';
 }
