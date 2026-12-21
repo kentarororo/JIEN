@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { dayRouteParams, historicalDateKey, lastNightDateKey, loggingDayLabel, localTimestampForDate, localTimestampForDateAndTime, mealTimestampForDate, shiftLocalDateKey, toLocalDateKey, weekdayDateLabel } from './time.ts';
+import { dayRouteParams, historicalDateKey, lastNightDateKey, lastNightOfferDate, loggingDayLabel, localTimestampForDate, localTimestampForDateAndTime, mealTimestampForDate, shiftLocalDateKey, toLocalDateKey, weekdayDateLabel } from './time.ts';
 
 test('creates a local timestamp on the selected calendar day', () => {
   const timestamp = localTimestampForDate('2026-07-12', new Date(2026, 7, 14, 18, 25, 30));
@@ -103,4 +103,14 @@ test('a date key reads as weekday, day and month', () => {
   assert.equal(weekdayDateLabel('2026-12-17'), 'Thu 17 Dec');
   assert.equal(weekdayDateLabel('2026-02-30'), null);
   assert.equal(weekdayDateLabel('last night'), null);
+});
+
+test('Add food opened from the Food tab for today still offers last night (#88)', () => {
+  // The Food tab sends today's date in the route; opening with no date is the same.
+  assert.equal(lastNightOfferDate('2026-12-22', '2026-12-22', '2026-12-21'), '2026-12-21');
+  assert.equal(lastNightOfferDate(undefined, '2026-12-22', '2026-12-21'), '2026-12-21');
+  // Opened for another day, or outside the small hours: no offer.
+  assert.equal(lastNightOfferDate('2026-12-20', '2026-12-22', '2026-12-21'), null);
+  assert.equal(lastNightOfferDate('2026-12-21', '2026-12-22', '2026-12-21'), null);
+  assert.equal(lastNightOfferDate('2026-12-22', '2026-12-22', null), null);
 });

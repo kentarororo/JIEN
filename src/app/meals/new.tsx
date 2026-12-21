@@ -48,7 +48,7 @@ import {
 import { checkPortion } from '@/lib/nutrition/portion-check';
 import { checkCaloriesAgainstMacros } from '@/lib/nutrition/calorie-check';
 import { radii, spacing, typography, useJienTheme } from '@/theme';
-import { dayRouteParams, formatShortDate, lastNightDateKey, loggingDayLabel, mealTimestampForDate, toLocalDateKey, weekdayDateLabel } from '@/lib/time';
+import { dayRouteParams, formatShortDate, lastNightDateKey, lastNightOfferDate, loggingDayLabel, mealTimestampForDate, toLocalDateKey, weekdayDateLabel } from '@/lib/time';
 import { MAX_WEB_MEAL_PHOTO_BASE64_LENGTH, resolveMealPhotoPickerResult } from '@/lib/media/image-picker';
 import { useJienCameraPermissions } from '@/lib/media/camera-permission';
 import {
@@ -169,8 +169,10 @@ export default function NewMealScreen() {
   const [dayChoice, setDayChoice] = useState<{ date?: string } | null>(null);
   const logDate = dayChoice ? dayChoice.date : date;
   const otherDayLabel = loggingDayLabel(logDate, todayKeyRef.current);
-  const lastNightOffer = !logDate && !dayChoice && lastNightKeyRef.current
-    ? { date: lastNightKeyRef.current, label: weekdayDateLabel(lastNightKeyRef.current) }
+  // The Food tab opens Add food with today's date in the route, so today counts as today.
+  const lastNightOfferKey = dayChoice ? null : lastNightOfferDate(logDate, todayKeyRef.current, lastNightKeyRef.current);
+  const lastNightOffer = lastNightOfferKey
+    ? { date: lastNightOfferKey, label: weekdayDateLabel(lastNightOfferKey) }
     : null;
   const draftContext = useMemo(
     () => mealDraftContext(logDate ?? todayKeyRef.current, photoJob, templateMealId),

@@ -54,6 +54,20 @@ export function lastNightDateKey(clock: Date = new Date()): string | null {
 }
 
 /**
+ * The last-night day Add food offers, if any. Add food opened for today, either with no
+ * date or with today's date (as the Food tab sends it), offers last night during the small
+ * hours. A screen opened for any other day offers nothing.
+ */
+export function lastNightOfferDate(
+  logDate: string | undefined,
+  today: string,
+  lastNightKey: string | null,
+): string | null {
+  if (!lastNightKey) return null;
+  return !logDate || logDate === today ? lastNightKey : null;
+}
+
+/**
  * When a meal for `dateKey` is saved at `clock`. Usually the clock time on that day, but
  * a meal back-filled onto last night during the small hours is stamped 23:59 that night,
  * so it sorts as the last food of the evening rather than the first food of the day
