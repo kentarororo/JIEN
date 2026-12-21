@@ -8,6 +8,8 @@ import { ActivityIndicator, Platform, Pressable, StyleSheet, View } from 'react-
 import { AppErrorBoundary } from '@/components/app-error-boundary';
 import { AppRuntime } from '@/components/app-runtime';
 import { GlobalTabBar } from '@/components/global-tab-bar';
+import { WebScreenTransition } from '@/components/motion';
+import { pressedFeedback } from '@/components/ui';
 import { OAuthCallbackCompletion } from '@/components/oauth-callback-completion';
 import { WebAuthGate } from '@/components/web-auth-gate';
 import { WebCloudHydrationGate } from '@/components/web-cloud-hydration-gate';
@@ -36,6 +38,16 @@ function AppNavigator() {
   return (
     <View style={[styles.app, { backgroundColor: colors.canvas }]}>
       <Stack
+        // Native stacks already use the platform's own push and sheet
+        // transitions; the web stack swaps instantly, so it gets the same
+        // movement here (issue 206).
+        screenLayout={Platform.OS === 'web'
+          ? ({ children, navigation, options }) => (
+            <WebScreenTransition navigation={navigation} presentation={options.presentation === 'modal' ? 'modal' : 'card'}>
+              {children}
+            </WebScreenTransition>
+          )
+          : undefined}
         screenOptions={{
           contentStyle: { backgroundColor: colors.canvas },
           headerStyle: { backgroundColor: colors.canvas },
@@ -47,7 +59,7 @@ function AppNavigator() {
               accessibilityRole="button"
               accessibilityLabel="Go back"
               onPress={() => router.back()}
-              style={({ pressed }) => [styles.headerBack, pressed && styles.headerBackPressed]}
+              style={({ pressed }) => [styles.headerBack, pressed && pressedFeedback]}
             >
               <Ionicons name="chevron-back" size={24} color={colors.text} />
             </Pressable>
@@ -166,5 +178,4 @@ const styles = StyleSheet.create({
   app: { flex: 1 },
   boot: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: themes.light.colors.canvas },
   headerBack: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-  headerBackPressed: { opacity: 0.62 },
 });
