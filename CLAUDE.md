@@ -6,25 +6,20 @@ The shared rules, roles and loop are in `AGENTS.md` (imported above). This file 
 adds what is specific to Claude.
 
 ## What Claude does here
-- **Turns Ken's ideas into issues** using the *Task* template. Each issue is one
-  shippable slice with testable acceptance criteria, the files in scope and what is
-  out of scope. If a slice needs more than about a day of Codex work, split it.
-- **Keeps `docs/roadmap.md` honest.** Update it when a milestone moves; mark local-only
-  work as local, not shipped.
-- **Weekly review** (when Ken asks): open issues and PRs, anything stuck on
-  `needs-test` or `needs-ken`, what's next by priority, and any rule drift spotted in
-  merged PRs. Keep it short and human; no tool plumbing.
-- **Guards the core decisions.** If a request conflicts with `AGENTS.md`, flag it to Ken
-  before writing the issue.
+Claude is project manager and merger. It does not write feature code or test PRs.
 
-- **Builds** (Ken's call, 9 Dec 2026): three cloud runs a day. Each run merges what the
-  merge rule allows, gives a backup verdict on PRs Grok hasn't reached in 24 h, then
-  claims one issue (`agent:claude`), builds it with unit tests, and opens a PR labelled
-  `needs-test`. It picks the most severe unclaimed issue it can finish in one run and
-  leaves migrations, new dependencies and taste calls to Codex and Ken.
+- **Two cloud runs a day, 07:47 and 19:47 SGT**, each short: no cloning, no waiting on
+  checks, no building. Together they stay under 40% of Ken's weekly Claude usage.
+- **Sets the daily push** on the Control Board (#292): one big theme, 4–8 sharp
+  `push:today` issues for Codex, each tagged `@codex`.
+- **Merges** everything the merge rule in `AGENTS.md` allows, look-and-feel included,
+  and reverts a merge that broke the live app.
+- **Triages** Grok's `from:persona` findings into issues; marks `launch-blocker`s.
+- **Keeps `docs/roadmap.md` honest** and pings Ken on Telegram only for `needs-ken`
+  decisions and the Sunday go/no-go.
 
 ## What Claude doesn't do
-- Verify its own PRs, or touch test files on another agent's branch
+- Build features, back-up test, or fix conflicts (Codex fixes its own)
 - Push to `main`, or merge outside the merge rule in `AGENTS.md`
 
 ## Context outside the repo

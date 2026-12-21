@@ -50,7 +50,10 @@ import {
   getLatestFoodCopyMeal,
   listDailyFoodItems,
   listRecentFoodCopyDays,
+  moveDailyFoodItem,
   removeDailyFoodItem,
+  restoreDailyFoodItem,
+  undoDailyFoodMove,
   undoFoodCopy,
 } from './daily-food.ts';
 import { getWellnessHubSummary } from './wellness.ts';
@@ -233,7 +236,166 @@ test('daily food items preserve meal history, isolate edits and atomically sync 
     await saveMeal(db, { name: 'Replacement meal', type: 'other', eatenAt: new Date(2026, 0, 2, 18).toISOString(), items: [food] });
     assert.equal((await getDailyNutrition(db, '2026-01-02')).dayState, 'complete', 'adding food back restores the retained Complete state');
     assert.equal((await listDailyFoodItems(db, '2026-01-01')).length, 1, 'other days remain intact');
+    // #144: a title built from the foods drops the one removed; the outbox carries the new title.
+    const autoNamed = await saveMeal(db, { name: 'Kaya toast, Kopi C', type: 'breakfast', eatenAt: new Date(2026, 0, 3, 8).toISOString(),
+      items: [{ ...food, name: 'Kaya toast' }, { ...food, name: 'Kopi C' }] });
+    const kopi = (await listDailyFoodItems(db, '2026-01-03')).find((item) => item.name === 'Kopi C')!;
+    await removeDailyFoodItem(db, kopi.id);
+    assert.equal((await getMealDetail(db, autoNamed))?.name, 'Kaya toast');
+    assert.equal((await queue(autoNamed)).name, 'Kaya toast');
+    assert.equal((await queue(autoNamed)).deleted_at, null);
     await assert.rejects(changeDailyFoodPortion(db, rice!.id, 100), /no longer/);
+  } finally { await db.closeAsync(); }
+});
+
+test('undo after removing a logged food puts back the same portion and meal, and only that removal (#85)', async () => {
+  const module = await WaSQLiteFactory({ wasmBinary: readFileSync(new URL('../../../node_modules/expo-sqlite/web/wa-sqlite/wa-sqlite.wasm', import.meta.url)) });
+  const sqlite = SQLite.Factory(module);
+  const vfs = await MemoryVFS.create('undo-remove-test', module);
+  sqlite.vfs_register(vfs, false);
+  const pointer = await sqlite.open_v2(':memory:', SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, 'undo-remove-test');
+  const db = new MainThreadMemoryDatabase(sqlite as MainThreadSQLiteApi, pointer, vfs, { done: SQLITE_DONE, row: SQLITE_ROW },
+    { save: async () => undefined, close: async () => undefined }) as unknown as SQLiteDatabase;
+  try {
+    await migrateDatabase(db);
+    const yogurt = { name: 'Greek yogurt', quantity: 250, unit: 'g', caloriesKcal: 147, proteinG: 25, carbohydrateG: 9, fatG: 1, fibreG: null, source: 'manual' as const, confidence: null };
+    const queue = async (entity: string) => JSON.parse((await db.getFirstAsync<{ payload_json: string }>('SELECT payload_json FROM sync_queue WHERE entity_id = ?', [entity]))!.payload_json);
+
+    // The issue's case: a lone yogurt entry, removed by mistake, comes back at 250 g, not the saved serving.
+    const yogurtMeal = await saveMeal(db, { name: 'Greek yogurt', type: 'other', eatenAt: new Date(2026, 0, 6, 22).toISOString(), items: [yogurt] });
+    const [logged] = await listDailyFoodItems(db, '2026-01-06');
+    const removal = await removeDailyFoodItem(db, logged!.id);
+    assert.equal(removal.mealRemoved, true, 'removing the only food empties its meal');
+    assert.equal((await getDailyNutrition(db, '2026-01-06')).totals.caloriesKcal, 0);
+    assert.equal(await restoreDailyFoodItem(db, removal), 'restored');
+    const [back] = await listDailyFoodItems(db, '2026-01-06');
+    assert.deepEqual([back?.id, back?.quantity, back?.unit, back?.caloriesKcal], [logged!.id, 250, 'g', 147], 'the same row, portion and calories come back');
+    assert.equal((await getDailyNutrition(db, '2026-01-06')).totals.caloriesKcal, 147);
+    assert.equal((await getMealDetail(db, yogurtMeal))?.name, 'Greek yogurt');
+    assert.equal((await queue(logged!.id)).deleted_at, null, 'the food sync payload is no longer a tombstone');
+    assert.equal((await queue(logged!.id)).quantity, 250);
+    assert.equal((await queue(yogurtMeal)).deleted_at, null, 'the emptied meal is restored for sync too');
+    assert.equal(await restoreDailyFoodItem(db, removal), 'already', 'a repeated Undo changes nothing');
+    assert.equal((await listDailyFoodItems(db, '2026-01-06')).length, 1);
+
+    // A food removed from a shared meal: the auto title (#144) goes back to naming it, siblings stay put.
+    const breakfast = await saveMeal(db, { name: 'Kaya toast, Kopi C', type: 'breakfast', eatenAt: new Date(2026, 0, 7, 8).toISOString(),
+      items: [{ ...yogurt, name: 'Kaya toast', quantity: 2, unit: 'slice', caloriesKcal: 300 }, { ...yogurt, name: 'Kopi C', quantity: 1, unit: 'cup', caloriesKcal: 90 }] });
+    const kopi = (await listDailyFoodItems(db, '2026-01-07')).find((item) => item.name === 'Kopi C')!;
+    const kopiRemoval = await removeDailyFoodItem(db, kopi.id);
+    assert.equal((await getMealDetail(db, breakfast))?.name, 'Kaya toast');
+    assert.equal(await restoreDailyFoodItem(db, kopiRemoval), 'restored');
+    assert.equal((await getMealDetail(db, breakfast))?.name, 'Kaya toast, Kopi C');
+    assert.equal((await queue(breakfast)).name, 'Kaya toast, Kopi C');
+    assert.equal((await getDailyNutrition(db, '2026-01-07')).totals.caloriesKcal, 390);
+
+    // A meal renamed by hand after the removal keeps its new name.
+    const kopiAgain = await removeDailyFoodItem(db, kopi.id);
+    await db.runAsync('UPDATE meals SET name = ? WHERE id = ?', ['Breakfast', breakfast]);
+    assert.equal(await restoreDailyFoodItem(db, kopiAgain), 'restored');
+    assert.equal((await getMealDetail(db, breakfast))?.name, 'Breakfast');
+
+    // Undo only reverses its own removal: a row removed again since, or a meal emptied
+    // by something else, is left alone.
+    const stale = await removeDailyFoodItem(db, kopi.id);
+    assert.equal(await restoreDailyFoodItem(db, stale), 'restored');
+    await new Promise((resolve) => setTimeout(resolve, 5)); // distinct removal timestamps
+    const latest = await removeDailyFoodItem(db, kopi.id);
+    assert.equal(await restoreDailyFoodItem(db, stale), 'changed');
+    assert.equal((await listDailyFoodItems(db, '2026-01-07')).length, 1, 'a stale Undo writes nothing');
+    const toast = (await listDailyFoodItems(db, '2026-01-07'))[0]!;
+    await removeDailyFoodItem(db, toast.id);
+    assert.equal(await restoreDailyFoodItem(db, latest), 'changed', 'a meal emptied by a later removal is not revived by an earlier Undo');
+    assert.equal((await listDailyFoodItems(db, '2026-01-07')).length, 0);
+
+    // The restore and its outbox commit together.
+    const lone = await saveMeal(db, { name: 'Banana', type: 'other', eatenAt: new Date(2026, 0, 8, 10).toISOString(), items: [{ ...yogurt, name: 'Banana', quantity: 1, unit: 'medium', caloriesKcal: 105 }] });
+    const banana = (await listDailyFoodItems(db, '2026-01-08'))[0]!;
+    const bananaRemoval = await removeDailyFoodItem(db, banana.id);
+    await db.execAsync(`CREATE TEMP TRIGGER reject_restore_outbox BEFORE UPDATE ON sync_queue
+      WHEN NEW.table_name = 'food_items' BEGIN SELECT RAISE(ABORT, 'restore queue rejected'); END;`);
+    await assert.rejects(restoreDailyFoodItem(db, bananaRemoval), /restore queue rejected/);
+    assert.equal((await listDailyFoodItems(db, '2026-01-08')).length, 0, 'a failed outbox write leaves the food removed');
+    assert.ok((await db.getFirstAsync<{ deleted_at: string | null }>('SELECT deleted_at FROM meals WHERE id = ?', [lone]))?.deleted_at, 'and its meal too');
+    await db.execAsync('DROP TRIGGER reject_restore_outbox');
+    assert.equal(await restoreDailyFoodItem(db, bananaRemoval), 'restored', 'Undo again then works');
+    assert.equal((await listDailyFoodItems(db, '2026-01-08'))[0]?.caloriesKcal, 105);
+  } finally { await db.closeAsync(); }
+});
+
+test('a logged food moves to another day with its portion, and Undo puts it back (#87)', async () => {
+  const module = await WaSQLiteFactory({ wasmBinary: readFileSync(new URL('../../../node_modules/expo-sqlite/web/wa-sqlite/wa-sqlite.wasm', import.meta.url)) });
+  const sqlite = SQLite.Factory(module);
+  const vfs = await MemoryVFS.create('move-food-test', module);
+  sqlite.vfs_register(vfs, false);
+  const pointer = await sqlite.open_v2(':memory:', SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, 'move-food-test');
+  const db = new MainThreadMemoryDatabase(sqlite as MainThreadSQLiteApi, pointer, vfs, { done: SQLITE_DONE, row: SQLITE_ROW },
+    { save: async () => undefined, close: async () => undefined }) as unknown as SQLiteDatabase;
+  try {
+    await migrateDatabase(db);
+    const noodles = { name: 'Instant noodles', quantity: 1.5, unit: 'packet', caloriesKcal: 570, proteinG: 12, carbohydrateG: 78, fatG: 22, fibreG: null, source: 'manual' as const, confidence: null };
+    const queue = async (entity: string) => JSON.parse((await db.getFirstAsync<{ payload_json: string }>('SELECT payload_json FROM sync_queue WHERE entity_id = ?', [entity]))!.payload_json);
+
+    // The issue's case: supper logged at 00:08 on Thursday belongs to Wednesday. The lone entry
+    // moves with it, same row, same 1.5 packets, same time of day.
+    const supper = await saveMeal(db, { name: 'Instant noodles', type: 'other', eatenAt: new Date(2026, 0, 8, 0, 8).toISOString(), items: [noodles] });
+    const [logged] = await listDailyFoodItems(db, '2026-01-08');
+    const move = await moveDailyFoodItem(db, logged!.id, '2026-01-07');
+    assert.equal(move.wholeMeal, true);
+    assert.equal((await listDailyFoodItems(db, '2026-01-08')).length, 0, 'gone from the wrong day');
+    const [moved] = await listDailyFoodItems(db, '2026-01-07');
+    assert.deepEqual([moved?.id, moved?.quantity, moved?.unit, moved?.caloriesKcal], [logged!.id, 1.5, 'packet', 570]);
+    assert.equal(new Date(moved!.eatenAt).getHours(), 0);
+    assert.equal(new Date(moved!.eatenAt).getMinutes(), 8);
+    assert.equal((await getDailyNutrition(db, '2026-01-07')).totals.caloriesKcal, 570);
+    assert.equal((await getDailyNutrition(db, '2026-01-08')).totals.caloriesKcal, 0);
+    assert.equal((await queue(supper)).eaten_on, '2026-01-07', 'the move syncs');
+    assert.equal(await undoDailyFoodMove(db, move), 'restored');
+    assert.equal((await listDailyFoodItems(db, '2026-01-08'))[0]?.id, logged!.id, 'Undo puts it back on Thursday');
+    assert.equal((await queue(supper)).eaten_on, '2026-01-08');
+    assert.equal(await undoDailyFoodMove(db, move), 'already', 'a repeated Undo changes nothing');
+    await assert.rejects(moveDailyFoodItem(db, logged!.id, '2026-01-08'), /already on that day/);
+    await assert.rejects(moveDailyFoodItem(db, logged!.id, '2999-01-01'), /today or an earlier day/);
+
+    // A food that shares an entry gets its own entry on the new day; the rest stay, and the
+    // auto title stops naming it (#144). Undo rejoins it and drops the new entry.
+    const breakfast = await saveMeal(db, { name: 'Kaya toast, Kopi C', type: 'breakfast', eatenAt: new Date(2026, 0, 9, 8).toISOString(),
+      items: [{ ...noodles, name: 'Kaya toast', quantity: 2, unit: 'slice', caloriesKcal: 300 }, { ...noodles, name: 'Kopi C', quantity: 1, unit: 'cup', caloriesKcal: 90 }] });
+    const kopi = (await listDailyFoodItems(db, '2026-01-09')).find((item) => item.name === 'Kopi C')!;
+    const kopiMove = await moveDailyFoodItem(db, kopi.id, '2026-01-10');
+    assert.equal(kopiMove.wholeMeal, false);
+    assert.deepEqual((await listDailyFoodItems(db, '2026-01-09')).map((item) => item.name), ['Kaya toast']);
+    const [kopiMoved] = await listDailyFoodItems(db, '2026-01-10');
+    assert.deepEqual([kopiMoved?.id, kopiMoved?.mealId, kopiMoved?.caloriesKcal], [kopi.id, kopiMove.toMealId, 90]);
+    assert.equal((await getMealDetail(db, breakfast))?.name, 'Kaya toast');
+    assert.equal((await getMealDetail(db, kopiMove.toMealId))?.name, 'Kopi C');
+    assert.equal((await queue(kopi.id)).meal_id, kopiMove.toMealId, 'the food syncs into its new entry');
+    assert.equal((await queue(kopiMove.toMealId)).eaten_on, '2026-01-10');
+    assert.equal(await undoDailyFoodMove(db, kopiMove), 'restored');
+    assert.deepEqual((await listDailyFoodItems(db, '2026-01-09')).map((item) => item.name), ['Kaya toast', 'Kopi C']);
+    assert.equal((await listDailyFoodItems(db, '2026-01-10')).length, 0);
+    assert.equal((await getMealDetail(db, breakfast))?.name, 'Kaya toast, Kopi C');
+    assert.equal((await queue(kopi.id)).meal_id, breakfast);
+    assert.ok((await queue(kopiMove.toMealId)).deleted_at, 'the emptied new entry syncs as removed');
+
+    // Undo only reverses its own move: a food moved again since stays where it is.
+    const again = await moveDailyFoodItem(db, kopi.id, '2026-01-10');
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    const onward = await moveDailyFoodItem(db, kopi.id, '2026-01-11');
+    assert.equal(await undoDailyFoodMove(db, again), 'changed');
+    assert.equal((await listDailyFoodItems(db, '2026-01-11'))[0]?.id, kopi.id, 'a stale Undo writes nothing');
+    assert.equal(await undoDailyFoodMove(db, onward), 'restored');
+    assert.equal((await listDailyFoodItems(db, '2026-01-10'))[0]?.id, kopi.id);
+
+    // The move and its outbox commit together.
+    const banana = await saveMeal(db, { name: 'Banana', type: 'other', eatenAt: new Date(2026, 0, 12, 10).toISOString(), items: [{ ...noodles, name: 'Banana', quantity: 1, unit: 'medium', caloriesKcal: 105 }] });
+    const bananaItem = (await listDailyFoodItems(db, '2026-01-12'))[0]!;
+    await db.execAsync(`CREATE TEMP TRIGGER reject_move_outbox BEFORE UPDATE ON sync_queue
+      WHEN NEW.table_name = 'meals' BEGIN SELECT RAISE(ABORT, 'move queue rejected'); END;`);
+    await assert.rejects(moveDailyFoodItem(db, bananaItem.id, '2026-01-11'), /move queue rejected/);
+    assert.equal((await listDailyFoodItems(db, '2026-01-12'))[0]?.id, bananaItem.id, 'a failed outbox write leaves the food where it was');
+    assert.equal((await getMealDetail(db, banana))?.eatenOn, '2026-01-12');
+    await db.execAsync('DROP TRIGGER reject_move_outbox');
   } finally { await db.closeAsync(); }
 });
 
@@ -443,6 +605,40 @@ test('main-thread database persists committed work and isolates delayed transact
     await database.execAsync('PRAGMA user_version = 19;');
     await migrateDatabase(database);
     assert.equal(await sgCount(), SINGAPORE_FOOD_ESTIMATES.length, 'the v21 upgrade should add the SG starter set to an existing database');
+    // Catalogue releases reach existing v21 devices without a schema bump (#121).
+    const sgRows = () => database.getAllAsync<{ id: string; calories_kcal: number; updated_at: string; last_used_at: string | null }>(
+      `SELECT id, calories_kcal, updated_at, last_used_at FROM food_catalog_cache WHERE source = 'sg_estimate' ORDER BY id`,
+    );
+    const lastSgIds = SINGAPORE_FOOD_ESTIMATES.slice(-3).map((food) => food.id);
+    const editedId = SINGAPORE_FOOD_ESTIMATES[0]!.id;
+    await database.runAsync(`UPDATE food_catalog_cache SET calories_kcal = 777, last_used_at = '2026-01-02T03:04:05.000Z' WHERE id = ?`, [editedId]);
+    const beforeRefresh = await sgRows();
+    const foodItemsBefore = (await database.getFirstAsync<{ count: number }>('SELECT COUNT(*) AS count FROM food_items'))?.count;
+    const privateFoodsBefore = (await database.getFirstAsync<{ count: number }>('SELECT COUNT(*) AS count FROM private_foods'))?.count;
+    await database.runAsync(`DELETE FROM food_catalog_cache WHERE id IN (${lastSgIds.map(() => '?').join(',')})`, lastSgIds);
+    assert.equal(await sgCount(), SINGAPORE_FOOD_ESTIMATES.length - 3);
+    // A failed insert rolls every addition back, then the next startup retries.
+    await database.execAsync(`CREATE TEMP TRIGGER reject_sg_refresh BEFORE INSERT ON food_catalog_cache
+      WHEN NEW.id = '${lastSgIds[2]}' BEGIN SELECT RAISE(ABORT, 'forced SG refresh failure'); END;`);
+    await assert.rejects(() => migrateDatabase(database), /forced SG refresh failure/);
+    assert.equal(await sgCount(), SINGAPORE_FOOD_ESTIMATES.length - 3, 'a failed refresh leaves no partial additions');
+    await database.execAsync('DROP TRIGGER reject_sg_refresh;');
+    await migrateDatabase(database);
+    assert.equal(await sgCount(), SINGAPORE_FOOD_ESTIMATES.length, 'the next startup restores the missing foods');
+    assert.deepEqual(
+      (await sgRows()).filter((row) => !lastSgIds.includes(row.id)),
+      beforeRefresh.filter((row) => !lastSgIds.includes(row.id)),
+      'existing rows keep their nutrition edits, usage timestamps and updated_at',
+    );
+    const editedRow = (await sgRows()).find((row) => row.id === editedId);
+    assert.equal(editedRow?.calories_kcal, 777, 'a refresh never overwrites an edited estimate');
+    const afterRefresh = await sgRows();
+    await migrateDatabase(database);
+    assert.deepEqual(await sgRows(), afterRefresh, 'repeated startup changes nothing');
+    assert.equal((await database.getFirstAsync<{ count: number }>('SELECT COUNT(*) AS count FROM food_items'))?.count, foodItemsBefore, 'logged meal snapshots are untouched');
+    assert.equal((await database.getFirstAsync<{ count: number }>('SELECT COUNT(*) AS count FROM private_foods'))?.count, privateFoodsBefore, 'private foods are untouched');
+    await database.runAsync(`UPDATE food_catalog_cache SET calories_kcal = ?, last_used_at = NULL WHERE id = ?`,
+      [SINGAPORE_FOOD_ESTIMATES[0]!.caloriesKcal, editedId]);
     const chickenRiceMeta = await database.getFirstAsync<{ metadata_json: string; brand: string }>(
       `SELECT metadata_json, brand FROM food_catalog_cache WHERE id = 'sg-estimate-chicken-rice-steamed'`,
     );
@@ -477,6 +673,35 @@ test('main-thread database persists committed work and isolates delayed transact
     assert.ok(eggResults.slice(1).some((item) => item.source === 'sg_estimate'), 'SG egg dishes still follow');
     const chickenResults = await searchLocalFoodCatalog(database, 'chicken', 12);
     assert.equal(chickenResults[0]?.name, 'Chicken breast, cooked', 'chicken finds the plain staple first');
+    // Provider-cache growth must not push catalogue or private foods past an SQL row limit (#121).
+    const fillerStamp = new Date().toISOString();
+    for (let index = 0; index < 1100; index += 1) {
+      await database.runAsync(
+        `INSERT INTO food_catalog_cache (id, name, serving_quantity, serving_unit, calories_kcal,
+          protein_g, carbohydrate_g, fat_g, fibre_g, source, source_ref, updated_at)
+         VALUES (?, ?, 100, 'g', 100, 5, 10, 3, NULL, 'open_food_facts', ?, ?)`,
+        [`filler-${index}`, `Filler cache food ${index}`, `filler-${index}`, fillerStamp],
+      );
+    }
+    await database.runAsync(
+      `INSERT INTO food_catalog_cache (id, name, serving_quantity, serving_unit, calories_kcal,
+        protein_g, carbohydrate_g, fat_g, fibre_g, source, source_ref, updated_at)
+       VALUES ('late-cache-target', 'Zanzibar lateglow stew', 100, 'g', 120, 6, 12, 4, NULL, 'open_food_facts', 'late-1', ?)`,
+      [fillerStamp],
+    );
+    const latePrivate = await savePrivateFood(database, {
+      id: 'late-private-target', name: 'Quillfeather private bowl', brand: null, barcode: null,
+      servingQuantity: 1, servingUnit: 'bowl', caloriesKcal: 300, proteinG: 20, carbohydrateG: 30, fatG: 9, fibreG: 3,
+    });
+    assert.equal((await searchLocalFoodCatalog(database, 'zanzibar lateglow'))[0]?.id, 'late-cache-target', 'a cache row beyond 500 is still searchable');
+    assert.equal((await searchLocalFoodCatalog(database, 'quillfeather'))[0]?.id, latePrivate.id, 'a private food beyond 500 catalogue rows is still searchable');
+    const lateChickenRice = await searchLocalFoodCatalog(database, 'chicken rice', 12);
+    assert.equal(lateChickenRice[0]?.source, 'sg_estimate', 'SG estimates still rank first with a large cache');
+    assert.deepEqual(await searchLocalFoodCatalog(database, 'qzxvjk no such food'), [], 'no-match still returns nothing');
+    assert.deepEqual(await searchLocalFoodCatalog(database, 'z'), [], 'one character still returns nothing');
+    await database.runAsync(`DELETE FROM food_catalog_cache WHERE id LIKE 'filler-%' OR id = 'late-cache-target'`);
+    await database.runAsync(`DELETE FROM private_foods WHERE catalog_id = ?`, [latePrivate.id]);
+    await database.runAsync(`DELETE FROM sync_queue WHERE table_name = 'private_foods' AND payload_json LIKE '%Quillfeather%'`);
     assert.equal(exerciseTargetsNeedReview({ primaryMuscleGroup: 'arms', secondaryMuscleGroups: [] }), true);
     assert.equal(exerciseTargetsNeedReview({ primaryMuscleGroup: 'biceps', secondaryMuscleGroups: ['forearms'] }), false);
 

@@ -45,3 +45,6 @@ supabase/.temp/
 
 # Vercel project link and local deployment environment
 .vercel/
+
+# JIEN agent runs (scripts/agents)
+jien-agents/
