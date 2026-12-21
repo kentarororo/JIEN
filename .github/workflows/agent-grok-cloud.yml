@@ -1,0 +1,73 @@
+# Grok in the cloud: a backup for when Ken's PC is off. Off until Ken turns it on.
+# Turn on: repo variable GROK_CLOUD = on, plus secrets XAI_API_KEY (billed per use by
+# xAI, separate from a SuperGrok subscription), AGENT_GH_TOKEN (fine-grained token for
+# this repo: contents, issues, pull requests read/write), JIEN_QA_EMAIL, JIEN_QA_PASSWORD.
+# It only runs when Grok hasn't run anywhere in the last 3 hours, and shares pacing with
+# the PC runs (scripts/agents/pace.mjs). See docs/agents/autonomous-loop.md.
+name: Grok (cloud)
+
+on:
+  schedule:
+    - cron: '45 1-15/2 * * *'   # test runs, about every 2 h, 09:45-23:45 SGT
+    - cron: '0 4,9,14 * * *'    # persona runs, 12:00, 17:00, 22:00 SGT
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: grok-test or grok-persona
+        default: grok-test
+
+concurrency:
+  group: grok-cloud
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  grok:
+    if: vars.GROK_CLOUD == 'on' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 110
+    env:
+      GH_TOKEN: ${{ secrets.AGENT_GH_TOKEN }}
+      XAI_API_KEY: ${{ secrets.XAI_API_KEY }}
+      JIEN_QA_EMAIL: ${{ secrets.JIEN_QA_EMAIL }}
+      JIEN_QA_PASSWORD: ${{ secrets.JIEN_QA_PASSWORD }}
+      MODE: ${{ github.event.inputs.mode || (github.event.schedule == '0 4,9,14 * * *' && 'grok-persona' || 'grok-test') }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.AGENT_GH_TOKEN }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Pacing
+        id: pace
+        run: |
+          set +e
+          node scripts/agents/pace.mjs check grok --fallback-hours 3
+          echo "code=$?" >> "$GITHUB_OUTPUT"
+      - name: Set up tools
+        if: steps.pace.outputs.code == '0'
+        run: |
+          corepack enable
+          pnpm install --frozen-lockfile
+          curl -fsSL https://x.ai/cli/install.sh | bash
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          git config user.name "Grok (JIEN tester)"
+          git config user.email "kentarororo@users.noreply.github.com"
+      - name: Run Grok
+        if: steps.pace.outputs.code == '0'
+        id: run
+        run: |
+          set +e
+          grok --no-auto-update --always-approve --output-format plain \
+            -p "Read docs/agents/runs/$MODE.md and follow it exactly. AGENTS.md is the rulebook." > grok.log 2>&1
+          code=$?
+          tail -c 4000 grok.log
+          if grep -qiE 'usage limit|rate limit|hit your limit|quota|insufficient credits' grok.log; then echo "result=limit" >> "$GITHUB_OUTPUT"
+          elif [ $code -ne 0 ]; then echo "result=fail" >> "$GITHUB_OUTPUT"
+          else echo "result=ok" >> "$GITHUB_OUTPUT"; fi
+      - name: Record
+        if: always() && steps.pace.outputs.code == '0'
+        run: node scripts/agents/pace.mjs record grok "${{ steps.run.outputs.result || 'fail' }}" --where cloud

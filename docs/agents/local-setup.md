@@ -48,6 +48,11 @@ Both read `AGENTS.md` automatically. Nothing else to configure.
 3. From the repo root, run `eas build -p android --profile preview`.
 4. When the build finishes, open its APK link on the Android phone, allow installs from that browser when prompted, and tap **Install**.
 
+## Scheduled runs
+The autonomous Codex and Grok schedules are set up by `scripts/agents/install.ps1`; see
+`docs/agents/autonomous-loop.md`.
+
 ## Install log
 Add a dated line whenever something is installed or removed.
 - 2026-10-18: setup planned (GitHub CLI, Codex CLI, Grok Build)
+- 2026-12-21: autonomous schedules added (scripts/agents/install.ps1)
