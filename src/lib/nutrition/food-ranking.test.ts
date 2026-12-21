@@ -100,6 +100,17 @@ test('kopi and teh sugar variants rank their exact variant first (#121)', () => 
   assert.equal(sgTop('teh si siew dai', 1)[0], 'Teh C siew dai');
 });
 
+test('spaced fishball, meepok and prata telur find the bundled dish (#121, PR #246)', () => {
+  for (const query of ['fish ball', 'fish ball noodle', 'fish ball noodles', 'Fish-Ball Noodles!', 'fishball noodle']) {
+    assert.deepEqual(sgTop(query, 2), ['Fishball noodles, dry', 'Fishball noodles, soup'], `"${query}" should find Fishball noodles first`);
+  }
+  assert.deepEqual(sgTop('meepok', 2), ['Mee pok, dry', 'Mee pok, soup']);
+  assert.equal(sgTop('prata telur', 1)[0], 'Roti prata, egg');
+  const egg = sgCatalog.find((food) => food.name === 'Roti prata, egg');
+  assert.equal(rankFoodCandidates(sgCatalog, 'prata telur', 1)[0], egg, 'the alias returns the cached row itself, nutrition untouched');
+  assert.ok(!sgTop('fishball mee pok', 10).some((name) => name.startsWith('Mee pok')), 'fishball mee pok must not silently pick the pork Mee pok recipe');
+});
+
 test('reported SG name variants find the bundled dish first (#121, PR #243)', () => {
   for (const query of ['chwee keuh', 'chui kueh', 'water rice cake']) {
     assert.equal(sgTop(query, 1)[0], 'Chwee kueh', `"${query}" should find Chwee kueh first`);
