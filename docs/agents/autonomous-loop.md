@@ -11,7 +11,8 @@ How Claude, Codex and Grok run JIEN without Ken. Rules: `AGENTS.md`. Board: issu
 | Codex | Codex cloud | When Claude tags `@codex` on a `push:today` issue | The issue itself, plus `AGENTS.md` |
 | Grok | Ken's PC | About every 2 h, 08:45–01:45 | `docs/agents/runs/grok-test.md` |
 | Grok | Ken's PC | 12:00, 17:00, 22:00 | `docs/agents/runs/grok-persona.md` |
-| Grok | GitHub Actions (optional) | Only when Grok hasn't run for 3 h | Same two prompts |
+| Grok | Grok Bot (cloud computer, routines) | Tests about every 2 h; synthetic users 12:00, 17:00, 22:00 | Same two prompts |
+| Grok | GitHub Actions (optional, per-use API key) | Only when Grok hasn't run for 3 h | Same two prompts |
 
 ## Pacing
 Codex and Grok aim for about 90% of their weekly limits, spread evenly until their

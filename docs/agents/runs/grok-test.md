@@ -7,8 +7,9 @@ JIEN launches publicly on **Sunday 27 December 2026**. Judge every change as a p
 user comparing it with MacroFactor and the top App Store fitness apps.
 
 ## Every run
-1. You start on a clean checkout of `main`. Run `pnpm install --frozen-lockfile` if
-   `node_modules` is missing.
+1. Work from a fresh checkout of `main` (on Grok Bot's cloud computer: clone
+   `https://github.com/kentarororo/JIEN` once, then `git pull` each run). Run
+   `pnpm install --frozen-lockfile` if `node_modules` is missing.
 2. **Smoke-test the live app first** (`https://jien-coral.vercel.app`): it loads, a QA
    account can sign in through `/qa-sign-in` (email and password in the environment
    variables `JIEN_QA_EMAIL` and `JIEN_QA_PASSWORD`; never print or commit them), and you
