@@ -42,6 +42,7 @@ import {
 import { exerciseEquipmentLabel, filterExerciseCatalog } from '@/lib/training/exercise-catalog';
 import { hasStoredJointConsideration } from '@/lib/planning/workout-plan';
 import { liveSetTarget, type LiveSetTarget } from '@/lib/progression/live-set-target';
+import { checkSetLoad, type LoadCheck } from '@/lib/training/load-check';
 import { isSessionApproach } from '@/lib/planning/session-approach';
 import { radii, spacing, typography, useJienTheme } from '@/theme';
 import { formatShortDate, localTimestampForDate, toLocalDateKey } from '@/lib/time';
@@ -52,10 +53,15 @@ import {
   prefillWorkoutSetFromHistory,
   isSavableWorkoutSet,
   parseWorkoutDraft,
+  removeSetLabel,
   resolveUntickedSets,
   legacyWorkoutDraftStorageKey,
   summarizeWorkoutDraft,
+  readWorkoutNumber,
   workoutSetLoadText,
+  workoutSetLoadValue,
+  workoutSetProblem,
+  workoutSetRpeValue,
   workoutDraftContext,
   workoutDraftStorageKey,
 } from '@/lib/workout-draft';
@@ -114,6 +120,8 @@ export default function NewWorkoutScreen() {
   const [catalog, setCatalog] = useState<Exercise[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
+  // A set row that can't be ticked yet, shown under that exercise's Complete sets button.
+  const [blockError, setBlockError] = useState<{ blockKey: string; message: string } | null>(null);
   // Filled-in rows nobody ticked: Save asks once instead of blocking (issue 78).
   const [untickedPrompt, setUntickedPrompt] = useState<number | null>(null);
   // A plan due today, offered when Log workout was tapped instead of Start (issue 125).
@@ -416,18 +424,22 @@ export default function NewWorkoutScreen() {
       setFormError(`${exercise.name}: enter at least one set before completing it.`);
       return;
     }
+    // Complete every row that can be saved and name the first one that can't, instead of
+    // leaving the whole exercise unticked over one row (issue 107).
     const bodyweight = blankLoadMeansBodyweight(exercise.equipment);
-    for (const { set, index } of startedRows) {
-      const error = validateDraftSet(set, `${exercise.name}, set ${index + 1}`, bodyweight);
-      if (error) {
-        setFormError(error);
-        return;
-      }
-    }
+    const invalid = startedRows.find(({ set }) => validateDraftSet(set, '', bodyweight) !== null);
+    const validKeys = new Set(startedRows
+      .filter(({ set }) => validateDraftSet(set, '', bodyweight) === null)
+      .map(({ set }) => set.key));
     setFormError(null);
+    setBlockError(invalid ? {
+      blockKey,
+      message: validateDraftSet(invalid.set, `${exercise.name}, set ${invalid.index + 1}`, bodyweight)!,
+    } : null);
+    if (validKeys.size === 0) return;
     setBlocks((current) => current.map((item) => item.key === blockKey ? {
       ...item,
-      sets: item.sets.map((set) => isRowEmpty(set) ? set : { ...set, completed: true }),
+      sets: item.sets.map((set) => validKeys.has(set.key) ? { ...set, completed: true } : set),
     } : item));
     if (restTimerSeconds > 0) setRestEndsAt(Date.now() + restTimerSeconds * 1_000);
   }
@@ -441,11 +453,13 @@ export default function NewWorkoutScreen() {
       const rowNumber = block.sets.findIndex((item) => item.key === setKey) + 1;
       const error = validateDraftSet(set, `${exercise.name}, set ${rowNumber}`, blankLoadMeansBodyweight(exercise.equipment));
       if (error) {
-        setFormError(error);
+        setFormError(null);
+        setBlockError({ blockKey, message: error });
         return;
       }
     }
     setFormError(null);
+    setBlockError(null);
     setBlocks((current) => current.map((item) => item.key === blockKey ? {
       ...item,
       sets: item.sets.map((row) => row.key === setKey ? { ...row, completed: !row.completed } : row),
@@ -521,6 +535,7 @@ export default function NewWorkoutScreen() {
 
   const updateSet = (blockKey: string, setKey: string, field: 'load' | 'reps' | 'rpe', value: string) => {
     setFormError(null);
+    setBlockError((current) => current?.blockKey === blockKey ? null : current);
     setBlocks((current) => current.map((block) => block.key === blockKey ? {
       ...block,
       // Correcting a ticked set keeps it ticked; Save still checks the numbers (issue 140).
@@ -639,7 +654,7 @@ export default function NewWorkoutScreen() {
         const bodyweight = blankLoadMeansBodyweight(exercise.equipment);
         const invalidIndex = block.sets.findIndex((set) => !isRowEmpty(set) && !isSavableWorkoutSet(set, bodyweight));
         if (invalidIndex >= 0) {
-          throw new Error(`${exercise.name}, set ${invalidIndex + 1}: enter a load and whole-number reps, or clear the row.`);
+          throw new Error(`${exercise.name}, set ${invalidIndex + 1}: ${workoutSetProblem(block.sets[invalidIndex]!, bodyweight)}, or clear the row.`);
         }
         const unfinishedIndex = block.sets.findIndex((set) => !isRowEmpty(set) && !set.completed);
         if (unfinishedIndex >= 0) {
@@ -653,9 +668,9 @@ export default function NewWorkoutScreen() {
           }
           return {
             id: set.id,
-            loadValue: Number(loadText),
+            loadValue: workoutSetLoadValue(set, bodyweight),
             reps: Number(set.reps),
-            rpe: set.rpe.trim() ? Number(set.rpe) : null,
+            rpe: workoutSetRpeValue(set),
             loadUnit: unit,
             kind: set.kind,
           };
@@ -828,11 +843,16 @@ export default function NewWorkoutScreen() {
         const completionFeedback = completedFeedbackByKey.get(block.key) ?? null;
         const recentBaseline = calculateRecentExerciseBaseline(block.baselineSessions ?? []);
         const currentEffortHold = block.sets.some((set) => countsTowardProgression(set.kind) && (set.kind === 'failure'
-          || (set.rpe.trim() && (!Number.isFinite(Number(set.rpe)) || Number(set.rpe) < 1 || Number(set.rpe) > 9))));
+          || (set.rpe.trim() && !(Number(workoutSetRpeValue(set)) >= 1 && Number(workoutSetRpeValue(set)) <= 9))));
         const pausedReason = jointProgressionHold ? 'Progression paused for your joint consideration.'
           : currentEffortHold ? 'Progression paused after failure or high/invalid effort. Your entered sets are unchanged.'
           : editWorkoutId ? 'Editing a completed record. No new progression targets are applied.'
           : planIncreaseHold || editedCountIds.includes(block.exerciseId) ? 'This plan keeps increase cues off. Set values remain editable.' : null;
+        const loadChecks = block.sets.map((set, rowIndex) => checkSetLoad({
+          load: set.load, unit, equipment: selected?.equipment,
+          recentSets: block.historyStatus === 'ready' ? block.sourceSets ?? [] : [],
+          earlierSets: block.sets.slice(0, rowIndex),
+        }));
         const targets = block.sets.map((_, rowIndex) => !editWorkoutId && block.historyStatus === 'ready' ? liveSetTarget({
           rows: block.sets, rowIndex, unit, history: block.sourceSets ?? [], plan: block.progression,
           allowIncrease: !editWorkoutId && !planIncreaseHold && !editedCountIds.includes(block.exerciseId), jointHold: jointProgressionHold,
@@ -918,12 +938,13 @@ export default function NewWorkoutScreen() {
                     ><AppText style={{ color: set.completed ? colors.success : colors.textMuted, fontWeight: '700' }}>{set.completed ? '✓' : '○'}</AppText></Pressable>
                     <Pressable
                       accessibilityRole="button"
-                      accessibilityLabel={`Remove set ${setIndex + 1}`}
+                      accessibilityLabel={removeSetLabel(setIndex + 1, selected?.name, blockIndex + 1)}
                       disabled={block.sets.length === 1}
                       onPress={() => removeSet(block.key, set.key)}
                       style={({ pressed }) => [styles.removeSet, { borderColor: colors.border }, pressed && styles.pressed, block.sets.length === 1 && styles.disabled]}
                     ><AppText style={{ color: colors.textMuted }}>×</AppText></Pressable>
                   </View>
+                  {loadChecks[setIndex] ? <LoadCheckNote check={loadChecks[setIndex]!} unit={unit} onUse={(load) => updateSet(block.key, set.key, 'load', load)} /> : null}
                   <SetKindPicker value={set.kind} onChange={(kind) => setSetKind(block.key, set.key, kind)} />
                   {targets[setIndex] ? <LiveTargetRow target={targets[setIndex]!} onApply={() => useLiveTarget(block.key, setIndex)} /> : null}
                 </View>
@@ -932,12 +953,13 @@ export default function NewWorkoutScreen() {
               <View style={styles.mobileSetList}>
                 {block.sets.map((set, setIndex) => (
                   <View key={set.key} style={[styles.mobileSetCard, { borderColor: colors.border, backgroundColor: colors.surfaceMuted }]}>
-                    <View style={styles.mobileSetHeader}><AppText style={styles.suggestionTitle}>Set {setIndex + 1} · {set.kind === 'warmup' ? 'Warm-up' : set.kind === 'working' ? 'Working' : set.kind === 'drop' ? 'Drop' : 'Failure'}</AppText><Pressable accessibilityRole="button" accessibilityLabel={`Remove set ${setIndex + 1}`} disabled={block.sets.length === 1} onPress={() => removeSet(block.key, set.key)} style={({ pressed }) => [styles.mobileRemove, pressed && styles.pressed, block.sets.length === 1 && styles.disabled]}><AppText style={{ color: colors.textMuted }}>Remove</AppText></Pressable></View>
+                    <View style={styles.mobileSetHeader}><AppText style={styles.suggestionTitle}>Set {setIndex + 1} · {set.kind === 'warmup' ? 'Warm-up' : set.kind === 'working' ? 'Working' : set.kind === 'drop' ? 'Drop' : 'Failure'}</AppText><Pressable accessibilityRole="button" accessibilityLabel={removeSetLabel(setIndex + 1, selected?.name, blockIndex + 1)} disabled={block.sets.length === 1} onPress={() => removeSet(block.key, set.key)} style={({ pressed }) => [styles.mobileRemove, pressed && styles.pressed, block.sets.length === 1 && styles.disabled]}><AppText style={{ color: colors.textMuted }}>Remove</AppText></Pressable></View>
                     <View style={styles.mobileSetFields}>
                       <Field label={`Load (${unit})`} value={set.load} placeholder={bodyweightLoad ? 'Bodyweight' : undefined} onChangeText={(value) => updateSet(block.key, set.key, 'load', value)} keyboardType="decimal-pad" containerStyle={styles.mobileSetField} />
                       <Field label="Reps" value={set.reps} onChangeText={(value) => updateSet(block.key, set.key, 'reps', value)} keyboardType="number-pad" containerStyle={styles.mobileSetField} />
                       <Field label="RPE" value={set.rpe} placeholder="optional" onChangeText={(value) => updateSet(block.key, set.key, 'rpe', value)} keyboardType="decimal-pad" containerStyle={styles.mobileSetField} />
                     </View>
+                    {loadChecks[setIndex] ? <LoadCheckNote check={loadChecks[setIndex]!} unit={unit} onUse={(load) => updateSet(block.key, set.key, 'load', load)} /> : null}
                     <SetKindPicker value={set.kind} onChange={(kind) => setSetKind(block.key, set.key, kind)} />
                     <Button label={set.completed ? 'Undo completed set' : 'Mark set complete'} onPress={() => toggleSetCompleted(block.key, set.key)} variant={set.completed ? 'quiet' : 'secondary'} />
                     {targets[setIndex] ? <LiveTargetRow target={targets[setIndex]!} compact onApply={() => useLiveTarget(block.key, setIndex)} /> : null}
@@ -966,6 +988,11 @@ export default function NewWorkoutScreen() {
                 variant="secondary"
               />
             </View>
+            {blockError?.blockKey === block.key ? (
+              <View accessibilityRole="alert" style={[styles.errorBanner, { backgroundColor: colors.dangerSoft }]}>
+                <AppText style={{ color: colors.danger }}>{blockError.message}</AppText>
+              </View>
+            ) : null}
             {setsComplete && block.historyStatus === 'error' ? (
               <View accessibilityRole="alert" style={[styles.completionReview, { backgroundColor: colors.warningSoft, borderColor: colors.warning }]}>
                 <AppText style={[styles.suggestionTitle, { color: colors.warning }]}>Recent sets unavailable</AppText>
@@ -1057,12 +1084,12 @@ export default function NewWorkoutScreen() {
         <View style={styles.draftSummaryHeader}>
           <View style={styles.flex}>
             <AppText style={styles.suggestionTitle}>{draftSummary.needsAttentionCount
-              ? `${draftSummary.needsAttentionCount} set row${draftSummary.needsAttentionCount === 1 ? '' : 's'} need attention`
+              ? `${draftSummary.needsAttentionCount} set row${draftSummary.needsAttentionCount === 1 ? ' needs' : 's need'} attention`
               : draftSummary.untickedSetCount
                 ? `${draftSummary.untickedSetCount} set${draftSummary.untickedSetCount === 1 ? '' : 's'} filled in, not ticked`
                 : draftSummary.completedSetCount ? 'Workout ready to save' : 'No completed sets'}</AppText>
             <AppText style={{ color: colors.textMuted }}>{draftSummary.needsAttentionCount
-              ? 'A started row is missing its load or reps. RPE is optional from 1–10.'
+              ? 'A started row is missing its load or reps, or has a number that can\'t be read. RPE is optional, from 1 to 10.'
               : draftSummary.untickedSetCount
                 ? 'No need to tick each one. Save asks whether to include them.'
                 : `${draftSummary.blankSetCount} blank row${draftSummary.blankSetCount === 1 ? '' : 's'} will be ignored.`}</AppText>
@@ -1079,6 +1106,7 @@ export default function NewWorkoutScreen() {
 }
 
 const styles = StyleSheet.create({
+  loadCheck: { gap: spacing.sm, alignItems: 'flex-start', padding: spacing.md, borderRadius: radii.control },
   footerStack: { gap: spacing.sm },
   untickedPrompt: { gap: spacing.sm },
   screenContent: { width: '100%', maxWidth: 980, alignSelf: 'center' },
@@ -1177,7 +1205,7 @@ function summarizeDraftMuscleCredits(blocks: DraftExercise[], catalog: Exercise[
     const completedSetCount = block.sets.filter((set) => {
       if (!set.completed || !countsTowardTraining(set.kind)) return false;
       if (isRowEmpty(set)) return false;
-      const load = Number(set.load);
+      const load = set.load.trim() ? readWorkoutNumber(set.load) : 0;
       const reps = Number(set.reps);
       return Number.isFinite(load) && load >= 0 && Number.isInteger(reps) && reps > 0;
     }).length;
@@ -1200,10 +1228,10 @@ function formatSetCredits(value: number): string {
 
 function draftSetsForProgression(sets: DraftSet[], unit: LoadUnit): ProgressionSet[] {
   return sets.filter((set) => set.completed && countsTowardProgression(set.kind) && !isRowEmpty(set)).map((set) => ({
-    loadValue: Number(set.load),
+    loadValue: set.load.trim() ? readWorkoutNumber(set.load) : 0,
     loadUnit: unit,
     reps: Number(set.reps),
-    rpe: set.rpe.trim() ? Number(set.rpe) : null,
+    rpe: workoutSetRpeValue(set),
     kind: set.kind,
   }));
 }
@@ -1273,6 +1301,15 @@ function blocksFromTemplate(template: WorkoutDetail, approach?: string): DraftEx
     ? { ...block, sets: block.sets.slice(0, -1) } : block);
 }
 
+function LoadCheckNote({ check, unit, onUse }: { check: LoadCheck; unit: LoadUnit; onUse: (load: string) => void }) {
+  const { colors } = useJienTheme();
+  const suggested = check.suggestedLoad;
+  return <View accessibilityLiveRegion="polite" style={[styles.loadCheck, { backgroundColor: colors.accentSoft }]}>
+    <AppText>{check.message}</AppText>
+    {suggested != null ? <Button label={`Use ${suggested} ${unit}`} onPress={() => onUse(suggested)} variant="secondary" /> : null}
+  </View>;
+}
+
 function LiveTargetRow({ target, onApply, compact = false }: { target: LiveSetTarget; onApply: () => void; compact?: boolean }) {
   const { colors } = useJienTheme();
   return <View style={[styles.setCue, compact && styles.setCueCompact]}>
@@ -1333,17 +1370,8 @@ function SetKindPicker({ value, onChange }: { value: SetKind; onChange: (kind: S
 }
 
 function validateDraftSet(set: DraftSet, label: string, blankLoadIsBodyweight: boolean): string | null {
-  const loadText = workoutSetLoadText(set, blankLoadIsBodyweight);
-  if (!set.reps.trim()) return loadText ? `${label}: enter the reps.` : `${label}: enter both load and reps.`;
-  if (!loadText) return `${label}: enter the load.`;
-  const load = Number(loadText);
-  const reps = Number(set.reps);
-  const rpe = set.rpe.trim() ? Number(set.rpe) : null;
-  if (!Number.isFinite(load) || load < 0 || !Number.isInteger(reps) || reps <= 0
-    || (rpe != null && (!Number.isFinite(rpe) || rpe < 1 || rpe > 10))) {
-    return `${label}: use a non-negative load, whole-number reps, and optional RPE from 1–10.`;
-  }
-  return null;
+  const problem = workoutSetProblem(set, blankLoadIsBodyweight);
+  return problem ? `${label}: ${problem}.` : null;
 }
 
 function formatRestOption(seconds: number): string {

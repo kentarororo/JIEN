@@ -20,8 +20,12 @@ import {
   markFoodCatalogItemUsed,
   processPendingMealPhotoJobs,
   retryQueuedMealPhotos,
+  restoreDailyFoodItem,
   setNutritionDayState,
+  undoDailyFoodMove,
   undoFoodCopy,
+  type DailyFoodMove,
+  type DailyFoodRemoval,
   type FoodCatalogItem,
 } from '@/lib/db';
 import { dayRouteParams, historicalDateKey, shiftLocalDateKey, toLocalDateKey, formatTime } from '@/lib/time';
@@ -90,6 +94,9 @@ function MacroSnapshot({ label, value }: { label: string; value: string }) {
   );
 }
 
+type FoodUndo = { kind: 'copy' | 'add'; mealIds: string[]; dayLabel?: string } | { kind: 'remove'; removal: DailyFoodRemoval }
+  | { kind: 'move'; move: DailyFoodMove };
+
 export default function FoodScreen() {
   const db = useSQLiteContext();
   const router = useRouter();
@@ -111,16 +118,14 @@ export default function FoodScreen() {
   const [showNutritionDetails, setShowNutritionDetails] = useState(false);
   const [selection, setSelection] = useState<FoodSelection | null>(null);
   const [foodMessage, setFoodMessage] = useState<string | null>(null);
-  // Meals created by the last copy. Any newer message replaces the offer, so Undo only ever
-  // removes the rows that copy added.
-  // Quick add uses the same offer, so a double tap is one tap to fix (issue 69).
-  const [copyUndo, setCopyUndo] = useState<string[] | null>(null);
-  const [undoKind, setUndoKind] = useState<'copy' | 'add'>('copy');
+  // What the last message can undo. Any newer message replaces the offer, so Undo only ever
+  // reverses that one action: the meals a copy or Quick add created (issues 129, 69), or the
+  // food just removed (issue 85), or the food just moved to another day (issue 87).
+  const [undo, setUndo] = useState<FoodUndo | null>(null);
   const [undoBusy, setUndoBusy] = useState(false);
-  const showFoodMessage = (message: string | null, copiedMealIds: string[] | null = null, kind: 'copy' | 'add' = 'copy') => {
+  const showFoodMessage = (message: string | null, nextUndo: FoodUndo | null = null) => {
     setFoodMessage(message);
-    setCopyUndo(copiedMealIds?.length ? copiedMealIds : null);
-    setUndoKind(kind);
+    setUndo(nextUndo && (nextUndo.kind === 'remove' || nextUndo.kind === 'move' || nextUndo.mealIds.length) ? nextUndo : null);
   };
   const [dayStateBusy, setDayStateBusy] = useState(false);
   const [dayStateError, setDayStateError] = useState<string | null>(null);
@@ -152,31 +157,47 @@ export default function FoodScreen() {
 
   const savedFastFood = async (foods: FoodCatalogItem[]) => {
     const mealIds = await addFoodCatalogItemsToDay(db, selectedDate, foods);
-    showFoodMessage(`${foods.length} food${foods.length === 1 ? '' : 's'} added.`, mealIds, 'add');
+    showFoodMessage(`${foods.length} food${foods.length === 1 ? '' : 's'} added.`, { kind: 'add', mealIds });
     await reload();
     void Promise.all(foods.map((food) => markFoodCatalogItemUsed(db, food.id))).catch(() => undefined);
     void reconcileMealGapNotification(db).catch(() => undefined);
   };
 
   const refreshAfterFastWrite = (message: string, copiedMealIds: string[] | null = null) => {
-    showFoodMessage(message, copiedMealIds);
+    showFoodMessage(message, copiedMealIds ? { kind: 'copy', mealIds: copiedMealIds } : null);
     void reload();
     void reconcileMealGapNotification(db).catch(() => undefined);
   };
 
-  const undoCopy = async () => {
-    if (!copyUndo || undoBusy) return;
+  const undoLast = async () => {
+    if (!undo || undoBusy) return;
     setUndoBusy(true);
     try {
-      const removed = await undoFoodCopy(db, copyUndo);
-      refreshAfterFastWrite(undoKind === 'add'
-        ? `Removed. ${removed} food${removed === 1 ? '' : 's'} taken off this day.`
-        : `Copy undone. ${removed} food${removed === 1 ? '' : 's'} removed from this day.`);
+      if (undo.kind === 'move') {
+        const result = await undoDailyFoodMove(db, undo.move);
+        refreshAfterFastWrite(result === 'changed'
+          ? `${undo.move.name} has changed since it was moved, so it stayed where it is.`
+          : `${undo.move.name} is back on this day.`);
+      } else if (undo.kind === 'remove') {
+        const result = await restoreDailyFoodItem(db, undo.removal);
+        refreshAfterFastWrite(result === 'changed'
+          ? `${undo.removal.name} has changed since it was removed, so it was not put back. Add it again from Quick add.`
+          : `${undo.removal.name} is back on this day.`);
+      } else {
+        const removed = await undoFoodCopy(db, undo.mealIds);
+        refreshAfterFastWrite(undo.kind === 'add'
+          ? `Removed. ${removed} food${removed === 1 ? '' : 's'} taken off ${undo.dayLabel ?? 'this day'}.`
+          : `Copy undone. ${removed} food${removed === 1 ? '' : 's'} removed from this day.`);
+      }
     } catch {
-      // Keep the offer so a retry removes the same rows; meals already removed are skipped.
-      setFoodMessage(undoKind === 'add'
-        ? 'That food could not be removed. Try Undo again.'
-        : 'The copy could not be undone. No food was removed. Try Undo copy again.');
+      // Keep the offer so a retry reverses the same rows; rows already reversed are skipped.
+      setFoodMessage(undo.kind === 'move'
+        ? `${undo.move.name} could not be moved back. Nothing changed. Try Undo again.`
+        : undo.kind === 'remove'
+        ? `${undo.removal.name} could not be put back. Nothing changed. Try Undo again.`
+        : undo.kind === 'add'
+          ? 'That food could not be removed. Try Undo again.'
+          : 'The copy could not be undone. No food was removed. Try Undo copy again.');
     } finally { setUndoBusy(false); }
   };
 
@@ -237,24 +258,28 @@ export default function FoodScreen() {
 
   return (
     <View ref={feedbackCaptureRef} collapsable={false} style={styles.screen}>
-    <Screen>
+    <Screen footer={!selection ? <Button label="Add food" accessibilityLabel="Add food" icon="add-circle-outline" onPress={() => addFood()} /> : undefined}>
       <ScreenHeading
         title="Food"
         eyebrow={selectedDate === todayKey ? 'Today' : formatFoodDate(selectedDate)}
         action={<View style={styles.actionRow}>
           <FeedbackLauncher screenName="Food" captureTarget={feedbackCaptureRef} />
           <Button label="My foods" accessibilityLabel="My foods" icon="library-outline" onPress={() => router.push('/foods' as never)} variant="secondary" />
-          <Button label="Add food" accessibilityLabel="Add food" icon="add-circle-outline" onPress={() => addFood()} />
+          <Button label="Add food" accessibilityLabel="Add food from header" onPress={() => addFood()} variant="quiet" />
         </View>}
       />
       <Card style={[styles.dateNavigator, { backgroundColor: colors.surfaceMuted }]}>
         <View style={styles.dateNavigatorRow}>
-          <Button label="‹" accessibilityLabel="Previous day" onPress={() => openDate(shiftLocalDateKey(selectedDate, -1))} variant="quiet" />
+          <Pressable accessibilityRole="button" accessibilityLabel="Previous day" onPress={() => openDate(shiftLocalDateKey(selectedDate, -1))} style={({ pressed }) => [styles.dayButton, { borderColor: colors.border }, pressed && styles.pressed]}>
+            <Ionicons name="chevron-back" size={24} color={colors.accent} />
+          </Pressable>
           <View style={styles.dateNavigatorLabel}>
-            <AppText style={styles.mealName}>{selectedDate === todayKey ? 'Today' : formatFoodDate(selectedDate)}</AppText>
-            <AppText style={{ color: colors.textMuted }}>{selectedDate}</AppText>
+            <AppText style={styles.mealName}>{selectedDate === todayKey ? 'Today' : selectedDate === shiftLocalDateKey(todayKey, -1) ? 'Yesterday' : formatFoodDate(selectedDate)}</AppText>
+            <AppText style={{ color: colors.textMuted }}>{formatFoodDate(selectedDate)}</AppText>
           </View>
-          <Button label="›" accessibilityLabel="Next day" onPress={() => openDate(shiftLocalDateKey(selectedDate, 1))} disabled={selectedDate >= todayKey} variant="quiet" />
+          {selectedDate < todayKey ? <Pressable accessibilityRole="button" accessibilityLabel="Next day" onPress={() => openDate(shiftLocalDateKey(selectedDate, 1))} style={({ pressed }) => [styles.dayButton, { borderColor: colors.border }, pressed && styles.pressed]}>
+            <Ionicons name="chevron-forward" size={24} color={colors.accent} />
+          </Pressable> : <View style={styles.dayButtonSpace} />}
         </View>
         {selectedDate !== todayKey ? <Button label="Back to today" onPress={() => openDate(todayKey)} variant="secondary" /> : null}
       </Card>
@@ -289,11 +314,14 @@ export default function FoodScreen() {
           {queueMessage ? <Card style={{ backgroundColor: colors.surfaceMuted }}><AppText>{queueMessage}</AppText></Card> : null}
           <Card>
             <View style={styles.calorieLine}>
-              <View style={styles.calorieValue}><AppText style={[styles.kicker, { color: colors.textMuted }]}>CALORIES</AppText><AppText style={styles.calories}>{calorieDisplay.calories}</AppText></View>
-              <AppText style={{ color: colors.textMuted }}>{nutrition.target ? `of ${Math.round(nutrition.target.caloriesKcal).toLocaleString()} kcal` : 'No target set'}</AppText>
+              <View style={styles.calorieValue}><AppText style={[styles.kicker, { color: colors.textMuted }]}>CALORIES</AppText><AppText style={styles.calories}>{calorieDisplay.calories}</AppText>
+              <AppText style={{ color: colors.textMuted }}>{nutrition.target ? `of ${Math.round(nutrition.target.caloriesKcal).toLocaleString()} kcal` : 'No target set'}</AppText></View>
+              {calorieDisplay.targetLine && nutrition.target ? <View style={styles.calorieValue}>
+                <AppText style={[styles.calories, { color: calorieDisplay.targetLine.over ? colors.warning : colors.textMuted }]}>{Math.abs(Math.round(nutrition.target.caloriesKcal - nutrition.totals.caloriesKcal)).toLocaleString()}</AppText>
+                <AppText style={{ color: colors.textMuted }}>{calorieDisplay.targetLine.over ? 'kcal above target' : 'kcal below target'}</AppText>
+              </View> : null}
             </View>
             {calorieDisplay.showProgress ? <ProgressBar value={nutrition.target ? nutrition.totals.caloriesKcal / nutrition.target.caloriesKcal : 0} /> : null}
-            {calorieDisplay.targetLine ? <AppText style={{ color: calorieDisplay.targetLine.over ? colors.warning : colors.textMuted }}>{calorieDisplay.targetLine.text}</AppText> : null}
             <View style={styles.macroSummary}>
               <MacroSnapshot label="Protein" value={foodDayMacroText(nutrition.dayState, nutrition.totals.proteinG)} />
               <MacroSnapshot label="Carbs" value={foodDayMacroText(nutrition.dayState, nutrition.totals.carbohydrateG)} />
@@ -337,7 +365,7 @@ export default function FoodScreen() {
                   label={nutrition.dayState === 'complete' ? 'Mark day partial' : 'Mark day complete'}
                   onPress={() => void toggleDayState()}
                   busy={dayStateBusy}
-                  variant={nutrition.dayState === 'complete' ? 'secondary' : 'primary'}
+                  variant="secondary"
                 />
               ) : null}
             </View>
@@ -367,12 +395,12 @@ export default function FoodScreen() {
             onCopied={refreshAfterFastWrite} onOpenChange={setCopyPickerOpen} />
           <QuickMacros date={selectedDate} onSaved={(message) => refreshAfterFastWrite(message)} />
           {foodMessage ? <AppText accessibilityLiveRegion="polite">{foodMessage}</AppText> : null}
-          {foodMessage && copyUndo ? <View style={styles.actionRow}>
-            <Button label={undoKind === 'add' ? 'Undo' : 'Undo copy'} variant="secondary"
-              busy={undoBusy} onPress={() => void undoCopy()} />
+          {foodMessage && undo ? <View style={styles.actionRow}>
+            <Button label={undo.kind === 'copy' ? 'Undo copy' : 'Undo'} variant="secondary"
+              busy={undoBusy} onPress={() => void undoLast()} />
           </View> : null}
           <SectionHeading title="Daily food log" detail={`${data.items.length} item${data.items.length === 1 ? '' : 's'} · Tap an item to adjust its portion`} />
-          {data.items.length === 0 ? <StatePanel title="No food logged" body="Add foods as you go. No meal names or categories needed." actionLabel="Add your first food" onAction={() => addFood()} /> : null}
+          {data.items.length === 0 ? <StatePanel title="No food logged" body="Add foods as you go. No meal names or categories needed." /> : null}
           <View style={styles.list}>
             {data.items.map((item) => (
               <Pressable
@@ -396,8 +424,14 @@ export default function FoodScreen() {
       ) : null}
       {selection ? <DailyFoodEntry key={selection.kind + selection.food.id} selection={selection} date={selectedDate}
         onClose={() => setSelection(null)}
-        onSaved={(message) => {
-          setSelection(null); setQuickAddResetKey((current) => current + 1); showFoodMessage(message); void reload();
+        onSaved={(message, removal, move) => {
+          setSelection(null); setQuickAddResetKey((current) => current + 1);
+          showFoodMessage(message, removal ? { kind: 'remove', removal } : move ? { kind: 'move', move } : null); void reload();
+          void reconcileMealGapNotification(db).catch(() => undefined);
+        }}
+        onLoggedAgain={(message, mealIds) => {
+          setSelection(null); setQuickAddResetKey((current) => current + 1);
+          showFoodMessage(message, { kind: 'add', mealIds, dayLabel: 'today' }); void reload();
           void reconcileMealGapNotification(db).catch(() => undefined);
         }}
         onDetails={(mealId) => {
@@ -414,11 +448,13 @@ export default function FoodScreen() {
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
+  dayButton: { minWidth: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center', borderRadius: radii.control, borderWidth: StyleSheet.hairlineWidth },
+  dayButtonSpace: { width: 48 },
   dateNavigator: { gap: spacing.xs },
   dateNavigatorRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
   dateNavigatorLabel: { flex: 1, minWidth: 0, alignItems: 'center' },
   calorieLine: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-end', justifyContent: 'space-between', gap: spacing.md },
-  calorieValue: { flexGrow: 1, flexShrink: 1, minWidth: 140 },
+  calorieValue: { flex: 1, minWidth: 0 },
   kicker: { ...typography.caption, fontWeight: '700', letterSpacing: 0.7 },
   calories: { ...typography.display, fontWeight: '700' },
   macro: { gap: spacing.xs },

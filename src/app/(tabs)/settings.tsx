@@ -212,7 +212,7 @@ export default function SettingsScreen() {
   return (
     <View ref={feedbackCaptureRef} collapsable={false} style={styles.screen}>
     <Screen>
-      <ScreenHeading title="Settings" eyebrow="Account, preferences and data" action={<FeedbackLauncher screenName="Settings" captureTarget={feedbackCaptureRef} direct />} />
+      <ScreenHeading title="Settings" action={<FeedbackLauncher screenName="Settings" captureTarget={feedbackCaptureRef} direct />} />
       {loading && !data ? <StatePanel title="Loading settings" body="Reading preferences from this device." loading /> : null}
       {error ? <StatePanel title="Settings are unavailable" body={error} actionLabel="Try again" onAction={() => void reload()} /> : null}
       {message ? <Card style={{ backgroundColor: messageTone === 'warning' ? theme.colors.warningSoft : theme.colors.successSoft }}><AppText style={{ color: messageTone === 'warning' ? theme.colors.warning : theme.colors.success }}>{message}</AppText></Card> : null}
@@ -362,7 +362,7 @@ export default function SettingsScreen() {
 const styles = StyleSheet.create({
   screen: { flex: 1 },
   pillRow: { flexDirection: 'row', flexWrap: 'wrap' },
-  viewSwitcher: { alignSelf: 'flex-start', flexDirection: 'row', flexWrap: 'wrap', borderRadius: radii.pill, padding: spacing.xxs, gap: spacing.xxs },
+  viewSwitcher: { alignSelf: 'stretch', flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', borderRadius: radii.pill, padding: spacing.xxs, gap: spacing.xxs },
   row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.md },
   syncHeading: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-start', justifyContent: 'space-between', gap: spacing.md },
   copy: { flex: 1, gap: spacing.xxs },

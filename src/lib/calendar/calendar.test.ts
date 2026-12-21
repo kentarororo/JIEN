@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
-import { buildMonthGrid, calendarSelectionForDate, isRepeatedCalendarDayActivation, moveMonth, moveMonthSelection } from './index.ts';
+import { buildMonthGrid, calendarSelectionForDate, dayAccessibilityText, daySummaryText, isRepeatedCalendarDayActivation, moveMonth, moveMonthSelection } from './index.ts';
 
 const todayScreen = () => readFileSync(new URL('../../app/(tabs)/today.tsx', import.meta.url), 'utf8');
 
@@ -63,4 +63,22 @@ test('the calendar day workspace keeps itemized training and food edit routes da
   assert.match(source, /Loading this day’s records/);
   assert.match(source, /CalendarLegendItem/);
   assert.match(source, /selectedRecordCompact/);
+});
+
+const oneOfEach = {
+  workoutCount: 1, plannedWorkoutCount: 0, workingSetCount: 1, mealCount: 1,
+  bodyMeasurementCount: 1, sleepLogCount: 1, caloriesKcal: 612.4,
+};
+
+test('day summary counts one of a thing in the singular (#212)', () => {
+  assert.equal(daySummaryText(oneOfEach), '1 completed · 0 planned · 1 training set · 1 meal · 1 body log · 1 sleep log · 612 kcal');
+  assert.equal(
+    daySummaryText({ ...oneOfEach, workingSetCount: 8, mealCount: 0, bodyMeasurementCount: 2, sleepLogCount: 0 }, 2),
+    '1 completed · 0 planned · 8 training sets · 0 meals · 2 body logs · 0 sleep logs · 612 kcal · 2 cardio',
+  );
+});
+
+test('a calendar day reads its counts in the singular too (#212)', () => {
+  assert.equal(dayAccessibilityText(oneOfEach), '1 completed workout, 0 planned workouts, 1 meal, 1 body measurement, 1 sleep log');
+  assert.doesNotMatch(todayScreen(), /\$\{selectedActivity\.mealCount\} meals/);
 });

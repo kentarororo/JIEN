@@ -48,7 +48,7 @@ digits remain visible if no product matches.
 
 ## Singapore and regional coverage
 
-JIEN ships 155 offline Singapore hawker, kopitiam, drink, snack, and side-dish starter
+JIEN ships 170 offline Singapore hawker, kopitiam, drink, snack, and side-dish starter
 records. Each record is labelled `JIEN estimate (SG)`, uses a named standard portion,
 and stores the ingredient-and-gram breakdown used to calculate it. Nutrients are
 derived from USDA FoodData Central ingredients and the calorie value is recomputed
@@ -80,6 +80,20 @@ its USDA identifiers. The Health Promotion Board's Singapore Food Insights Datab
 is not copied into JIEN because its published website terms restrict reproduction and
 commercial use without prior written permission. No HPB values are used by the SG
 starter set.
+
+Catalogue additions are seeded at database startup independently of the schema
+version. A v21 device receives missing SG records in one local transaction; repeated
+startup leaves existing cache rows, private foods, usage timestamps and saved meals
+unchanged. This adds missing records only, so it does not revise previously seeded
+nutrition. A failed seed retries at the next startup. No schema version is consumed.
+
+The first #121 expansion adds 15 records, including sambal kangkong, kueh pie tee,
+kueh salat, cendol/chendol, ayam penyet, roti john, teh O peng and Hainanese curry
+rice. Kangkong uses the existing cooked-spinach nutrient basis; cendol jelly uses
+the existing cooked-rice-noodle basis. Both proxies are explicit in ingredient
+metadata. Lean pork soup uses loin as a lean-pork estimate rather than pretending
+to measure a particular stall's ribs. All portions and macros remain editable.
+The ~400-record target remains outstanding, including chain and bubble-tea coverage.
 
 When an online name search returns no match—or the provider is temporarily
 unavailable—the meal logger offers to carry that name into an editable blank row.
@@ -159,3 +173,22 @@ that every local migration version has a matching remote version. If another rel
 records a version concurrently, it rechecks the complete history and continues only
 when every local migration is confirmed remotely; genuine migration failures still
 stop the deployment.
+
+## Economy rice builder
+
+Add food offers a device-local plate builder: choose 200 g white/brown rice or
+100 g white rice, then one to three different dishes. Each option has an explicit
+ingredient-and-gram recipe using the same FoodData Central basis as the SG set.
+The preview sums those portions; adding creates one editable `JIEN estimate (SG)`
+meal item. The builder does not save a meal by itself. The normal Add to day action
+writes the meal snapshot and sync queue together, offline. Closing the builder keeps
+its selections for this screen visit; only added meal items survive draft recovery.
+These are approximate scoops/pieces, not stall or chain measurements. Additional
+gravy or larger servings should be reflected by editing the resulting plate.
+
+## FatSecret Singapore switch-on checklist
+
+1. Obtain written permission for durable editable per-user nutrition snapshots; verify Singapore access is included.
+2. Set server secrets `FATSECRET_CLIENT_ID`, `FATSECRET_CLIENT_SECRET`, `FATSECRET_REGION=SG`, `FATSECRET_LANGUAGE=en` and, only with that permission, `FATSECRET_OFFLINE_SNAPSHOT_LICENSED=true`.
+3. Deploy `food-search`; run the mocked `supabase/functions/_shared/fatsecret-food.test.ts` integration check (included in `pnpm test`) to verify v5 requests carry `region=SG` and `language=en`.
+4. Search a known SG item while signed in, verify the FatSecret attribution and portion, then save and reopen it offline; credentials and licensing are still required for this live check.

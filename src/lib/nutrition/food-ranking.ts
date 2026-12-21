@@ -11,11 +11,47 @@ export type FoodRankingCandidate = {
 
 const LOCAL_SEARCH_ALIASES: Record<string, string[]> = {
   ckt: ['char kway teow', 'char koay teow'],
+  'fried carrot cake': ['carrot cake'],
+  'chai tow kway': ['carrot cake'],
+  'chye tow kueh': ['carrot cake'],
+  'chwee kway': ['chwee kueh'],
+  'chwee kuey': ['chwee kueh'],
+  'chwee keuh': ['chwee kueh'],
+  'chui kueh': ['chwee kueh'],
+  'water rice cake': ['chwee kueh'],
+  'hakka thunder tea rice': ['thunder tea rice'],
+  'thunder tee rice': ['thunder tea rice'],
+  'bee hon': ['bee hoon'],
+  'economic bee hoon': ['fried bee hoon'],
+  'economy bee hoon': ['fried bee hoon'],
+  'prawn mee': ['prawn noodles'],
+  'hae mee': ['prawn noodles'],
+  'mee pok tah': ['bak chor mee dry', 'fishball noodles dry'],
+  'bak chor mee': ['minced pork noodles'],
+  'fishball noodles': ['fish ball noodles'],
+  'fish ball': ['fishball'],
+  'fish ball noodle': ['fishball noodles'],
+  'fish ball noodles': ['fishball noodles'],
+  meepok: ['mee pok'],
+  'prata telur': ['roti prata egg'],
+  'soya bean milk': ['soy milk'],
+  'soya milk': ['soy milk'],
+  'soy bean milk': ['soy milk'],
+  'tau huey': ['tau huay'],
+  'dou hua': ['tau huay'],
+  'teh tarik kurang manis': ['teh siew dai'],
+  'kopi si kosong': ['kopi c kosong'],
+  'teh si siew dai': ['teh c siew dai'],
+  'kaya toast': ['kaya butter toast'],
+  'chendol': ['cendol'],
+  'bandung drink': ['bandung rose milk'],
+
   'char kway teow': ['ckt', 'char koay teow'],
   'char koay teow': ['ckt', 'char kway teow'],
   'cai png': ['cai fan', 'economy rice', 'mixed rice'],
   'cai fan': ['cai png', 'economy rice', 'mixed rice'],
   'economy rice': ['cai png', 'cai fan', 'mixed rice'],
+  'mixed veg rice': ['economy rice'],
 };
 
 export function normalizeFoodSearch(value: string): string {
@@ -96,6 +132,7 @@ function containedWords(words: string[]): string[] {
 }
 
 function coreQueryWords(words: string[]): string[] {
+  if (words[0] === 'kopi' || words[0] === 'teh') return words;
   const firstOrderWord = words.findIndex((word) => ORDER_WORDS.has(word));
   const core = firstOrderWord > 0 ? words.slice(0, firstOrderWord) : words.filter((word) => !ORDER_WORDS.has(word));
   return core.length ? core : words;

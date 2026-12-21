@@ -1,3 +1,4 @@
+import { EconomyRiceBuilder } from '@/components/economy-rice-builder';
 import * as Crypto from 'expo-crypto';
 import { CameraView, type BarcodeScanningResult } from 'expo-camera';
 import { File as ExpoFile } from 'expo-file-system';
@@ -44,8 +45,10 @@ import {
   parsePortionQuantity,
   roundScaledMacros,
 } from '@/lib/nutrition/serving';
+import { checkPortion } from '@/lib/nutrition/portion-check';
+import { checkCaloriesAgainstMacros } from '@/lib/nutrition/calorie-check';
 import { radii, spacing, typography, useJienTheme } from '@/theme';
-import { dayRouteParams, formatShortDate, localTimestampForDate, toLocalDateKey } from '@/lib/time';
+import { dayRouteParams, formatShortDate, localTimestampForDate, loggingDayLabel, toLocalDateKey } from '@/lib/time';
 import { MAX_WEB_MEAL_PHOTO_BASE64_LENGTH, resolveMealPhotoPickerResult } from '@/lib/media/image-picker';
 import { useJienCameraPermissions } from '@/lib/media/camera-permission';
 import {
@@ -157,9 +160,13 @@ export default function NewMealScreen() {
   const photoCanAnalyze = photoFlow.phase === 'failed'
     ? photoFlow.failure?.retryable === true
     : photoFlow.capability?.available === true;
+  // "Log for today instead" moves an Add food opened from another day onto today (issue 113).
+  const [switchedToToday, setSwitchedToToday] = useState(false);
+  const logDate = switchedToToday ? undefined : date;
+  const otherDayLabel = loggingDayLabel(logDate, todayKeyRef.current);
   const draftContext = useMemo(
-    () => mealDraftContext(date ?? todayKeyRef.current, photoJob, templateMealId),
-    [date, photoJob, templateMealId],
+    () => mealDraftContext(logDate ?? todayKeyRef.current, photoJob, templateMealId),
+    [logDate, photoJob, templateMealId],
   );
   const draftSummary = useMemo(() => summarizeMealDraft(foods), [foods]);
   const repeatNotice = useMemo(() => {
@@ -719,7 +726,7 @@ export default function NewMealScreen() {
     }
   };
 
-  const chooseNativePhoto = async () => {
+  const chooseNativePhoto = async (description = '') => {
     if (Platform.OS === 'web' || cameraBusy) return;
     setCameraBusy(true);
     setToolMessage('Opening your photo library…');
@@ -751,6 +758,7 @@ export default function NewMealScreen() {
       if (resolution.kind === 'error') throw new Error(resolution.message);
       setToolMessage('Preparing the selected meal photo…');
       await preparePhoto(resolution.asset.uri, 'Photo library', resolution.asset.width);
+      dispatchPhoto({ type: 'description_changed', description });
       setToolMessage(null);
     } catch (cause) {
       setToolMessage(cause instanceof Error ? cause.message : 'The selected meal photo could not be analyzed.');
@@ -787,7 +795,7 @@ export default function NewMealScreen() {
     return () => { active = false; };
   }, []);
 
-  const handleWebPhoto = async (event: { target: { files?: FileList | null; value?: string } }) => {
+  const handleWebPhoto = async (event: { target: { files?: FileList | null; value?: string } }, description = '') => {
     const file = event.target.files?.[0];
     if (!file || cameraBusy) return;
     setCameraBusy(true);
@@ -795,6 +803,7 @@ export default function NewMealScreen() {
     try {
       const prepared = await prepareWebPhoto(file);
       dispatchPhoto({ type: 'selected', selection: prepared });
+      dispatchPhoto({ type: 'description_changed', description });
       setToolMessage(null);
     } catch (cause) {
       setToolMessage(cause instanceof Error ? cause.message : 'The meal photo could not be analyzed.');
@@ -928,7 +937,7 @@ export default function NewMealScreen() {
       if (items.some((item) => [item.quantity, item.caloriesKcal, item.proteinG, item.carbohydrateG, item.fatG, item.fibreG ?? 0].some((value) => !Number.isFinite(value)))) {
         throw new Error('Enter a valid portion and macro estimate for every food.');
       }
-      const eatenAt = date ? localTimestampForDate(date) : new Date().toISOString();
+      const eatenAt = logDate ? localTimestampForDate(logDate) : new Date().toISOString();
       const activeAiItemKeys = completedFoods
         .filter((food) => food.source === 'ai_photo')
         .map((food) => food.key);
@@ -955,6 +964,24 @@ export default function NewMealScreen() {
     }
   };
 
+  const switchToToday = () => {
+    // The draft moves with the meal: drop the other day's recovery copy so it can't
+    // reappear there later; the next save writes it under today.
+    if (process.env.EXPO_OS === 'web' && draftOwnerUserId) {
+      try {
+        globalThis.localStorage?.removeItem(mealDraftStorageKey(draftOwnerUserId, draftContext));
+      } catch {
+        // Recovery storage is best-effort; the meal itself is unaffected.
+      }
+    }
+    setSwitchedToToday(true);
+    try {
+      router.setParams({ date: undefined });
+    } catch {
+      // The screen state already says today; the URL is a convenience for reloads.
+    }
+  };
+
   if (templateMealId && templateLoading && !draftRecovered) {
     return <Screen><StatePanel title="Copying saved meal" body="Loading its editable portions and macros from this device." loading /></Screen>;
   }
@@ -971,13 +998,18 @@ export default function NewMealScreen() {
             </AppText>
             {rowNeedingAttention
               ? <AppText style={{ color: colors.warning }}>{rowNeedingAttention.message}</AppText>
-              : <AppText style={{ color: colors.textMuted }}>Ready to add to this day</AppText>}
+              : <AppText style={{ color: otherDayLabel ? colors.warning : colors.textMuted }}>{otherDayLabel ? `Ready to add to ${otherDayLabel}` : 'Ready to add to this day'}</AppText>}
           </View>
           <Button label="Add to day" onPress={() => void submit()} busy={saving} />
         </View>
       ) : undefined}
     >
-      {date ? <Card style={{ backgroundColor: colors.surfaceMuted }}><AppText>Logging for <AppText style={{ fontWeight: '700' }}>{formatShortDate(`${date}T12:00:00`)}</AppText></AppText></Card> : null}
+      {otherDayLabel ? (
+        <Card style={[styles.otherDayBanner, { backgroundColor: colors.warningSoft, borderColor: colors.warning }]}>
+          <AppText>Logging for <AppText style={{ fontWeight: '700' }}>{otherDayLabel}</AppText>, not today.</AppText>
+          <Button label="Log for today instead" onPress={switchToToday} variant="secondary" />
+        </Card>
+      ) : logDate ? <Card style={{ backgroundColor: colors.surfaceMuted }}><AppText>Logging for <AppText style={{ fontWeight: '700' }}>{formatShortDate(`${logDate}T12:00:00`)}</AppText></AppText></Card> : null}
       {draftRecovered ? <View accessibilityLiveRegion="polite" style={[styles.message, { backgroundColor: colors.successSoft }]}><AppText>Your unfinished meal was restored. The draft remains available until you save it.</AppText></View> : null}
       {templateLoaded && !draftRecovered ? <View accessibilityLiveRegion="polite" style={[styles.message, { backgroundColor: colors.successSoft }]}><AppText>Saved meal copied. Adjust any portion or macro, then save it as a new log.</AppText></View> : null}
       {templateError ? <View accessibilityRole="alert" style={[styles.message, { backgroundColor: colors.warningSoft }]}><AppText style={{ color: colors.warning }}>{templateError}</AppText></View> : null}
@@ -998,7 +1030,7 @@ export default function NewMealScreen() {
                   accept: 'image/jpeg,image/png,image/webp',
                   capture: 'environment',
                   disabled: cameraBusy,
-                  onChange: handleWebPhoto,
+                  onChange: (event) => void handleWebPhoto(event),
                   style: { cursor: 'pointer', inset: 0, opacity: 0, position: 'absolute', width: '100%' },
                   type: 'file',
                 })}
@@ -1009,7 +1041,7 @@ export default function NewMealScreen() {
                   'aria-label': 'Choose a meal photo from this device',
                   accept: 'image/jpeg,image/png,image/webp',
                   disabled: cameraBusy,
-                  onChange: handleWebPhoto,
+                  onChange: (event) => void handleWebPhoto(event),
                   style: { cursor: 'pointer', inset: 0, opacity: 0, position: 'absolute', width: '100%' },
                   type: 'file',
                 })}
@@ -1052,10 +1084,26 @@ export default function NewMealScreen() {
               <AppText style={{ color: colors.textMuted }}>Enter its serving and nutrition label once, then reuse it from local search.</AppText>
             </View>
             <Button label="Create private food" onPress={() => beginPrivateFood()} variant="quiet" />
+            {Platform.OS === 'web' ? (
+              <View style={[styles.webPhotoButton, { backgroundColor: colors.accentSoft, borderColor: colors.accentSoft }]}>
+                <AppText style={[styles.webPhotoLabel, { color: colors.accent }]}>{cameraBusy ? 'Preparing photo...' : 'Photo estimate'}</AppText>
+                {createElement('input', {
+                  'aria-label': 'Photo estimate',
+                  accept: 'image/jpeg,image/png,image/webp',
+                  disabled: cameraBusy,
+                  onChange: (event) => void handleWebPhoto(event, noMatchQuery),
+                  style: { cursor: 'pointer', inset: 0, opacity: 0, position: 'absolute', width: '100%' },
+                  type: 'file',
+                })}
+              </View>
+            ) : <Button label="Photo estimate" onPress={() => void chooseNativePhoto(noMatchQuery)} busy={cameraBusy} variant="secondary" />}
+
           </View>
         ) : null}
         <AppText style={[styles.attribution, { color: colors.textMuted }]}>Sources appear on each result. USDA FoodData Central is public domain; Open Food Facts data is © contributors, ODbL. Review the serving and nutrition before adding.</AppText>
       </Card>
+
+      <EconomyRiceBuilder onAdd={(food) => void addCatalogFood(food)} />
 
       <Card>
         <Button label={showMealDetails ? 'Hide meal details' : 'Meal details (optional)'} expanded={showMealDetails} onPress={() => setShowMealDetails((value) => !value)} variant="quiet" />
@@ -1275,6 +1323,17 @@ export default function NewMealScreen() {
             label={multiplier === 0.5 ? '½×' : multiplier === 1.5 ? '1½×' : `${multiplier}×`}
             active={food.unit === food.referenceUnit && typedQuantity(food.quantity) === multipliedPortion(food.referenceQuantity, multiplier)}
             onPress={() => usePortionMultiplier(food, multiplier)} />)}</View>
+          {(() => {
+            const portionCheck = checkPortion({ quantity: typedQuantity(food.quantity), unit: food.unit, referenceQuantity: food.referenceQuantity, referenceUnit: food.referenceUnit, caloriesKcal: Number(food.calories) });
+            if (!portionCheck) return null;
+            const suggested = portionCheck.suggestedQuantity;
+            return (
+              <View accessibilityLiveRegion="polite" style={[styles.message, styles.portionCheck, { backgroundColor: colors.accentSoft }]}>
+                <AppText>{portionCheck.message}</AppText>
+                {suggested != null ? <Button label={`Use ${formatFoodNumber(suggested)} ${food.unit}`} onPress={() => updateQuantity(food.key, formatFoodNumber(suggested))} variant="secondary" /> : null}
+              </View>
+            );
+          })()}
           <AppText style={[styles.autoNote, { color: colors.textMuted }]}>Changing the quantity scales calories and macros automatically. Changing compatible units keeps the same physical portion.</AppText>
           <View style={styles.fieldGrid}>
             <Field label="Calories" value={food.calories} onChangeText={(value) => updateMacro(food.key, 'calories', value)} keyboardType="decimal-pad" placeholder="kcal" containerStyle={styles.macroField} />
@@ -1282,6 +1341,16 @@ export default function NewMealScreen() {
             <Field label="Carbs (g)" value={food.carbs} onChangeText={(value) => updateMacro(food.key, 'carbs', value)} keyboardType="decimal-pad" placeholder="Optional · 0" containerStyle={styles.macroField} />
             <Field label="Fat (g)" value={food.fat} onChangeText={(value) => updateMacro(food.key, 'fat', value)} keyboardType="decimal-pad" placeholder="Optional · 0" containerStyle={styles.macroField} />
           </View>
+          {(() => {
+            const calorieCheck = checkCaloriesAgainstMacros({ calories: food.calories, protein: food.protein, carbs: food.carbs, fat: food.fat });
+            if (!calorieCheck) return null;
+            return (
+              <View accessibilityLiveRegion="polite" style={[styles.message, styles.portionCheck, { backgroundColor: colors.accentSoft }]}>
+                <AppText>{calorieCheck.message}</AppText>
+                <Button label={`Use ${calorieCheck.suggestedCalories} kcal`} onPress={() => updateMacro(food.key, 'calories', calorieCheck.suggestedCalories)} variant="secondary" />
+              </View>
+            );
+          })()}
           <View style={styles.foodQuickActions}>
             <Button
               label={expandedFoodDetails.includes(food.key) ? 'Hide details' : 'More details'}
@@ -1530,7 +1599,9 @@ const styles = StyleSheet.create({
   photoSuccess: { minHeight: 72, borderWidth: StyleSheet.hairlineWidth, borderRadius: radii.control, padding: spacing.md, flexDirection: 'row', alignItems: 'center', gap: spacing.md },
   photoSuccessCount: { ...typography.title, fontWeight: '700', minWidth: 36, textAlign: 'center', fontVariant: ['tabular-nums'] },
   message: { padding: spacing.md, borderRadius: radii.control },
+  otherDayBanner: { gap: spacing.sm, borderWidth: 1 },
   repeatNotice: { gap: spacing.sm },
+  portionCheck: { gap: spacing.sm, alignItems: 'flex-start' },
   repeatActions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
   foodTitle: { ...typography.section, fontWeight: '700' },
