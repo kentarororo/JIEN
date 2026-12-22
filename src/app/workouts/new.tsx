@@ -616,7 +616,7 @@ export default function NewWorkoutScreen() {
   const addExercise = () => {
     const unused = catalog?.find((exercise) => !blocks.some((block) => block.exerciseId === exercise.id));
     if (!unused) return;
-    setBlocks((current) => [...current, newBlock(unused.id)]);
+    setBlocks((current) => [...current, newBlock('')]);
   };
 
   const addCustomExercise = async () => {
@@ -944,13 +944,15 @@ export default function NewWorkoutScreen() {
           allowIncrease: !editWorkoutId && !planIncreaseHold && !editedCountIds.includes(block.exerciseId), jointHold: jointProgressionHold,
         }) : null);
         const nextTarget = targets.find(t => t != null);
-        const last = block.sourceSets?.find(s => countsTowardProgression(s.kind));
+        const nextIndex = targets.findIndex(t => t != null);
+        const workIndex = block.sets.slice(0, nextIndex).filter(s => countsTowardProgression(s.kind)).length;
+        const last = block.sourceSets?.filter(s => countsTowardProgression(s.kind))[workIndex];
         const cue = nextTarget && last
           ? nextTarget.loadValue > last.loadValue ? 'Top of range' : nextTarget.targetReps > last.reps ? 'Build reps' : 'Repeat load'
           : 'First session';
         return (
           <Card key={block.key} style={styles.exerciseCard}>
-            <View style={styles.blockHeader}>
+            <View style={[styles.blockHeader, compact && blocks.length > 1 && {flexDirection: 'column',alignItems: 'stretch'}]}>
               <View style={styles.flex}><AppText style={styles.exerciseName}>{selected?.name ?? 'Choose exercise'}</AppText></View>
               <View style={styles.blockHeaderActions}>
                 {blockIndex > 0 ? <Button compact label="↑" accessibilityLabel={`Move ${selected?.name} up`} variant="quiet" onPress={() => moveBlock(blockIndex,-1)} /> : null}
@@ -960,7 +962,7 @@ export default function NewWorkoutScreen() {
               </View>
             </View>
 
-            {selected ? <Button label={pickerOpen[block.key] ? 'Hide exercise choices' : 'Change exercise'} onPress={() => setPickerOpen((current) => ({ ...current, [block.key]: !current[block.key] }))} variant="quiet" /> : null}
+            {selected ? <Button label={pickerOpen[block.key] ? 'Hide exercise choices' : 'Change exercise'} onPress={() => { setSwap(null); setPickerOpen((current) => ({ ...current, [block.key]: !current[block.key] })); }} variant="quiet" /> : null}
             {swap?.key === block.key ? <View style={{gap: spacing.xs}}>
               <AppText>Move the entered sets to {catalog?.find(x => x.id === swap.id)?.name}?</AppText>
               <Button label="Move sets" onPress={() => setExercise(block.key,swap.id,true)} />
@@ -1035,13 +1037,13 @@ export default function NewWorkoutScreen() {
                 </View>;
               })}
             </View>
-            {block.sourceSets?.length && block.sets.some(isRowEmpty) ? <AppText style={{color: colors.textMuted}}>Tap ○ to log a previous set. Untouched suggestions are skipped.</AppText> : null}
+            {block.sets.some(row => suggestedRow(block,row) !== row) ? <AppText style={{color: colors.textMuted}}>Tap ○ to log a previous set. Untouched suggestions are skipped.</AppText> : null}
             {block.progression ? (
               <View style={[styles.suggestion, { backgroundColor: pausedReason || block.progression.action === 'hold' ? colors.warningSoft : colors.successSoft }]}>
                 <View style={styles.suggestionCopy}>
                   <AppText style={[styles.suggestionTitle, { color: pausedReason || block.progression.action === 'hold' ? colors.warning : colors.success }]}>{pausedReason ? 'Review your targets' : block.progression.action === 'hold' ? 'Repeat before increasing' : 'Progression suggestion'}</AppText>
                   <AppText style={styles.suggestionText}>{pausedReason ?? block.progression.reason}</AppText>
-                  <AppText style={{ color: colors.textMuted }}>Targets update as you enter sets. Tap Use target to copy one; nothing is marked complete.</AppText>
+                  <AppText style={{ color: colors.textMuted }}>Tap a set number to review its target or effort.</AppText>
                   {recentBaseline.volumeKg != null ? (
                     <AppText style={{ color: colors.textMuted }}>
                       Recent baseline · {formatDraftWork(recentBaseline.volumeKg)} kg·reps median across {recentBaseline.sessionCount} matching session{recentBaseline.sessionCount === 1 ? '' : 's'}
@@ -1234,7 +1236,7 @@ const styles = StyleSheet.create({
   muscleSection: { gap: spacing.xs },
   muscleSectionLabel: { ...typography.caption, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.5 },
   range: { paddingHorizontal: spacing.md },
-  suggestion: { marginHorizontal: spacing.md, padding: spacing.sm, borderRadius: radii.control, flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  suggestion: { marginHorizontal: spacing.md, padding: spacing.sm, borderRadius: radii.control, gap: spacing.sm },
   suggestionCopy: { flex: 1, gap: spacing.xxs },
   suggestionTitle: { ...typography.label, fontWeight: '700' },
   suggestionText: { ...typography.label },

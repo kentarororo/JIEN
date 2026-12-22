@@ -228,7 +228,7 @@ export default function WorkoutDetailScreen() {
           const prior = data.previous?.muscleGroups[group] ?? 0;
           return <View key={group} style={{gap: spacing.xxs}}>
             <AppText style={{fontWeight:'600'}}>{muscleGroupLabel(group)} · {Math.round(value).toLocaleString()}{data.previous ? ` vs ${Math.round(prior).toLocaleString()}` : ''}</AppText>
-            <ProgressBar value={value / Math.max(1,value,prior)} />
+            <ProgressBar value={value / Math.max(1,...Object.values(data.current!.muscleGroups),...Object.values(data.previous?.muscleGroups ?? {}))} />
           </View>;
         })}
       </Card> : <AppText>No working sets logged this week.</AppText>}
