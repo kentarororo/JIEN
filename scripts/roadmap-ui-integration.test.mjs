@@ -137,7 +137,7 @@ test('Settings separates general preferences, reminders, and local data controls
   assert.match(settings, /label="General"[\s\S]*label="Reminders"[\s\S]*label="Data"/);
   assert.match(settings, /settingsView === 'general'[\s\S]*Profile[\s\S]*Appearance[\s\S]*AI connection/);
   assert.match(settings, /settingsView === 'reminders'[\s\S]*Possible missing meal[\s\S]*Planned workout approaching[\s\S]*Sync needs attention/);
-  assert.match(settings, /settingsView === 'data'[\s\S]*Account and sync[\s\S]*SQLite remains the on-device source of truth[\s\S]*Export/);
+  assert.match(settings, /settingsView === 'data'[\s\S]*Account and sync[\s\S]*App recovery[\s\S]*Export/);
   assert.match(settings, /getAccountSyncHealth/);
   assert.match(settings, /subscribeToAccountSyncHealth/);
   assert.match(settings, /Last successful cloud sync/);

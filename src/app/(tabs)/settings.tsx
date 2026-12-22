@@ -3,14 +3,16 @@ import { useSQLiteContext } from '@/lib/db/database-context';
 import { useCallback, useEffect, useState } from 'react';
 import { Alert, Linking, Platform, StyleSheet, Switch, View } from 'react-native';
 
-import { AppText, Button, Card, Field, Pill, Screen, ScreenHeading, SectionHeading, StatePanel } from '@/components/ui';
+import { ListGroup, ListRow, Sheet } from '@/components/list';
+import { AppText, Button, Field, Pill, Screen, ScreenHeading, StatePanel } from '@/components/ui';
 import { useScreenData } from '@/hooks/use-screen-data';
 import { getAccountState, signOut } from '@/lib/auth';
 import { AccountDeletionDeviceError, finishAccountDeletionOnDevice } from '@/lib/account-deletion';
 import { exportAllJson, exportNutritionCsv, exportToGoogleSheets, exportWorkoutsCsv, GoogleSheetsExportError } from '@/lib/export';
 import { clearRuntimeDiagnostics, deleteCloudAccount, getAccountSyncHealth, getRuntimeDiagnostics, getSyncStatus, getUserProfile, listNotificationPreferences, saveNotificationPreference, subscribeToAccountSyncHealth, syncAccountData } from '@/lib/db';
 import { reconcileMealGapNotification, reconcileSyncAttentionNotification, reconcileWorkoutPlanNotification } from '@/lib/notifications';
-import { radii, spacing, typography, type ThemePreference, useJienTheme } from '@/theme';
+import { APPEARANCE_OPTIONS, appearanceLabel } from '@/lib/ui/list-model';
+import { radii, spacing, typography, useJienTheme } from '@/theme';
 
 async function loadSettings(db: ReturnType<typeof useSQLiteContext>) {
   const [sync, syncHealth, diagnostics, notifications, account, profile] = await Promise.all([getSyncStatus(db), getAccountSyncHealth(db), getRuntimeDiagnostics(db), listNotificationPreferences(db), getAccountState(), getUserProfile(db)]);
@@ -37,6 +39,7 @@ export default function SettingsScreen() {
   const [message, setMessage] = useState<string | null>(null);
   const [messageTone, setMessageTone] = useState<'success' | 'warning'>('success');
   const [showDeleteAccount, setShowDeleteAccount] = useState(false);
+  const [appearanceOpen, setAppearanceOpen] = useState(false);
   const [deleteConfirmation, setDeleteConfirmation] = useState('');
   const [cloudDeletedForUserId, setCloudDeletedForUserId] = useState<string | null>(null);
   const [sheetExport, setSheetExport] = useState<
@@ -227,12 +230,23 @@ export default function SettingsScreen() {
     }
   };
 
+  const profileSummary = data?.profile
+    ? [data.profile.goals[0]?.replaceAll('_', ' '), data.profile.trainingExperience, data.profile.preferredLoadUnit].filter(Boolean).join(' · ')
+    : null;
+  const reminderSwitch = (label: string, key: string, value: boolean, onChange: (value: boolean) => void) => (
+    <Switch accessibilityLabel={label} disabled={busy === key} value={value} onValueChange={onChange} trackColor={{ false: theme.colors.surfaceMuted, true: theme.colors.wood }} thumbColor={theme.colors.surfaceRaised} />
+  );
+
   return (
     <Screen>
       <ScreenHeading title="Settings" />
       {loading && !data ? <StatePanel title="Loading settings" body="Reading preferences from this device." loading /> : null}
       {error ? <StatePanel title="Settings are unavailable" body={error} actionLabel="Try again" onAction={() => void reload()} /> : null}
-      {message ? <Card style={{ backgroundColor: messageTone === 'warning' ? theme.colors.warningSoft : theme.colors.successSoft }}><AppText style={{ color: messageTone === 'warning' ? theme.colors.warning : theme.colors.success }}>{message}</AppText></Card> : null}
+      {message ? (
+        <View accessibilityLiveRegion="polite" style={[styles.message, { backgroundColor: messageTone === 'warning' ? theme.colors.warningSoft : theme.colors.successSoft }]}>
+          <AppText style={{ color: messageTone === 'warning' ? theme.colors.warning : theme.colors.success }}>{message}</AppText>
+        </View>
+      ) : null}
 
       <View accessibilityRole="tablist" style={[styles.viewSwitcher, { backgroundColor: theme.colors.surfaceMuted }]}>
         <Pill label="General" active={settingsView === 'general'} onPress={() => selectSettingsView('general')} />
@@ -241,84 +255,101 @@ export default function SettingsScreen() {
       </View>
 
       {settingsView === 'general' ? <>
-        <SectionHeading title="Profile" detail="Training preferences and account setup" />
-        <Card>
-          <AppText style={styles.cardTitle}>{data?.profile ? 'Profile complete' : 'Profile not set'}</AppText>
-          <AppText style={{ color: theme.colors.textMuted }}>{data?.profile ? `${data.profile.goals[0]?.replaceAll('_', ' ')} · ${data.profile.trainingExperience} · ${data.profile.preferredLoadUnit}` : 'Complete the guided setup to establish your preferences.'}</AppText>
-          <Button label={data?.profile ? 'Review profile' : 'Start guided setup'} onPress={() => router.push({ pathname: '/onboarding', params: { edit: '1' } })} variant="secondary" />
-        </Card>
+        <ListGroup header="Profile">
+          <ListRow
+            title={data?.profile ? 'Review profile' : 'Start guided setup'}
+            subtitle={profileSummary ?? 'Goal, experience and units'}
+            chevron
+            onPress={() => router.push({ pathname: '/onboarding', params: { edit: '1' } })}
+          />
+        </ListGroup>
 
-        <SectionHeading title="Appearance" detail="Uses your device setting by default" />
-        <Card style={styles.pillRow}>
-          {(['system', 'light', 'dark'] as ThemePreference[]).map((preference) => <Pill key={preference} label={preference[0]!.toUpperCase() + preference.slice(1)} active={theme.preference === preference} onPress={() => theme.setPreference(preference)} />)}
-        </Card>
+        <ListGroup header="Preferences" withIcons>
+          <ListRow title="Appearance" icon="contrast-outline" value={appearanceLabel(theme.preference)} chevron onPress={() => setAppearanceOpen(true)} />
+          <ListRow title="AI connection" icon="sparkles-outline" subtitle="Meal photos and wellness replies" chevron onPress={() => router.push('/settings/ai' as never)} />
+        </ListGroup>
 
-        <SectionHeading title="AI connection" detail="Optional meal-photo and wellness features" />
-        <Card>
-          <AppText style={styles.cardTitle}>Photo analysis and contextual replies</AppText>
-          <AppText style={{ color: theme.colors.textMuted }}>Check which provider is configured and whether JIEN or your personal key supplies it. Manual logging and progression work without AI.</AppText>
-          <Button label="Review AI connection" onPress={() => router.push('/settings/ai' as never)} variant="secondary" />
-        </Card>
+        <ListGroup header="Health guidance" footer="Not medical advice. AI guidance can support reflection and planning. It does not diagnose, treat, or replace a qualified clinician.">
+          <ListRow title="Open wellness" chevron onPress={() => router.push('/wellness' as never)} />
+        </ListGroup>
 
-        <SectionHeading title="Health guidance" />
-        <Card><AppText style={styles.cardTitle}>Not medical advice</AppText><AppText style={{ color: theme.colors.textMuted }}>AI guidance can support reflection and planning. It does not diagnose, treat, or replace a qualified clinician.</AppText><Button label="Open wellness" onPress={() => router.push('/wellness' as never)} variant="secondary" /></Card>
+        <Sheet visible={appearanceOpen} title="Appearance" onClose={() => setAppearanceOpen(false)}>
+          <ListGroup>
+            {APPEARANCE_OPTIONS.map((option) => (
+              <ListRow
+                key={option.value}
+                title={option.label}
+                selected={theme.preference === option.value}
+                onPress={() => {
+                  theme.setPreference(option.value);
+                  setAppearanceOpen(false);
+                }}
+              />
+            ))}
+          </ListGroup>
+        </Sheet>
       </> : null}
 
       {settingsView === 'reminders' ? <>
-        <SectionHeading title="Contextual reminders" detail="All reminders are off until you opt in" />
-        <Card>
-          <View style={styles.row}>
-            <View style={styles.copy}><AppText style={styles.cardTitle}>Possible missing meal</AppText><AppText style={{ color: theme.colors.textMuted }}>At 8 pm, after recent history establishes a multi-meal pattern and today’s log is below it.</AppText></View>
-            <Switch accessibilityLabel="Possible missing meal reminder" disabled={busy === 'notification'} value={data?.mealGap?.enabled ?? false} onValueChange={(value) => void toggleMealGap(value)} trackColor={{ false: theme.colors.surfaceMuted, true: theme.colors.wood }} thumbColor={theme.colors.surfaceRaised} />
-          </View>
-          <View style={[styles.divider, { backgroundColor: theme.colors.border }]} />
-          <View style={styles.row}>
-            <View style={styles.copy}><AppText style={styles.cardTitle}>Planned workout approaching</AppText><AppText style={{ color: theme.colors.textMuted }}>About one hour before the next scheduled session. Changing or completing the plan cancels stale reminders.</AppText></View>
-            <Switch accessibilityLabel="Planned workout reminder" disabled={busy === 'workout-notification'} value={data?.workoutPlan?.enabled ?? false} onValueChange={(value) => void toggleWorkoutPlan(value)} trackColor={{ false: theme.colors.surfaceMuted, true: theme.colors.wood }} thumbColor={theme.colors.surfaceRaised} />
-          </View>
-          <View style={[styles.divider, { backgroundColor: theme.colors.border }]} />
-          <View style={styles.row}>
-            <View style={styles.copy}><AppText style={styles.cardTitle}>Sync needs attention</AppText><AppText style={{ color: theme.colors.textMuted }}>Only persistent account, permission, validation, or schema problems trigger this reminder. Ordinary offline retries stay silent.</AppText></View>
-            <Switch accessibilityLabel="Sync needs attention reminder" disabled={busy === 'sync-notification'} value={data?.syncIssue?.enabled ?? false} onValueChange={(value) => void toggleSyncAttention(value)} trackColor={{ false: theme.colors.surfaceMuted, true: theme.colors.wood }} thumbColor={theme.colors.surfaceRaised} />
-          </View>
-        </Card>
-        {Platform.OS === 'web' ? <Card style={{ backgroundColor: theme.colors.accentSoft }}><AppText>Reminder scheduling is available in the iOS and Android apps.</AppText></Card> : null}
+        <ListGroup
+          header="Contextual reminders"
+          footer={Platform.OS === 'web' ? 'Off until you turn them on. Reminders are scheduled in the iOS and Android apps.' : 'Off until you turn them on.'}
+        >
+          <ListRow
+            title="Possible missing meal"
+            subtitle="8 pm, only when today’s log is below your usual meals."
+            accessory={reminderSwitch('Possible missing meal reminder', 'notification', data?.mealGap?.enabled ?? false, (value) => void toggleMealGap(value))}
+          />
+          <ListRow
+            title="Planned workout approaching"
+            subtitle="About an hour before a planned session."
+            accessory={reminderSwitch('Planned workout reminder', 'workout-notification', data?.workoutPlan?.enabled ?? false, (value) => void toggleWorkoutPlan(value))}
+          />
+          <ListRow
+            title="Sync needs attention"
+            subtitle="Only for account, permission or data problems. Offline retries stay silent."
+            accessory={reminderSwitch('Sync needs attention reminder', 'sync-notification', data?.syncIssue?.enabled ?? false, (value) => void toggleSyncAttention(value))}
+          />
+        </ListGroup>
       </> : null}
 
       {settingsView === 'data' ? <>
-        <SectionHeading title="Account and sync" detail="SQLite remains the on-device source of truth" />
-        <Card>
-          <View style={styles.syncHeading}>
-            <View style={styles.copy}><AppText style={styles.cardTitle}>{data?.account.user?.email ?? (data?.account.configured ? 'Not signed in' : 'Supabase not configured')}</AppText><AppText style={{ color: theme.colors.textMuted }}>{data?.account.user ? 'Signed in on this device. Newer cloud records restore in the background.' : data?.account.configured ? 'Local logging remains available.' : 'Add the public URL and publishable key in your environment.'}</AppText></View>
-            <Pill label={syncHealthLabel(data)} active={data?.account.user != null && data?.sync.pendingCount === 0 && data?.syncHealth?.state === 'synced'} />
-          </View>
-          {data?.syncHealth?.lastSuccessAt ? <AppText style={{ color: theme.colors.textMuted }}>Last successful cloud sync {formatSyncTimestamp(data.syncHealth.lastSuccessAt)}.</AppText> : data?.account.user ? <AppText style={{ color: theme.colors.textMuted }}>No successful cloud sync is recorded on this device yet.</AppText> : null}
-          {data?.syncHealth?.safeMessage ? <View style={[styles.syncNotice, { backgroundColor: theme.colors.warningSoft }]}><AppText style={{ color: theme.colors.warning }}>{data.syncHealth.safeMessage} Queued records remain on this device.</AppText></View> : null}
-          <View style={[styles.divider, { backgroundColor: theme.colors.border }]} />
-          <View style={styles.copy}><AppText style={styles.cardTitle}>{data?.sync.pendingCount ?? 0} queued</AppText><AppText style={{ color: theme.colors.textMuted }}>{data?.sync.actionRequiredCount ? `${data.sync.actionRequiredCount} need attention. Sync now retries them after you sign in or update the app.` : data?.sync.failedCount ? `${data.sync.failedCount} waiting for an automatic retry` : 'No records are waiting for upload.'}</AppText></View>
-          <View style={styles.dataActions}>
-            <Button label="Sync now" onPress={() => void performSync()} busy={busy === 'sync'} variant="secondary" />
-            {data?.account.user ? <Button label="Sign out" onPress={() => void run('account', async () => { await signOut(); await reload(); })} busy={busy === 'account'} variant="quiet" /> : data?.account.configured ? <Button label="Sign in or create account" onPress={() => router.push('/settings/account')} variant="secondary" /> : null}
-          </View>
-        </Card>
+        <ListGroup header="Account and sync">
+          <ListRow
+            title={data?.account.user?.email ?? (data?.account.configured ? 'Not signed in' : 'Supabase not configured')}
+            subtitle={data?.syncHealth?.lastSuccessAt
+              ? `Last successful cloud sync ${formatSyncTimestamp(data.syncHealth.lastSuccessAt)}.`
+              : data?.account.user
+                ? 'No successful cloud sync is recorded on this device yet.'
+                : data?.account.configured ? 'Local logging remains available.' : 'Add the public URL and publishable key in your environment.'}
+            value={syncHealthLabel(data)}
+          />
+          {data?.syncHealth?.safeMessage ? <ListRow tone="warning" title="Sync needs attention" subtitle={`${data.syncHealth.safeMessage} Queued records remain on this device.`} /> : null}
+          <ListRow
+            title={`${data?.sync.pendingCount ?? 0} queued`}
+            subtitle={data?.sync.actionRequiredCount ? `${data.sync.actionRequiredCount} need attention. Sync now retries them after you sign in or update the app.` : data?.sync.failedCount ? `${data.sync.failedCount} waiting for an automatic retry` : 'No records are waiting for upload.'}
+          />
+          <ListRow title="Sync now" tone="accent" busy={busy === 'sync'} onPress={() => void performSync()} />
+          {data?.account.user
+            ? <ListRow title="Sign out" tone="accent" busy={busy === 'account'} onPress={() => void run('account', async () => { await signOut(); await reload(); })} />
+            : data?.account.configured ? <ListRow title="Sign in or create account" tone="accent" chevron onPress={() => router.push('/settings/account')} /> : null}
+        </ListGroup>
 
-        <SectionHeading title="App recovery" detail="Private history stored only on this device" />
-        <Card>
-          <AppText style={styles.cardTitle}>{data?.diagnostics ? `${data.diagnostics.totalCount} app ${data.diagnostics.totalCount === 1 ? 'error' : 'errors'} recorded` : 'No app recovery errors recorded'}</AppText>
-          {data?.diagnostics ? <AppText style={{ color: theme.colors.textMuted }}>Latest code: {formatRecoveryCode(data.diagnostics.lastCode)} · {formatSyncTimestamp(data.diagnostics.lastOccurredAt)}</AppText> : <AppText style={{ color: theme.colors.textMuted }}>There is no recovery history on this device.</AppText>}
-          <AppText style={{ color: theme.colors.textMuted }}>This history contains only recovery codes and timestamps. It does not contain training, nutrition, wellness, AI, account, or exception details.</AppText>
-          {data?.diagnostics ? <View style={styles.dataActions}><Button label="Clear recovery history" onPress={confirmClearRecoveryHistory} busy={busy === 'diagnostics'} variant="quiet" /></View> : null}
-        </Card>
+        <ListGroup header="App recovery" footer="Holds only recovery codes and timestamps, on this device. No training, nutrition, wellness, AI, account or exception details.">
+          <ListRow
+            title={data?.diagnostics ? `${data.diagnostics.totalCount} app ${data.diagnostics.totalCount === 1 ? 'error' : 'errors'} recorded` : 'No app recovery errors recorded'}
+            subtitle={data?.diagnostics ? `Latest code: ${formatRecoveryCode(data.diagnostics.lastCode)} · ${formatSyncTimestamp(data.diagnostics.lastOccurredAt)}` : null}
+          />
+          {data?.diagnostics ? <ListRow title="Clear recovery history" tone="accent" busy={busy === 'diagnostics'} onPress={confirmClearRecoveryHistory} /> : null}
+        </ListGroup>
 
-        <SectionHeading title="Export" detail="Portable files generated from this device" />
+        <ListGroup header="Export" footer="Exports contain sensitive health, nutrition, training and AI records. Store and share them carefully.">
+          <ListRow title="Workout CSV" tone="accent" busy={busy === 'workouts'} onPress={() => void run('workouts', () => exportWorkoutsCsv(db))} />
+          <ListRow title="Nutrition CSV" tone="accent" busy={busy === 'nutrition'} onPress={() => void run('nutrition', () => exportNutritionCsv(db))} />
+          <ListRow title="Full data JSON" tone="accent" busy={busy === 'all'} onPress={() => void run('all', async () => { await exportAllJson(db); setMessage(Platform.OS === 'web' ? 'Your full data JSON was downloaded by this browser.' : 'Your full data JSON was passed to the system share sheet.'); })} />
+        </ListGroup>
+
         <Card>
-          <AppText style={{ color: theme.colors.textMuted }}>Exports contain sensitive health, nutrition, training, and AI records. Store and share them carefully.</AppText>
-          <View style={styles.dataActions}>
-            <Button label="Workout CSV" onPress={() => void run('workouts', () => exportWorkoutsCsv(db))} busy={busy === 'workouts'} variant="secondary" />
-            <Button label="Nutrition CSV" onPress={() => void run('nutrition', () => exportNutritionCsv(db))} busy={busy === 'nutrition'} variant="secondary" />
-            <Button label="Full data JSON" onPress={() => void run('all', async () => { await exportAllJson(db); setMessage(Platform.OS === 'web' ? 'Your full data JSON was downloaded by this browser.' : 'Your full data JSON was passed to the system share sheet.'); })} busy={busy === 'all'} variant="quiet" />
-          </View>
-          <View style={[styles.divider, { backgroundColor: theme.colors.border }]} />
           <View style={styles.copy}>
             <AppText style={styles.cardTitle}>Google Sheets</AppText>
             {Platform.OS !== 'web' ? <AppText style={{ color: theme.colors.textMuted }}>Google Sheets export is available in the web app.</AppText> : null}
@@ -349,24 +380,21 @@ export default function SettingsScreen() {
           </View>
         </Card>
 
-        {data?.account.user || cloudDeletedForUserId ? <>
-          <SectionHeading title="Delete account" detail="Permanent account and data removal" />
-          <Card style={{ backgroundColor: theme.colors.dangerSoft, borderColor: theme.colors.danger }}>
-            <AppText style={[styles.cardTitle, { color: theme.colors.danger }]}>Delete this JIEN account</AppText>
-            <AppText style={{ color: theme.colors.textMuted }}>
-              Deletes your account and cloud records, then clears JIEN records from this device. This cannot be undone. Download your full data JSON first if you want a copy.
-            </AppText>
+        {data?.account.user || cloudDeletedForUserId ? (
+          <ListGroup footer={!showDeleteAccount && !cloudDeletedForUserId ? 'Deletes your account and cloud records, then clears JIEN records from this device. This cannot be undone.' : undefined}>
             {!showDeleteAccount && !cloudDeletedForUserId ? (
-              <View style={styles.dataActions}>
-                <Button label="Delete account" onPress={() => setShowDeleteAccount(true)} variant="danger" />
-              </View>
+              <ListRow title="Delete account" tone="danger" onPress={() => setShowDeleteAccount(true)} />
             ) : (
               <View style={styles.deleteConfirmation}>
+                <AppText role="heading" aria-level={2} style={[styles.deleteTitle, { color: theme.colors.danger }]}>Delete this JIEN account</AppText>
                 {cloudDeletedForUserId ? (
                   <AppText style={{ color: theme.colors.danger }}>
                     Cloud deletion is complete. Finish clearing this device to remove its remaining local copy.
                   </AppText>
-                ) : (
+                ) : <>
+                  <AppText style={{ color: theme.colors.textMuted }}>
+                    Deletes your account and cloud records, then clears JIEN records from this device. This cannot be undone. Download your full data JSON first if you want a copy.
+                  </AppText>
                   <Field
                     label="Type DELETE to continue"
                     value={deleteConfirmation}
@@ -374,7 +402,7 @@ export default function SettingsScreen() {
                     autoCapitalize="characters"
                     autoCorrect={false}
                   />
-                )}
+                </>}
                 <View style={styles.dataActions}>
                   <Button
                     label={cloudDeletedForUserId ? 'Finish clearing this device' : 'Permanently delete account'}
@@ -397,24 +425,19 @@ export default function SettingsScreen() {
                 </View>
               </View>
             )}
-          </Card>
-        </> : null}
+          </ListGroup>
+        ) : null}
       </> : null}
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  pillRow: { flexDirection: 'row', flexWrap: 'wrap' },
   viewSwitcher: { alignSelf: 'stretch', flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', borderRadius: radii.pill, padding: spacing.xxs, gap: spacing.xxs },
-  row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.md },
-  syncHeading: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-start', justifyContent: 'space-between', gap: spacing.md },
-  copy: { flex: 1, gap: spacing.xxs },
-  cardTitle: { ...typography.bodyLarge, fontWeight: '700' },
-  divider: { height: StyleSheet.hairlineWidth },
-  syncNotice: { padding: spacing.sm, borderRadius: radii.control },
+  message: { padding: spacing.md, borderRadius: radii.card },
   dataActions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
-  deleteConfirmation: { gap: spacing.md },
+  deleteConfirmation: { padding: spacing.md, gap: spacing.md },
+  deleteTitle: { ...typography.bodyLarge, fontWeight: '700' },
 });
 
 function syncHealthLabel(data: Awaited<ReturnType<typeof loadSettings>> | null): string {
