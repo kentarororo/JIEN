@@ -166,7 +166,16 @@ export default function NewWorkoutScreen() {
   const [draftOwnerUserId, setDraftOwnerUserId] = useState<string | null>(null);
   const [draftReady, setDraftReady] = useState(false);
   const [draftRecovered, setDraftRecovered] = useState(false);
-  const [restTimerSeconds, setRestTimerSeconds] = useState(0);
+  const [restTimerSeconds, setRestTimerSeconds] = useState(90);
+  const [swap, setSwap] = useState<{key:string; id:string} | null>(null);
+  const [draftError, setDraftError] = useState(false);
+  const moveBlock = (index: number, step: number) => setBlocks(current => {
+    const next = [...current];
+    const destination = index + step;
+    if (!next[index] || !next[destination]) return current;
+    next.splice(destination, 0, ...next.splice(index, 1));
+    return next;
+  });
   const [restEndsAt, setRestEndsAt] = useState<number | null>(null);
   const openedAt = useRef(Date.now());
   const [rowDetails, setRowDetails] = useState<Record<string, boolean>>({});
@@ -308,14 +317,8 @@ export default function NewWorkoutScreen() {
         sets: block.sets.map(({ id, load, reps, rpe, kind, completed }) => ({ id, load, reps, rpe, kind, completed })),
       })),
     };
-    const persist = () => {
-      if (draftPersistenceActiveRef.current) void saveWorkoutDraft(db, draft);
-    };
-    const timer = setTimeout(persist, 250);
-    return () => {
-      clearTimeout(timer);
-      persist();
-    };
+    if (!draftPersistenceActiveRef.current) return;
+    void saveWorkoutDraft(db, draft).then(() => setDraftError(false), () => setDraftError(true));
   }, [blocks, db, draftContext, draftOwnerUserId, draftReady, editStartedAt, restEndsAt, restTimerSeconds, title, unit]);
 
   useEffect(() => {
@@ -464,9 +467,18 @@ export default function NewWorkoutScreen() {
     if (restTimerSeconds > 0) setRestEndsAt(Date.now() + restTimerSeconds * 1_000);
   }
 
+  // An untouched suggestion is never included in Finish or draft storage.
+  function suggestedRow(block: DraftExercise, row: DraftSet) {
+    if (editWorkoutId || row.kind !== 'working' || !isRowEmpty(row) || row.completed) return row;
+    const index = block.sets.slice(0, block.sets.indexOf(row)).filter(s => countsTowardProgression(s.kind)).length;
+    const source = block.sourceSets?.filter(s => countsTowardProgression(s.kind))[index];
+    return source ? { ...row, load: String(convertLoadValue(source.loadValue, source.loadUnit, unit)), reps: String(source.reps) } : row;
+  }
+
   function toggleSetCompleted(blockKey: string, setKey: string) {
     const block = blocks.find((item) => item.key === blockKey);
-    const set = block?.sets.find((item) => item.key === setKey);
+    const original = block?.sets.find((item) => item.key === setKey);
+    const set = block && original ? suggestedRow(block, original) : null;
     const exercise = catalog?.find((item) => item.id === block?.exerciseId);
     if (!block || !set || !exercise) return;
     if (!set.completed) {
@@ -482,7 +494,7 @@ export default function NewWorkoutScreen() {
     setBlockError(null);
     setBlocks((current) => current.map((item) => item.key === blockKey ? {
       ...item,
-      sets: item.sets.map((row) => row.key === setKey ? { ...row, completed: !row.completed } : row),
+      sets: item.sets.map((row) => row.key === setKey ? { ...set, completed: !row.completed } : row),
     } : item));
     if (set.completed) {
       setRestEndsAt(null);
@@ -519,7 +531,14 @@ export default function NewWorkoutScreen() {
     setUnit(nextUnit);
   }
 
-  const setExercise = (blockKey: string, exerciseId: string) => {
+  const setExercise = (blockKey: string, exerciseId: string, confirmed = false) => {
+    const currentBlock = blocks.find(b => b.key === blockKey);
+    if (!confirmed && currentBlock?.exerciseId && currentBlock.exerciseId !== exerciseId &&
+        currentBlock.sets.some(set => !isRowEmpty(set))) {
+      setSwap({key: blockKey, id: exerciseId});
+      return;
+    }
+    setSwap(null);
     setBlocks((current) => current.map((block) => block.key === blockKey ? {
       ...block,
       exerciseId,
@@ -560,7 +579,7 @@ export default function NewWorkoutScreen() {
     setBlocks((current) => current.map((block) => block.key === blockKey ? {
       ...block,
       // Correcting a ticked set keeps it ticked; Save still checks the numbers (issue 140).
-      sets: block.sets.map((set) => set.key === setKey ? { ...set, [field]: value } : set),
+      sets: block.sets.map((set) => set.key === setKey ? { ...(field === 'rpe' ? set : suggestedRow(block, set)), [field]: value } : set),
     } : block));
   };
 
@@ -662,7 +681,9 @@ export default function NewWorkoutScreen() {
     if (!untickedChoice) {
       const pending = summarizeWorkoutDraft(withBodyweightLoads(blocks));
       const decision = finishWorkoutDecision(pending);
-      if (decision.kind === 'prompt') {
+      if (decision.kind === 'prompt' && !pending.needsAttentionCount && !templateWorkoutId && !planWorkoutId) {
+        untickedChoice = 'all';
+      } else if (decision.kind === 'prompt') {
         setFormError(null);
         setSaveError(null);
         setUntickedPrompt({
@@ -777,6 +798,7 @@ export default function NewWorkoutScreen() {
       </View>}
       footer={(
         <View style={styles.footerStack}>
+          {draftError ? <AppText accessibilityRole="alert">Draft could not be saved. Keep this screen open and check device storage.</AppText> : null}
           {untickedPrompt != null ? (
             <Card style={[styles.untickedPrompt, { backgroundColor: colors.surfaceRaised, borderColor: colors.border }]}>
               <AppText accessibilityRole="header" style={styles.suggestionTitle}>
@@ -921,17 +943,29 @@ export default function NewWorkoutScreen() {
           rows: block.sets, rowIndex, unit, history: block.sourceSets ?? [], plan: block.progression,
           allowIncrease: !editWorkoutId && !planIncreaseHold && !editedCountIds.includes(block.exerciseId), jointHold: jointProgressionHold,
         }) : null);
+        const nextTarget = targets.find(t => t != null);
+        const last = block.sourceSets?.find(s => countsTowardProgression(s.kind));
+        const cue = nextTarget && last
+          ? nextTarget.loadValue > last.loadValue ? 'Top of range' : nextTarget.targetReps > last.reps ? 'Build reps' : 'Repeat load'
+          : 'First session';
         return (
           <Card key={block.key} style={styles.exerciseCard}>
             <View style={styles.blockHeader}>
               <View style={styles.flex}><AppText style={styles.exerciseName}>{selected?.name ?? 'Choose exercise'}</AppText></View>
               <View style={styles.blockHeaderActions}>
+                {blockIndex > 0 ? <Button compact label="↑" accessibilityLabel={`Move ${selected?.name} up`} variant="quiet" onPress={() => moveBlock(blockIndex,-1)} /> : null}
+                {blockIndex + 1 < blocks.length ? <Button compact label="↓" accessibilityLabel={`Move ${selected?.name} down`} variant="quiet" onPress={() => moveBlock(blockIndex,1)} /> : null}
                 {setsComplete ? <Pill label="Sets checked" active /> : null}
                 {blocks.length > 1 ? <Button label="Remove" onPress={() => removeExercise(block.key)} variant="quiet" /> : null}
               </View>
             </View>
 
             {selected ? <Button label={pickerOpen[block.key] ? 'Hide exercise choices' : 'Change exercise'} onPress={() => setPickerOpen((current) => ({ ...current, [block.key]: !current[block.key] }))} variant="quiet" /> : null}
+            {swap?.key === block.key ? <View style={{gap: spacing.xs}}>
+              <AppText>Move the entered sets to {catalog?.find(x => x.id === swap.id)?.name}?</AppText>
+              <Button label="Move sets" onPress={() => setExercise(block.key,swap.id,true)} />
+              <Button label="Keep exercise" variant="quiet" onPress={() => setSwap(null)} />
+            </View> : null}
             {!selected || pickerOpen[block.key] ? <View style={styles.pickerSection}>
               <AppText style={styles.pickerLabel}>Common exercises</AppText>
               <View style={styles.catalog}>
@@ -960,7 +994,13 @@ export default function NewWorkoutScreen() {
               ) : null}
             </View> : null}
 
-            {selected ? <AppText style={[styles.range, { color: colors.textMuted }]}>{muscleGroupLabel(selected.primaryMuscleGroup)} primary{selected.secondaryMuscleGroups.length ? ` · ${selected.secondaryMuscleGroups.map(muscleGroupLabel).join(', ')} assist` : ''} · target {selected.targetRepMin}–{selected.targetRepMax} reps{selected.notes ? ` · ${selected.notes}` : ''}</AppText> : null}
+            {selected ? <AppText style={[styles.range, {color: colors.accent}]}>
+              {block.historyStatus === 'error' ? 'History unavailable · enter sets manually'
+                : block.historyStatus === 'loading' ? 'Reading previous sets…'
+                : pausedReason ? `${selected.targetRepMin}–${selected.targetRepMax} reps · increase paused`
+                : nextTarget ? `${nextTarget.loadValue} ${unit} × ${nextTarget.targetReps} · ${last ? cue : 'Match this session'}`
+                : `${selected.targetRepMin}–${selected.targetRepMax} reps · ${last ? 'Usual range' : 'Set a baseline'}`}
+            </AppText> : null}
             <View style={styles.setTable}>
               <View style={styles.setLabels}>
                 <AppText style={styles.setBadgeLabel}>Set</AppText>
@@ -971,6 +1011,7 @@ export default function NewWorkoutScreen() {
               </View>
               {block.sets.map((set, setIndex) => {
                 const previous = block.sourceSets?.[setIndex];
+                const display = suggestedRow(block,set);
                 const detailsOpen = rowDetails[set.key] ?? false;
                 return <View key={set.key} style={styles.setRowGroup}>
                   <View style={[styles.setRow, { backgroundColor: set.completed ? colors.successSoft : colors.surface }]}>
@@ -978,8 +1019,8 @@ export default function NewWorkoutScreen() {
                       <AppText style={styles.suggestionTitle}>{set.kind === 'working' ? setIndex + 1 : set.kind === 'warmup' ? 'W' : set.kind === 'drop' ? 'D' : 'F'}</AppText>
                     </Pressable>
                     <AppText style={[styles.previousValue, { color: colors.textMuted }]}>{previous ? `${previous.loadValue} ${previous.loadUnit} × ${previous.reps}` : '—'}</AppText>
-                    <Field accessibilityLabel={compact ? `Load (${unit})` : `Set ${setIndex + 1} load in ${unit}`} value={set.load} placeholder={bodyweightLoad ? 'BW' : '—'} onChangeText={(value) => updateSet(block.key, set.key, 'load', value)} keyboardType="decimal-pad" style={styles.compactInput} containerStyle={styles.setField} />
-                    <Field accessibilityLabel={compact ? 'Reps' : `Set ${setIndex + 1} reps`} value={set.reps} onChangeText={(value) => updateSet(block.key, set.key, 'reps', value)} keyboardType="number-pad" style={styles.compactInput} containerStyle={styles.setField} />
+                    <Field accessibilityLabel={compact ? `Load (${unit})` : `Set ${setIndex + 1} load in ${unit}`} value={display.load} selectTextOnFocus placeholder={bodyweightLoad ? 'BW' : '—'} onChangeText={(value) => updateSet(block.key, set.key, 'load', value)} keyboardType="decimal-pad" style={styles.compactInput} containerStyle={styles.setField} />
+                    <Field accessibilityLabel={compact ? 'Reps' : `Set ${setIndex + 1} reps`} value={display.reps} selectTextOnFocus onChangeText={(value) => updateSet(block.key, set.key, 'reps', value)} keyboardType="number-pad" style={styles.compactInput} containerStyle={styles.setField} />
                     <Pressable accessibilityRole="button" accessibilityLabel={set.completed ? 'Undo completed set' : 'Mark set complete'} accessibilityState={{ selected: set.completed }} onPress={() => toggleSetCompleted(block.key, set.key)} style={({ pressed }) => [styles.setDone, { borderColor: set.completed ? colors.success : colors.border }, pressed && styles.pressed]}>
                       <AppText style={{ color: set.completed ? colors.success : colors.textMuted }}>{set.completed ? '✓' : '○'}</AppText>
                     </Pressable>
@@ -994,6 +1035,7 @@ export default function NewWorkoutScreen() {
                 </View>;
               })}
             </View>
+            {block.sourceSets?.length && block.sets.some(isRowEmpty) ? <AppText style={{color: colors.textMuted}}>Tap ○ to log a previous set. Untouched suggestions are skipped.</AppText> : null}
             {block.progression ? (
               <View style={[styles.suggestion, { backgroundColor: pausedReason || block.progression.action === 'hold' ? colors.warningSoft : colors.successSoft }]}>
                 <View style={styles.suggestionCopy}>
@@ -1134,7 +1176,7 @@ export default function NewWorkoutScreen() {
             <AppText style={{ color: colors.textMuted }}>{draftSummary.needsAttentionCount
               ? 'A started row is missing its load or reps, or has a number that can\'t be read. RPE is optional, from 1 to 10.'
               : draftSummary.untickedSetCount
-                ? 'No need to tick each one. Save asks whether to include them.'
+                ? 'Finish includes valid entries. Blank rows are skipped.'
                 : `${draftSummary.blankSetCount} blank row${draftSummary.blankSetCount === 1 ? '' : 's'} will be ignored.`}</AppText>
           </View>
         </View>
