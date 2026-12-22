@@ -56,7 +56,7 @@ test('planned workouts open directly in editable sets and recover without loggin
   await idle();
   await page.getByRole('tab', { name: 'Train', exact: true }).click();
   await expect(page.getByText('No set time', { exact: true }).filter({ visible: true })).toBeVisible();
-  await page.getByText('Push session', { exact: true }).filter({ visible: true }).click();
+  await page.getByText('Push session', { exact: true }).filter({ visible: true }).last().click();
   await expect(page.getByText('Unfinished workout restored', { exact: true }).filter({ visible: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Undo completed set', exact: true })).toHaveCount(1);
   await expect(loads.nth(1)).toHaveValue('20');

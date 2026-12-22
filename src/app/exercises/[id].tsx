@@ -18,6 +18,7 @@ export default function ExerciseHistoryScreen() {
   const router = useRouter();
   const { colors } = useJienTheme();
   const { width } = useWindowDimensions();
+  const [comparisonOpen, setComparisonOpen] = useState(false);
   const [chartRange, setChartRange] = useState<ProgressChartRange>(12);
   const loader = useCallback(() => id ? getExerciseSessionHistory(db, id, 600) : Promise.resolve(null), [db, id]);
   const { data, error, loading, reload } = useScreenData(loader);
@@ -38,25 +39,39 @@ export default function ExerciseHistoryScreen() {
 
   return (
     <Screen contentContainerStyle={styles.content}>
-      <ScreenHeading title={data.exerciseName} eyebrow={`${muscleGroupLabel(data.primaryMuscleGroup)} · ${data.targetRepMin}–${data.targetRepMax} target reps`} />
+      <ScreenHeading title={data.exerciseName} />
       {summary.latest ? (
-        <Card style={[styles.summaryCard, { backgroundColor: colors.accentSoft, borderColor: colors.accent }]}>
+        <Card accessibilityLabel="Latest exercise work" style={styles.summaryCard}>
           <View style={styles.summaryHeader}>
             <View style={styles.flex}>
-              <AppText style={[styles.kicker, { color: colors.accent }]}>LATEST COMPLETED EXPOSURE</AppText>
+              <AppText style={[styles.kicker, { color: colors.accent }]}>Latest session work</AppText>
               <AppText style={styles.summaryValue}>{formatWork(summary.latest.volumeKg)}</AppText>
             </View>
-            <AppText style={[styles.change, { color: summary.changePercent == null ? colors.textMuted : summary.changePercent >= 0 ? colors.success : colors.warning }]}>
+            <AppText style={[styles.change, { color: summary.changePercent == null ? colors.textMuted : summary.changePercent === 0 ? colors.textMuted : summary.changePercent > 0 ? colors.success : colors.warning }]}>
               {summary.changePercent == null ? 'Baseline' : formatPercent(summary.changePercent)}
             </AppText>
           </View>
-          <AppText style={{ color: colors.textMuted }}>{summary.changePercent == null
-            ? 'A second completed session will create a point-to-point comparison.'
-            : `Work performed versus the immediately previous ${data.exerciseName} session.`}</AppText>
-          <AppText style={[styles.disclaimer, { color: colors.textMuted }]}>Load × reps is training work—not a strength or muscle-growth score.</AppText>
-          <AppText style={{ color: colors.textMuted }}>This comparison includes working and failure sets. Drop sets remain in workout totals.</AppText>
+          <Button label={comparisonOpen ? 'Hide comparison rules' : 'Comparison rules'} expanded={comparisonOpen} onPress={() => setComparisonOpen((open) => !open)} variant="quiet" />
+          {comparisonOpen ? <View style={{ gap: spacing.xs }}>
+            <AppText style={{ color: colors.textMuted }}>{muscleGroupLabel(data.primaryMuscleGroup)} · {data.targetRepMin}–{data.targetRepMax} target reps</AppText>
+            <AppText style={{ color: colors.textMuted }}>{summary.changePercent == null
+              ? 'A second completed session will create a point-to-point comparison.'
+              : `Work performed versus the immediately previous ${data.exerciseName} session.`}</AppText>
+            <AppText style={[styles.disclaimer, { color: colors.textMuted }]}>Load × reps is training work—not a strength or muscle-growth score.</AppText>
+            <AppText style={{ color: colors.textMuted }}>This comparison includes working and failure sets. Drop sets remain in workout totals.</AppText>
+          </View> : null}
         </Card>
       ) : <StatePanel title="No completed history yet" body="Complete working or failure sets for this exercise to start its progression history. Drop sets remain in your workout totals." />}
+
+      {data.sessions.length >= 2 ? (
+        <>
+          <SectionHeading title="Exercise trends" />
+          <Card>
+            <ChartRangePicker value={chartRange} onChange={setChartRange} />
+            <ExerciseWeeklyCharts exerciseName={data.exerciseName} points={weeklyTrend} targetRepMin={data.targetRepMin} targetRepMax={data.targetRepMax} />
+          </Card>
+        </>
+      ) : data.sessions.length ? <StatePanel title="Log 2 sessions to see a trend" body="One completed session is saved as your baseline. Repeat this exercise to compare weekly work and best sets." /> : null}
 
       {plateau.status === 'plateau' && summary.latest ? (
         <Card accessibilityLabel={`${data.exerciseName} plateau review`} style={[styles.plateauCard, { backgroundColor: colors.warningSoft, borderColor: colors.warning }]}>
@@ -78,16 +93,6 @@ export default function ExerciseHistoryScreen() {
           body={`${Math.min(plateau.comparableSessionCount, plateau.requiredSessionCount)} of ${plateau.requiredSessionCount} comparable sessions logged. Joint-hold and drop-only sessions stay out of this review.`}
         />
       ) : null}
-
-      {data.sessions.length >= 2 ? (
-        <>
-          <SectionHeading title="Exercise trends" detail="Weekly logged work and best in-range sets" />
-          <Card>
-            <ChartRangePicker value={chartRange} onChange={setChartRange} />
-            <ExerciseWeeklyCharts exerciseName={data.exerciseName} points={weeklyTrend} targetRepMin={data.targetRepMin} targetRepMax={data.targetRepMax} />
-          </Card>
-        </>
-      ) : data.sessions.length ? <StatePanel title="Log 2 sessions to see a trend" body="One completed session is saved as your baseline. Repeat this exercise to compare weekly work and best sets." /> : null}
 
       {data.sessions.length ? <SectionHeading title="Completed sessions" detail="Open a session to review or edit the original sets" /> : null}
       <View style={styles.sessionList}>
