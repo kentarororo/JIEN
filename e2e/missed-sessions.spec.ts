@@ -37,6 +37,7 @@ test('Today offers neutral actions for one missed scheduled workout', async ({ c
   await expect(page.getByText('Planned workout loaded', { exact: true })).toBeVisible();
   await page.waitForTimeout(300);
   await page.getByRole('tab', { name: 'Today', exact: true }).click();
-  await expect(page.getByText('No missed sessions', { exact: true }).filter({ visible: true })).toBeVisible();
+  // #63: with nothing missed, the empty Missed session section is hidden rather than shown as an empty card.
+  await expect(page.getByText('No missed sessions', { exact: true }).filter({ visible: true })).toHaveCount(0);
   await expect(page.getByLabel('Missed workout: Missed-session QA', { exact: true }).filter({ visible: true })).toHaveCount(0);
 });

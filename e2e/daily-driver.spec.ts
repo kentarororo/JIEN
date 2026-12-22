@@ -81,7 +81,10 @@ async function expectDayTotals(page: Page, kcal: number) {
   await expect(page.getByText(kcal.toLocaleString('en-SG'), { exact: true }).filter({ visible: true }).first()).toBeVisible();
   await expect(page.getByLabel('Food day status: Complete', { exact: true }).filter({ visible: true })).toBeVisible();
   await page.getByRole('tab', { name: 'Today', exact: true }).click();
-  await expect(page.getByText(`${kcal} / 2020 kcal`, { exact: true }).filter({ visible: true })).toBeVisible();
+  // #63: Today's calories hero shows the logged total next to the target.
+  const todayCalories = page.locator('[aria-label="Today calories"]:visible');
+  await expect(todayCalories.getByText(kcal.toLocaleString('en-SG'), { exact: true })).toBeVisible();
+  await expect(todayCalories.getByText('/ 2,020 kcal', { exact: true })).toBeVisible();
   await expect(page.getByRole('link', { name: new RegExp(`^${SESSION} .* · 9 sets · 1,800 kg·reps$`) }).filter({ visible: true }).first()).toBeVisible();
 }
 
@@ -97,10 +100,14 @@ test('a full offline day of training and food syncs cleanly after reconnecting',
 
   await test.step('log a workout with 3 exercises and a rest timer', async () => {
     await page.getByRole('button', { name: /Log workout/ }).first().click();
+    await page.getByRole('button', { name: 'Workout options', exact: true }).click();
     await page.getByLabel('Session name').fill(SESSION);
     for (const [index, exercise] of EXERCISES.entries()) {
       if (index > 0) await page.getByRole('button', { name: 'Add another exercise', exact: true }).click();
-      await page.getByLabel(`Find exercise for exercise ${index + 1}`).fill(exercise);
+      const finder = page.getByLabel(`Find exercise for exercise ${index + 1}`);
+      // A preselected exercise collapses its picker (#61); reopen it with Change exercise.
+      if (index > 0 && (await finder.count()) === 0) await page.getByRole('button', { name: 'Change exercise', exact: true }).last().click();
+      await finder.fill(exercise);
       // "Add another exercise" may preselect the next unused exercise, which shows as Selected.
       await page.getByRole('button', { name: new RegExp(`^${exercise} .*(Choose|Selected)$`) }).click();
     }
@@ -126,7 +133,7 @@ test('a full offline day of training and food syncs cleanly after reconnecting',
   let breakfastKcal = 0;
   await test.step('log breakfast via quick add', async () => {
     await page.getByRole('tab', { name: 'Food', exact: true }).click();
-    await expect(page.getByText('Not logged', { exact: true })).toBeVisible();
+    await expect(page.getByText('Not logged', { exact: true }).filter({ visible: true })).toBeVisible();
     // Since #32 "Add <food>" logs the default portion in one tap; a different portion goes through
     // "Adjust <food> portion", which opens the portion sheet.
     await page.getByRole('button', { name: 'Adjust Banana portion', exact: true }).click();

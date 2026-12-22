@@ -4,7 +4,8 @@ import { useSQLiteContext } from '@/lib/db/database-context';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
-import { AppText, Button, Card, Field, Pill, Screen, ScreenHeading, SectionHeading, StatePanel } from '@/components/ui';
+import { ScreenSkeleton } from '@/components/motion';
+import { AppText, Button, Card, EmptyState, Field, Pill, Screen, ScreenHeading, SectionHeading, StatePanel } from '@/components/ui';
 import { useScreenData } from '@/hooks/use-screen-data';
 import { getAccountState } from '@/lib/auth';
 import {
@@ -159,7 +160,7 @@ export default function WellnessScreen() {
   };
 
   if (loading && !data) {
-    return <Screen><StatePanel title="Loading wellness" body="Reading your on-device entries." loading /></Screen>;
+    return <Screen contentContainerStyle={styles.screenContent}><ScreenSkeleton layout="wellness" label="Loading wellness" /></Screen>;
   }
   if (error || !data || !summary) {
     return <Screen><StatePanel title="Wellness is unavailable" body={error ?? 'The local context could not be loaded.'} actionLabel="Try again" onAction={() => void reload()} /></Screen>;
@@ -167,7 +168,7 @@ export default function WellnessScreen() {
 
   return (
     <Screen contentContainerStyle={styles.screenContent}>
-      <ScreenHeading title="Wellness" eyebrow="Today" />
+      <ScreenHeading title="Wellness" />
 
       <Card style={styles.quickCheckInCard}>
         <View style={styles.cardHeading}>
@@ -293,10 +294,7 @@ export default function WellnessScreen() {
 
           <Card style={styles.chatCard}>
         {summary.messages.length === 0 ? (
-          <View style={styles.emptyChat}>
-            <AppText style={styles.cardTitle}>Ask about your recent signals</AppText>
-            <AppText style={{ color: colors.textMuted }}>Training pace, food, sleep, and soreness can be considered together.</AppText>
-          </View>
+          <EmptyState message="Ask about training, food, sleep or soreness" />
         ) : (
           <View style={styles.messages}>
             {summary.messages.map((message) => (
@@ -410,7 +408,6 @@ const styles = StyleSheet.create({
   recordCopy: { flexGrow: 1, flexShrink: 1, flexBasis: 220, minWidth: 0 },
   disclaimer: { padding: spacing.lg },
   chatCard: { padding: spacing.lg },
-  emptyChat: { alignItems: 'flex-start', gap: spacing.xs, paddingVertical: spacing.sm },
   messages: { gap: spacing.sm },
   messageRow: { flexDirection: 'row', justifyContent: 'flex-start' },
   userMessageRow: { justifyContent: 'flex-end' },
