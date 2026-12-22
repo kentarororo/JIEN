@@ -43,6 +43,7 @@ import { exerciseEquipmentLabel, filterExerciseCatalog } from '@/lib/training/ex
 import { hasStoredJointConsideration } from '@/lib/planning/workout-plan';
 import { liveSetTarget, type LiveSetTarget } from '@/lib/progression/live-set-target';
 import { checkSetLoad, type LoadCheck } from '@/lib/training/load-check';
+import { exerciseSwapNotice, loggedSetCount, showExerciseChoices } from '@/lib/training/exercise-swap';
 import { isSessionApproach } from '@/lib/planning/session-approach';
 import { radii, spacing, typography, useJienTheme } from '@/theme';
 import { formatShortDate, localTimestampForDate, toLocalDateKey } from '@/lib/time';
@@ -174,6 +175,8 @@ export default function NewWorkoutScreen() {
   const [planIncreaseHold, setPlanIncreaseHold] = useState(false);
   const [editedCountIds, setEditedCountIds] = useState<string[]>([]);
   const [pickerOpen, setPickerOpen] = useState<Record<string, boolean>>({});
+  // Logged sets that just followed a new exercise, offered back with Undo (issue 143).
+  const [swapUndo, setSwapUndo] = useState<{ blockKey: string; previousExerciseId: string; message: string } | null>(null);
   const [customOpen, setCustomOpen] = useState(false);
   const [customName, setCustomName] = useState('');
   const [customNotes, setCustomNotes] = useState('');
@@ -505,6 +508,7 @@ export default function NewWorkoutScreen() {
 
   function removeExercise(blockKey: string) {
     setBlocks((current) => current.filter((block) => block.key !== blockKey));
+    setSwapUndo((current) => current?.blockKey === blockKey ? null : current);
   }
 
   function changeUnit(nextUnit: LoadUnit) {
@@ -519,6 +523,27 @@ export default function NewWorkoutScreen() {
   }
 
   const setExercise = (blockKey: string, exerciseId: string) => {
+    const block = blocks.find((candidate) => candidate.key === blockKey);
+    const loggedSets = block ? loggedSetCount(block.sets) : 0;
+    const message = block ? exerciseSwapNotice({
+      loggedSets,
+      fromId: block.exerciseId,
+      toId: exerciseId,
+      toName: catalog?.find((exercise) => exercise.id === exerciseId)?.name ?? 'the new exercise',
+    }) : null;
+    applyExercise(blockKey, exerciseId);
+    if (block && message) setSwapUndo({ blockKey, previousExerciseId: block.exerciseId, message });
+    else if (swapUndo?.blockKey === blockKey) setSwapUndo(null);
+    if (loggedSets > 0) setPickerOpen((current) => ({ ...current, [blockKey]: false }));
+  };
+
+  const undoExerciseSwap = () => {
+    if (!swapUndo) return;
+    applyExercise(swapUndo.blockKey, swapUndo.previousExerciseId);
+    setSwapUndo(null);
+  };
+
+  const applyExercise = (blockKey: string, exerciseId: string) => {
     setBlocks((current) => current.map((block) => block.key === blockKey ? {
       ...block,
       exerciseId,
@@ -896,6 +921,8 @@ export default function NewWorkoutScreen() {
         const loadFill = fillBlankWorkoutLoads(block.sets);
         const latestLoad = latestValidWorkoutLoad(block.sets);
         const startedSets = block.sets.filter((set) => !isRowEmpty(set));
+        const guided = Boolean(planWorkoutId || templateWorkoutId);
+        const blockLoggedSets = loggedSetCount(block.sets);
         const setsComplete = startedSets.length > 0 && startedSets.every((set) => set.completed);
         const completionFeedback = completedFeedbackByKey.get(block.key) ?? null;
         const recentBaseline = calculateRecentExerciseBaseline(block.baselineSessions ?? []);
@@ -924,8 +951,14 @@ export default function NewWorkoutScreen() {
               </View>
             </View>
 
-            {planWorkoutId || templateWorkoutId ? <Button label={pickerOpen[block.key] ? 'Hide exercise choices' : 'Change exercise'} onPress={() => setPickerOpen((current) => ({ ...current, [block.key]: !current[block.key] }))} variant="quiet" /> : null}
-            {(!planWorkoutId && !templateWorkoutId) || pickerOpen[block.key] ? <View style={styles.pickerSection}>
+            {swapUndo?.blockKey === block.key ? (
+              <View accessibilityRole="alert" style={styles.swapUndo}>
+                <AppText style={[styles.flex, { color: colors.textMuted }]}>{swapUndo.message}</AppText>
+                <Button label="Undo" accessibilityLabel={`Undo: ${swapUndo.message}`} onPress={undoExerciseSwap} variant="quiet" />
+              </View>
+            ) : null}
+            {guided || blockLoggedSets > 0 ? <Button label={pickerOpen[block.key] ? 'Hide exercise choices' : 'Change exercise'} onPress={() => setPickerOpen((current) => ({ ...current, [block.key]: !current[block.key] }))} variant="quiet" /> : null}
+            {showExerciseChoices({ guided, loggedSets: blockLoggedSets, open: Boolean(pickerOpen[block.key]) }) ? <View style={styles.pickerSection}>
               <AppText style={styles.pickerLabel}>Common exercises</AppText>
               <View style={styles.catalog}>
                 {commonExercises.map((exercise) => <Pill key={exercise.id} label={exercise.name} active={exercise.id === block.exerciseId} onPress={() => setExercise(block.key, exercise.id)} />)}
@@ -1189,6 +1222,7 @@ const styles = StyleSheet.create({
   blockNumber: { ...typography.caption, fontWeight: '700', opacity: 0.65 },
   exerciseName: { ...typography.section, fontWeight: '700' },
   pickerSection: { gap: spacing.sm, paddingHorizontal: spacing.md },
+  swapUndo: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.md },
   pickerLabel: { ...typography.label, fontWeight: '700' },
   catalog: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs },
   exerciseSearchHeader: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-end', gap: spacing.sm },
