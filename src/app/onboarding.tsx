@@ -174,7 +174,12 @@ export default function OnboardingScreen() {
   ] as const;
 
   return (
-    <Screen key={step} contentContainerStyle={styles.screen}>
+    <Screen key={step} contentContainerStyle={styles.screen} footer={(
+      <View style={styles.navigation}>
+        {step > 0 ? <Button label="Back" onPress={() => setStep(steps[position - 1]!)} variant="quiet" disabled={saving} /> : edit === '1' ? <Button label="Cancel" onPress={() => router.back()} variant="quiet" /> : <View />}
+        <Button variant={plan ? 'quiet' : 'primary'} label={step === 8 ? 'Finish setup' : 'Continue'} onPress={() => step === 8 ? void finish() : setStep(steps[position + 1]!)} disabled={!canContinue} busy={saving} />
+      </View>
+    )}>
       <View style={styles.topline}>
         <AppText style={[styles.brand, { color: colors.accent }]}>JIEN</AppText>
         <AppText style={{ color: colors.textMuted }}>Step {position + 1} of {steps.length}</AppText>
@@ -228,7 +233,8 @@ export default function OnboardingScreen() {
             <AppText style={styles.question}>{plan.caloriesKcal.toLocaleString()} kcal</AppText>
             <AppText>{plan.proteinG} g protein · {plan.carbohydrateG} g carbs · {plan.fatG} g fat</AppText>
             <AppText style={{color:colors.textMuted}}>Based on your goal and {bodyWeightKg} kg starting weight. Not medical advice.</AppText>
-            <Button label="Log first food" onPress={() => void finish('meal')} disabled={saving} />
+            <AppText>{dietPattern === DIET[2][0] ? 'Log a usual meal once, then repeat it from Food.' : dietPattern === DIET[1][0] ? 'Check remaining macros in the meal tray before saving.' : dietPattern === DIET[3][0] ? 'Search your usual plant foods and save favourites.' : 'Add foods in any order and adjust portions in the tray.'}</AppText>
+            <Button label="Log first food"  onPress={() => void finish('meal')} disabled={saving} />
           </Card>
           <Card>
             <AppText style={styles.consentTitle}>First workout · {equipment.map(key => EQUIPMENT.find(e => e[0] === key)?.[1]).join(', ')}</AppText>
@@ -250,10 +256,6 @@ export default function OnboardingScreen() {
         ) : null}
       </View>
 
-      <View style={styles.navigation}>
-        {step > 0 ? <Button label="Back" onPress={() => setStep(steps[position - 1]!)} variant="quiet" disabled={saving} /> : edit === '1' ? <Button label="Cancel" onPress={() => router.back()} variant="quiet" /> : <View />}
-        <Button variant={plan ? 'quiet' : 'primary'} label={step === 8 ? 'Finish setup' : 'Continue'} onPress={() => step === 8 ? void finish() : setStep(steps[position + 1]!)} disabled={!canContinue} busy={saving} />
-      </View>
     </Screen>
   );
 }
@@ -274,7 +276,7 @@ const styles = StyleSheet.create({
   multiline: { minHeight: 132, paddingTop: spacing.md },
   consentTitle: { ...typography.bodyLarge, fontWeight: '700' },
   draft: { ...typography.caption, fontWeight: '700', letterSpacing: 0.5 },
-  navigation: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: spacing.sm, paddingTop: spacing.md },
+  navigation: { width:'100%', maxWidth:640, alignSelf:'center', flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: spacing.sm },
   summary: { gap: spacing.xxs, paddingVertical: spacing.xs },
   summaryValue: { fontWeight: '700' },
   measurementRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
