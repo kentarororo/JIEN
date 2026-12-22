@@ -20,9 +20,14 @@ export {
 } from './exercises';
 export type { UpdateExerciseTargetsInput } from './exercises';
 export { getCompleteExportSnapshot } from './export';
+export { getGoogleSheetsExportData } from './google-sheets-export';
+export type { GoogleSheetsExportData, GoogleSheetsNutritionExportRow } from './google-sheets-export';
+export { GoogleSheetsApiError, replaceGoogleSheetExport } from './google-sheets-api';
+export type { GoogleSheetExportResult, GoogleSheetTabValues } from './google-sheets-api';
 export {
   analyzeMealPhoto,
   cacheFoodCatalogItems,
+  findUsualFoodServing,
   getMealPhotoAnalysisCapability,
   lookupFoodBarcode,
   lookupLocalFoodBarcode,
@@ -54,6 +59,8 @@ export { migrateDatabase } from './migrate';
 export { deleteWorkoutDraft, getWorkoutDraft, getWorkoutDraftOwnerId, saveWorkoutDraft } from './workout-drafts';
 export { getUserProfile, hasCompletedOnboarding, saveUserProfile } from './profile';
 export { getTrainingAdherence, getTrainingProgrammeProgress, saveTrainingProgramme } from './training-programme';
+export { importWorkoutHistory } from './workout-import';
+export type { WorkoutImportExerciseChoice, WorkoutImportResult } from './workout-import';
 export {
   acknowledgeMedicalDisclaimer,
   deleteSleepLog,
@@ -78,10 +85,13 @@ export {
   getLatestFoodCopyMeal,
   listDailyFoodItems,
   listRecentFoodCopyDays,
+  moveDailyFoodItem,
   removeDailyFoodItem,
   restoreDailyFoodItem,
+  undoDailyFoodMove,
   undoFoodCopy,
   type DailyFoodItem,
+  type DailyFoodMove,
   type DailyFoodRemoval,
   type FoodCopyDay,
   type FoodCopyMeal,

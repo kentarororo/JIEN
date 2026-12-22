@@ -123,10 +123,15 @@ function mergeFoodUsage(
     const key = foodUsageKey(row.name, row.brand);
     const existing = candidates.get(key);
     const latest = existing?.isFromHistory ? existing : mapFood(row);
+    // Keep the catalogue's serving beside the last logged portion (#139).
+    const usual = existing?.isFromHistory
+      ? (existing.usualServingQuantity != null && existing.usualServingUnit ? { usualServingQuantity: existing.usualServingQuantity, usualServingUnit: existing.usualServingUnit } : {})
+      : existing ? { usualServingQuantity: existing.servingQuantity, usualServingUnit: existing.servingUnit } : {};
     const usedAt = new Date(row.eaten_at);
     const sameTimeOfDay = Number.isFinite(usedAt.getTime()) && foodTimeBand(usedAt.getHours()) === foodTimeBand(at.getHours());
     candidates.set(key, {
       ...latest,
+      ...usual,
       isFromHistory: true,
       usageCount: (existing?.usageCount ?? 0) + 1,
       timeOfDayUsageCount: (existing?.timeOfDayUsageCount ?? 0) + (sameTimeOfDay ? 1 : 0),
@@ -134,6 +139,27 @@ function mergeFoodUsage(
     });
   }
   return [...candidates.values()];
+}
+
+/**
+ * The usual serving of a food already in the local catalogue or your private foods, by
+ * name, so a logged row's portion is checked against 100 g of rice and not against an
+ * earlier slip of 2 g (#139). Null when the food only exists in your history.
+ */
+export async function findUsualFoodServing(
+  db: SQLiteDatabase,
+  name: string,
+): Promise<{ quantity: number; unit: string } | null> {
+  const clean = name.trim();
+  if (!clean) return null;
+  const row = await db.getFirstAsync<{ serving_quantity: number; serving_unit: string }>(
+    `SELECT serving_quantity, serving_unit FROM ${LOCAL_CATALOG}
+     WHERE name = ? COLLATE NOCASE AND serving_quantity > 0
+     ORDER BY CASE source WHEN 'custom' THEN 0 ELSE 1 END
+     LIMIT 1`,
+    [clean],
+  );
+  return row ? { quantity: row.serving_quantity, unit: row.serving_unit } : null;
 }
 
 function foodUsageKey(name: string, brand: string | null): string {

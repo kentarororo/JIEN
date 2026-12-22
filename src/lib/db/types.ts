@@ -348,6 +348,13 @@ export type FoodCatalogItem = {
   usageCount?: number;
   timeOfDayUsageCount?: number;
   lastUsedAt?: string | null;
+  /**
+   * The catalogue's own serving (100 g for White rice, cooked) when this item is a history
+   * suggestion carrying the last logged portion instead, so portion checks compare against
+   * the food's usual amount rather than a slip that was saved (#139).
+   */
+  usualServingQuantity?: number;
+  usualServingUnit?: string;
 };
 
 export type SaveMealInput = {

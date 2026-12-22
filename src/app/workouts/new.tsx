@@ -55,12 +55,15 @@ import {
   isSavableWorkoutSet,
   parseWorkoutDraft,
   removeSetLabel,
+  finishWorkoutDecision,
+  firstTickedProblem,
   resolveUntickedSets,
   legacyWorkoutDraftStorageKey,
   summarizeWorkoutDraft,
   readWorkoutNumber,
   workoutSetLoadText,
   workoutSetLoadValue,
+  unsavedUntickedReason,
   workoutSetProblem,
   workoutSetRpeValue,
   workoutDraftContext,
@@ -106,6 +109,18 @@ const newBlock = (exerciseId: string): DraftExercise => ({
   historyStatus: 'idle',
   historyRequestId: null,
 });
+type UntickedPrompt = {
+  untickedCount: number;
+  offerMarkAll: boolean;
+  /** Unticked rows that can't be saved, named so leaving them out is never silent. */
+  unsaved: string[];
+};
+
+function untickedPromptTitle({ untickedCount, unsaved }: UntickedPrompt): string {
+  if (untickedCount > 0) return untickedCount === 1 ? '1 set is filled in but not ticked' : `${untickedCount} sets are filled in but not ticked`;
+  return unsaved.length === 1 ? '1 set is half filled and not ticked' : `${unsaved.length} sets are half filled and not ticked`;
+}
+
 const isRowEmpty = (set: DraftSet) => !set.load.trim() && !set.reps.trim() && !set.rpe.trim();
 
 export default function NewWorkoutScreen() {
@@ -124,7 +139,11 @@ export default function NewWorkoutScreen() {
   // A set row that can't be ticked yet, shown under that exercise's Complete sets button.
   const [blockError, setBlockError] = useState<{ blockKey: string; message: string } | null>(null);
   // Filled-in rows nobody ticked: Save asks once instead of blocking (issue 78).
-  const [untickedPrompt, setUntickedPrompt] = useState<number | null>(null);
+  const [untickedPrompt, setUntickedPrompt] = useState<UntickedPrompt | null>(null);
+  // Save's own message sits beside the Save button, so a tap never looks like it did
+  // nothing while the reason is thousands of pixels up the form (issue 236). It belongs
+  // to the form as it was, so it clears as soon as a set changes.
+  const [saveError, setSaveError] = useState<{ message: string; blocks: DraftExercise[] } | null>(null);
   // A plan due today, offered when Log workout was tapped instead of Start (issue 125).
   const [todayPlan, setTodayPlan] = useState<{ id: string; title: string; exerciseCount: number } | null>(null);
   const freeLogToday = !planWorkoutId && !editWorkoutId && !templateWorkoutId && (!date || date === toLocalDateKey());
@@ -651,13 +670,29 @@ export default function NewWorkoutScreen() {
     }
   };
 
+  const describeUnsavedUntickedRows = (items: DraftExercise[]): string[] => items.flatMap((block, blockIndex) => {
+    const exercise = catalog?.find((item) => item.id === block.exerciseId);
+    const bodyweight = exercise ? blankLoadMeansBodyweight(exercise.equipment) : false;
+    const name = exercise?.name ?? `Exercise ${blockIndex + 1}`;
+    return block.sets.flatMap((set, setIndex) => {
+      const reason = unsavedUntickedReason(set, bodyweight);
+      return reason ? [`${name}, set ${setIndex + 1} ${reason} and won't be saved.`] : [];
+    });
+  });
+
   const submit = async (untickedChoice?: 'all' | 'ticked') => {
     if (!catalog || submitLockRef.current) return;
     if (!untickedChoice) {
       const pending = summarizeWorkoutDraft(withBodyweightLoads(blocks));
-      if (pending.needsAttentionCount === 0 && pending.untickedSetCount > 0) {
+      const decision = finishWorkoutDecision(pending);
+      if (decision.kind === 'prompt') {
         setFormError(null);
-        setUntickedPrompt(pending.untickedSetCount);
+        setSaveError(null);
+        setUntickedPrompt({
+          untickedCount: pending.untickedSetCount,
+          offerMarkAll: decision.offerMarkAll,
+          unsaved: describeUnsavedUntickedRows(blocks),
+        });
         return;
       }
     }
@@ -666,11 +701,20 @@ export default function NewWorkoutScreen() {
       ? resolveUntickedSets(withBodyweightLoads(blocks), untickedChoice).map(({ blankLoadIsBodyweight: _, ...block }) => block)
       : blocks;
     if (untickedChoice === 'all') setBlocks(sourceBlocks);
+    const blocksAtSave = untickedChoice === 'all' ? sourceBlocks : blocks;
     submitLockRef.current = true;
     let saved = false;
     setSaving(true);
     setFormError(null);
+    setSaveError(null);
     try {
+      // A ticked row that can't be saved is named first, wherever it is, so an unticked
+      // row in an earlier exercise isn't blamed for it (issue 236).
+      const tickedProblem = firstTickedProblem(withBodyweightLoads(sourceBlocks));
+      if (tickedProblem) {
+        const exercise = catalog.find((item) => item.id === sourceBlocks[tickedProblem.blockIndex]?.exerciseId);
+        throw new Error(`${exercise?.name ?? `Exercise ${tickedProblem.blockIndex + 1}`}, set ${tickedProblem.setIndex + 1}: ${tickedProblem.problem}, or clear the row.`);
+      }
       const exercises = sourceBlocks.flatMap((block) => {
         const startedRows = block.sets.filter((set) => !isRowEmpty(set));
         if (startedRows.length === 0) return [];
@@ -733,7 +777,7 @@ export default function NewWorkoutScreen() {
     } catch (cause) {
       draftPersistenceActiveRef.current = true;
       const message = cause instanceof Error ? cause.message : 'Please check the sets and try again.';
-      setFormError(message);
+      setSaveError({ message, blocks: blocksAtSave });
       if (process.env.EXPO_OS !== 'web') Alert.alert('Workout not saved', message);
     } finally {
       if (!saved) submitLockRef.current = false;
@@ -754,13 +798,26 @@ export default function NewWorkoutScreen() {
           {untickedPrompt != null ? (
             <Card style={[styles.untickedPrompt, { backgroundColor: colors.surfaceRaised, borderColor: colors.border }]}>
               <AppText accessibilityRole="header" style={styles.suggestionTitle}>
-                {untickedPrompt === 1 ? '1 set is filled in but not ticked' : `${untickedPrompt} sets are filled in but not ticked`}
+                {untickedPromptTitle(untickedPrompt)}
               </AppText>
-              <AppText style={{ color: colors.textMuted }}>Save them all, or only the sets you ticked?</AppText>
-              <Button label="Mark all as done" onPress={() => void submit('all')} busy={saving} />
-              <Button label="Save only completed sets" onPress={() => void submit('ticked')} variant="secondary" disabled={saving} />
+              {untickedPrompt.unsaved.slice(0, 3).map((line) => <AppText key={line} style={{ color: colors.textMuted }}>{line}</AppText>)}
+              {untickedPrompt.unsaved.length > 3 ? <AppText style={{ color: colors.textMuted }}>{`${untickedPrompt.unsaved.length - 3} more unticked sets won't be saved.`}</AppText> : null}
+              {untickedPrompt.offerMarkAll ? <AppText style={{ color: colors.textMuted }}>Save them all, or only the sets you ticked?</AppText> : null}
+              {untickedPrompt.offerMarkAll ? <Button label="Mark all as done" onPress={() => void submit('all')} busy={saving} /> : null}
+              <Button
+                label="Save only completed sets"
+                onPress={() => void submit('ticked')}
+                variant={untickedPrompt.offerMarkAll ? 'secondary' : 'primary'}
+                busy={!untickedPrompt.offerMarkAll && saving}
+                disabled={untickedPrompt.offerMarkAll && saving}
+              />
               <Button label="Keep editing" onPress={() => setUntickedPrompt(null)} variant="quiet" disabled={saving} />
             </Card>
+          ) : null}
+          {saveError && saveError.blocks === blocks && untickedPrompt == null ? (
+            <View accessibilityRole="alert" style={[styles.errorBanner, { backgroundColor: colors.dangerSoft }]}>
+              <AppText style={{ color: colors.danger }}>{saveError.message}</AppText>
+            </View>
           ) : null}
           <Button label={editWorkoutId ? 'Save workout changes' : planWorkoutId ? 'Complete planned workout' : 'Save completed workout'} onPress={() => void submit()} busy={saving} />
         </View>
