@@ -4,6 +4,8 @@ import test from 'node:test';
 import {
   blankLoadMeansBodyweight,
   fillBlankWorkoutLoads,
+  finishWorkoutDecision,
+  firstTickedProblem,
   isSavableWorkoutSet,
   latestValidWorkoutLoad,
   legacyWorkoutDraftStorageKey,
@@ -12,6 +14,7 @@ import {
   removeSetLabel,
   resolveUntickedSets,
   summarizeWorkoutDraft,
+  unsavedUntickedReason,
   workoutDraftContext,
   workoutDraftStorageKey,
   readWorkoutNumber,
@@ -98,6 +101,7 @@ test('only completed working sets contribute to the active workout summary', () 
     completedSetCount: 2,
     untickedSetCount: 1,
     needsAttentionCount: 0,
+    unsavableUntickedCount: 0,
     blankSetCount: 0,
     work: 320,
   });
@@ -116,14 +120,14 @@ test('filled but unticked rows are counted as unticked, not as rows needing atte
   assert.equal(summary.completedSetCount, 0);
 });
 
-test('Mark all as done ticks every savable row and leaves invalid and blank rows alone (#78)', () => {
+test('Mark all as done ticks every savable row, leaves blank rows alone and drops unticked rows that cannot be saved (#78, #236)', () => {
   const [block] = resolveUntickedSets([{ sets: [
     { load: '16', reps: '12', rpe: '', completed: false },
     { load: '16', reps: '10', rpe: '', completed: true },
     { load: '16', reps: 'x', rpe: '', completed: false },
     { load: '', reps: '', rpe: '', completed: false },
   ] }], 'all');
-  assert.deepEqual(block!.sets.map((set) => set.completed), [true, true, false, false]);
+  assert.deepEqual(block!.sets.map((set) => [set.reps, set.completed]), [['12', true], ['10', true], ['', false]]);
 });
 
 test('Save only completed sets drops unticked rows, which may be untouched suggestions (#78)', () => {
@@ -248,4 +252,89 @@ test('a row that cannot be saved names the one field to change (#107)', () => {
   // RPE 95 (the point was missed) is named as the RPE, not as the load or reps.
   assert.match(workoutSetProblem(row('32', '8', '95'))!, /^RPE runs from 1 to 10/);
   assert.equal(workoutSetProblem(row('32', '8', '9,5')), null);
+});
+
+test('an unticked half-typed set no longer blocks the finish card, and either choice leaves it out (#236)', () => {
+  // Grok's repro: three exercises ticked, Walking Lunge set 1 ticked, set 2 typed, set 3 load only.
+  const blocks = [
+    { blankLoadIsBodyweight: false, sets: [
+      { load: '40', reps: '10', rpe: '', completed: true },
+      { load: '40', reps: '10', rpe: '', completed: true },
+      { load: '40', reps: '10', rpe: '', completed: true },
+    ] },
+    { blankLoadIsBodyweight: false, sets: [
+      { load: '10', reps: '10', rpe: '', completed: true },
+      { load: '10', reps: '10', rpe: '', completed: false },
+      { load: '10', reps: '', rpe: '', completed: false },
+    ] },
+  ];
+  const summary = summarizeWorkoutDraft(blocks);
+  assert.equal(summary.needsAttentionCount, 1);
+  assert.equal(summary.unsavableUntickedCount, 1);
+  assert.equal(summary.untickedSetCount, 1);
+  assert.deepEqual(finishWorkoutDecision(summary), { kind: 'prompt', offerMarkAll: true });
+  assert.equal(unsavedUntickedReason(blocks[1]!.sets[2]!, false), 'has no reps');
+
+  const ticked = resolveUntickedSets(blocks, 'ticked');
+  assert.deepEqual(ticked[1]!.sets.map((set) => [set.reps, set.completed]), [['10', true]]);
+  assert.equal(firstTickedProblem(ticked), null);
+  assert.equal(summarizeWorkoutDraft(ticked).completedSetCount, 4);
+
+  const all = resolveUntickedSets(blocks, 'all');
+  assert.deepEqual(all[1]!.sets.map((set) => [set.reps, set.completed]), [['10', true], ['10', true]]);
+  assert.equal(firstTickedProblem(all), null);
+  assert.equal(summarizeWorkoutDraft(all).completedSetCount, 5);
+});
+
+test('when only half-typed unticked rows are left, the card offers the ticked sets without Mark all as done (#236)', () => {
+  const summary = summarizeWorkoutDraft([{ sets: [
+    { load: '10', reps: '10', rpe: '', completed: true },
+    { load: '10', reps: '', rpe: '', completed: false },
+  ] }]);
+  assert.deepEqual(finishWorkoutDecision(summary), { kind: 'prompt', offerMarkAll: false });
+});
+
+test('Save goes straight on when nothing would be left, or when a ticked row needs fixing (#236)', () => {
+  // Only a half-typed unticked row: no card, Save names the row.
+  assert.deepEqual(finishWorkoutDecision(summarizeWorkoutDraft([{ sets: [
+    { load: '10', reps: '', rpe: '', completed: false },
+  ] }])), { kind: 'save' });
+  // A ticked row that can't be saved still blocks, even beside rows that could be ticked.
+  assert.deepEqual(finishWorkoutDecision(summarizeWorkoutDraft([{ sets: [
+    { load: '10', reps: '', rpe: '', completed: true },
+    { load: '10', reps: '8', rpe: '', completed: false },
+  ] }])), { kind: 'save' });
+  // Everything ticked: save.
+  assert.deepEqual(finishWorkoutDecision(summarizeWorkoutDraft([{ sets: [
+    { load: '10', reps: '8', rpe: '', completed: true },
+  ] }])), { kind: 'save' });
+});
+
+test('Save names the ticked row that needs fixing, not an unticked row in an earlier exercise (#236)', () => {
+  const blocks = [
+    { blankLoadIsBodyweight: false, sets: [
+      { load: '140', reps: '10', rpe: '', completed: true },
+      { load: '140', reps: '9', rpe: '', completed: false },
+    ] },
+    { blankLoadIsBodyweight: true, sets: [
+      { load: '20', reps: '90', rpe: '', completed: true },
+      { load: '20', reps: '1:00', rpe: '', completed: true },
+    ] },
+  ];
+  assert.deepEqual(firstTickedProblem(blocks), { blockIndex: 1, setIndex: 1, problem: 'reps are a whole number, like 8' });
+});
+
+test('an unticked row that cannot be saved is described by what it is missing (#236)', () => {
+  assert.equal(unsavedUntickedReason({ load: '10', reps: '', rpe: '', completed: false }), 'has no reps');
+  assert.equal(unsavedUntickedReason({ load: '', reps: '10', rpe: '', completed: false }), 'has no load');
+  assert.equal(unsavedUntickedReason({ load: '', reps: '', rpe: '8', completed: false }), 'has no load or reps');
+  assert.equal(unsavedUntickedReason({ load: 'abc', reps: '10', rpe: '', completed: false }), 'has a load that isn\'t a number');
+  assert.equal(unsavedUntickedReason({ load: '20', reps: '1:00', rpe: '', completed: false }), 'has reps that aren\'t a whole number');
+  assert.equal(unsavedUntickedReason({ load: '20', reps: '8', rpe: '12', completed: false }), 'has an RPE outside 1 to 10');
+  // A bodyweight row with reps only can be saved, so it isn't named.
+  assert.equal(unsavedUntickedReason({ load: '', reps: '10', rpe: '', completed: false }, true), null);
+  // Ticked, blank and savable rows aren't named either.
+  assert.equal(unsavedUntickedReason({ load: '10', reps: '', rpe: '', completed: true }), null);
+  assert.equal(unsavedUntickedReason({ load: '', reps: '', rpe: '', completed: false }), null);
+  assert.equal(unsavedUntickedReason({ load: '10', reps: '8', rpe: '', completed: false }), null);
 });
