@@ -42,6 +42,12 @@ export type WorkoutDraftSummary = {
   untickedSetCount: number;
   /** Rows that are started but can't be saved as they are (missing or invalid numbers). */
   needsAttentionCount: number;
+  /**
+   * The part of needsAttentionCount that isn't ticked, like a load typed for a set that was
+   * never done (issue 236). These don't block Save: the finish card names them and both
+   * save choices leave them out. Only ticked rows that can't be saved block.
+   */
+  unsavableUntickedCount: number;
   blankSetCount: number;
   work: number;
 };
@@ -162,12 +168,36 @@ export function isSavableWorkoutSet(set: WorkoutEntrySet, blankLoadIsBodyweight 
   return workoutSetProblem(set, blankLoadIsBodyweight) === null;
 }
 
+function isBlankWorkoutSet(set: WorkoutEntrySet): boolean {
+  return !set.load.trim() && !set.reps.trim() && !set.rpe.trim();
+}
+
 /**
- * Save choices for rows that are filled in but not ticked (issue 78). People who log
- * after the gym fill every row and never tick; they shouldn't have to go back and tick
- * each set. Rows can be pre-filled from history or a plan, so the person still picks:
- * "all" ticks every savable row, "ticked" drops the unticked rows (their numbers may
- * be untouched suggestions). Invalid and blank rows are left as they are.
+ * Why an unticked row won't be saved, as a short clause for the finish card (issue 236):
+ * "Dumbbell Walking Lunge, set 3 has no reps and won't be saved." Null for a blank row,
+ * a ticked row, or a row that can be saved.
+ */
+export function unsavedUntickedReason(set: WorkoutEntrySet, blankLoadIsBodyweight = false): string | null {
+  if (set.completed !== false || isBlankWorkoutSet(set) || isSavableWorkoutSet(set, blankLoadIsBodyweight)) return null;
+  const loadText = workoutSetLoadText(set, blankLoadIsBodyweight);
+  const repsText = set.reps.trim();
+  if (!loadText && !repsText) return 'has no load or reps';
+  if (!repsText) return 'has no reps';
+  if (!loadText) return 'has no load';
+  if (!isReadableLoad(loadText)) return 'has a load that isn\'t a number';
+  const reps = Number(repsText);
+  if (!Number.isInteger(reps) || reps <= 0) return 'has reps that aren\'t a whole number';
+  return 'has an RPE outside 1 to 10';
+}
+
+/**
+ * Save choices for rows that aren't ticked (issues 78 and 236). People who log after the
+ * gym fill every row and never tick; they shouldn't have to go back and tick each set.
+ * Rows can be pre-filled from history or a plan, so the person still picks: "all" ticks
+ * every savable row, "ticked" drops the unticked rows (their numbers may be untouched
+ * suggestions). Either way an unticked row that can't be saved, like a load typed for a
+ * set that was never done, is dropped: the finish card has already named it. Ticked rows
+ * and blank rows are left as they are.
  */
 export function resolveUntickedSets<B extends { sets: WorkoutEntrySet[]; blankLoadIsBodyweight?: boolean }>(
   blocks: B[],
@@ -176,7 +206,8 @@ export function resolveUntickedSets<B extends { sets: WorkoutEntrySet[]; blankLo
   return blocks.map((block): B => ({
     ...block,
     sets: block.sets.flatMap((set) => {
-      if (set.completed !== false || !isSavableWorkoutSet(set, block.blankLoadIsBodyweight)) return [set];
+      if (set.completed !== false || isBlankWorkoutSet(set)) return [set];
+      if (!isSavableWorkoutSet(set, block.blankLoadIsBodyweight)) return [];
       return choice === 'all' ? [{ ...set, completed: true }] : [];
     }),
   }));
@@ -185,7 +216,9 @@ export function resolveUntickedSets<B extends { sets: WorkoutEntrySet[]; blankLo
 export function summarizeWorkoutDraft(
   blocks: Array<{ sets: WorkoutEntrySet[]; blankLoadIsBodyweight?: boolean }>,
 ): WorkoutDraftSummary {
-  const summary: WorkoutDraftSummary = { completedSetCount: 0, untickedSetCount: 0, needsAttentionCount: 0, blankSetCount: 0, work: 0 };
+  const summary: WorkoutDraftSummary = {
+    completedSetCount: 0, untickedSetCount: 0, needsAttentionCount: 0, unsavableUntickedCount: 0, blankSetCount: 0, work: 0,
+  };
   for (const { sets, blankLoadIsBodyweight } of blocks) {
     for (const set of sets) {
       const loadText = set.load.trim();
@@ -197,6 +230,7 @@ export function summarizeWorkoutDraft(
       }
       if (!isSavableWorkoutSet(set, blankLoadIsBodyweight)) {
         summary.needsAttentionCount += 1;
+        if (set.completed === false) summary.unsavableUntickedCount += 1;
         continue;
       }
       const load = workoutSetLoadValue(set, blankLoadIsBodyweight);
@@ -210,6 +244,41 @@ export function summarizeWorkoutDraft(
     }
   }
   return summary;
+}
+
+/**
+ * What tapping Save does first (issues 78 and 236).
+ * - "save": go straight to saving. Either every started row is ticked, or a ticked row
+ *   can't be saved and Save names it, or nothing would be left to save.
+ * - "prompt": show the finish card. offerMarkAll is false when no unticked row could be
+ *   ticked, so the only choices are the ticked sets or Keep editing.
+ */
+export function finishWorkoutDecision(summary: WorkoutDraftSummary):
+  | { kind: 'save' }
+  | { kind: 'prompt'; offerMarkAll: boolean } {
+  const blockingCount = summary.needsAttentionCount - summary.unsavableUntickedCount;
+  if (blockingCount > 0) return { kind: 'save' };
+  if (summary.untickedSetCount > 0) return { kind: 'prompt', offerMarkAll: true };
+  if (summary.unsavableUntickedCount > 0 && summary.completedSetCount > 0) return { kind: 'prompt', offerMarkAll: false };
+  return { kind: 'save' };
+}
+
+/**
+ * The first ticked row that can't be saved, across every exercise (issue 236). Save
+ * names this row before anything else, so an unticked row in an earlier exercise is
+ * never blamed for what a ticked row later on needs.
+ */
+export function firstTickedProblem(
+  blocks: Array<{ sets: WorkoutEntrySet[]; blankLoadIsBodyweight?: boolean }>,
+): { blockIndex: number; setIndex: number; problem: string } | null {
+  for (const [blockIndex, block] of blocks.entries()) {
+    for (const [setIndex, set] of block.sets.entries()) {
+      if (set.completed === false || isBlankWorkoutSet(set)) continue;
+      const problem = workoutSetProblem(set, block.blankLoadIsBodyweight);
+      if (problem) return { blockIndex, setIndex, problem };
+    }
+  }
+  return null;
 }
 
 export function workoutDraftStorageKey(ownerUserId: string, context = 'default'): string {

@@ -40,6 +40,49 @@ export function localTimestampForDate(dateKey: string, clock: Date = new Date())
   return date.toISOString();
 }
 
+/** Before this hour, food logged for "today" was most likely eaten the evening before. */
+export const LAST_NIGHT_CUTOFF_HOUR = 4;
+
+/**
+ * In the small hours (00:00–03:59), the day a late supper most likely belongs to:
+ * yesterday's key. Null the rest of the day, so Add food only offers "last night" when
+ * it is a real question. A supper logged at 00:20 went silently onto the new day (#88).
+ */
+export function lastNightDateKey(clock: Date = new Date()): string | null {
+  if (clock.getHours() >= LAST_NIGHT_CUTOFF_HOUR) return null;
+  return shiftLocalDateKey(toLocalDateKey(clock), -1);
+}
+
+/**
+ * The last-night day Add food offers, if any. Add food opened for today, either with no
+ * date or with today's date (as the Food tab sends it), offers last night during the small
+ * hours. A screen opened for any other day offers nothing.
+ */
+export function lastNightOfferDate(
+  logDate: string | undefined,
+  today: string,
+  lastNightKey: string | null,
+): string | null {
+  if (!lastNightKey) return null;
+  return !logDate || logDate === today ? lastNightKey : null;
+}
+
+/**
+ * When a meal for `dateKey` is saved at `clock`. Usually the clock time on that day, but
+ * a meal back-filled onto last night during the small hours is stamped 23:59 that night,
+ * so it sorts as the last food of the evening rather than the first food of the day
+ * (00:20 on yesterday read as an early breakfast).
+ */
+export function mealTimestampForDate(dateKey: string, clock: Date = new Date()): string {
+  if (lastNightDateKey(clock) === dateKey) {
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateKey);
+    if (match) {
+      return new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]), 23, 59, 0, 0).toISOString();
+    }
+  }
+  return localTimestampForDate(dateKey, clock);
+}
+
 export function localTimestampForDateAndTime(dateKey: string, time: string): string {
   const dateMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateKey);
   const timeMatch = /^(\d{1,2}):(\d{2})$/.exec(time.trim());
@@ -95,6 +138,15 @@ export function dayRouteParams(dateKey: string, today: string = toLocalDateKey()
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
+/** "Thu 17 Dec" for a date key, or null if the key isn't a real calendar date. */
+export function weekdayDateLabel(dateKey: string): string | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateKey);
+  if (!match) return null;
+  const day = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]), 12, 0, 0, 0);
+  if (toLocalDateKey(day) !== dateKey) return null;
+  return `${WEEKDAYS[day.getDay()]} ${day.getDate()} ${MONTHS[day.getMonth()]}`;
+}
+
 /**
  * How Add food names the day a meal will land on, when it isn't today:
  * "yesterday, Sun 8 Nov" or "Fri 6 Nov". Returns null for today (or no date), so the
@@ -103,11 +155,8 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
  */
 export function loggingDayLabel(dateKey: string | undefined, today: string = toLocalDateKey()): string | null {
   if (!dateKey || dateKey === today) return null;
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateKey);
-  if (!match) return null;
-  const day = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]), 12, 0, 0, 0);
-  if (toLocalDateKey(day) !== dateKey) return null;
-  const label = `${WEEKDAYS[day.getDay()]} ${day.getDate()} ${MONTHS[day.getMonth()]}`;
+  const label = weekdayDateLabel(dateKey);
+  if (!label) return null;
   let yesterday: string | null = null;
   try {
     yesterday = shiftLocalDateKey(today, -1);

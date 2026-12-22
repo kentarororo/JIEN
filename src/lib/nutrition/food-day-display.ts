@@ -1,4 +1,5 @@
 import type { NutritionDayState } from '@/lib/db/types';
+import { shiftLocalDateKey } from '../time';
 
 export const UNKNOWN_INTAKE = '—';
 
@@ -38,4 +39,28 @@ export function foodDayCalorieDisplay(input: {
 /** A macro amount on the Food day card: grams, or an em dash on a Not logged day. */
 export function foodDayMacroText(dayState: NutritionDayState, grams: number): string {
   return dayState === 'not_logged' ? UNKNOWN_INTAKE : `${Math.round(grams)} g`;
+}
+
+/**
+ * The days a logged food can move to from `fromDate` (#87): up to three later days that are
+ * not in the future, then earlier days, six in all, newest first. The day before comes right
+ * after any later days, so the common midnight slip is one tap.
+ */
+export function foodMoveDays(fromDate: string, todayKey: string, total = 6): string[] {
+  const later: string[] = [];
+  for (let offset = 3; offset >= 1; offset -= 1) {
+    const day = shiftLocalDateKey(fromDate, offset);
+    if (day <= todayKey) later.push(day);
+  }
+  const earlier: string[] = [];
+  for (let offset = 1; later.length + earlier.length < total; offset += 1) earlier.push(shiftLocalDateKey(fromDate, -offset));
+  return [...later, ...earlier];
+}
+
+/** A day option's label: Today, Yesterday, or a short weekday and date. */
+export function foodMoveDayLabel(dateKey: string, todayKey: string): string {
+  if (dateKey === todayKey) return 'Today';
+  if (dateKey === shiftLocalDateKey(todayKey, -1)) return 'Yesterday';
+  return new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })
+    .format(new Date(`${dateKey}T12:00:00`));
 }
