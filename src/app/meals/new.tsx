@@ -1041,7 +1041,7 @@ export default function NewMealScreen() {
       {templateError ? <View accessibilityRole="alert" style={[styles.message, { backgroundColor: colors.warningSoft }]}><AppText style={{ color: colors.warning }}>{templateError}</AppText></View> : null}
       {draftWarning ? <View accessibilityRole="alert" style={[styles.message, { backgroundColor: colors.warningSoft }]}><AppText style={{ color: colors.warning }}>{draftWarning}</AppText></View> : null}
       <Card style={styles.discoveryCard}>
-        <Field label="Food search" value={query} onChangeText={(value) => { setQuery(value); setNoMatchQuery(null); clearLookupNotice('search'); }} placeholder="Try chicken, rice, yogurt…" returnKeyType="search" onSubmitEditing={() => void runDatabaseSearch()} />
+        <Field autoFocus label="Food search" value={query} onChangeText={(value) => { setQuery(value); setNoMatchQuery(null); clearLookupNotice('search'); }} placeholder="Try chicken, rice, yogurt…" returnKeyType="search" onSubmitEditing={() => void runDatabaseSearch()} />
         <View style={styles.toolActions}>
           <Button compact label="Scan" accessibilityLabel="Scan barcode" icon="barcode-outline" onPress={() => void openCamera('barcode')} variant="quiet" />
           {Platform.OS === 'web' ? (

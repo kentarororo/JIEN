@@ -1,3 +1,4 @@
+import { ScreenSkeleton } from '@/components/motion';
 import { useRouter } from 'expo-router';
 import { useSQLiteContext } from '@/lib/db/database-context';
 import { useCallback, useEffect, useState } from 'react';
@@ -240,7 +241,7 @@ export default function SettingsScreen() {
   return (
     <Screen>
       <ScreenHeading title="Settings" />
-      {loading && !data ? <StatePanel title="Loading settings" body="Reading preferences from this device." loading /> : null}
+      {loading && !data ? <ScreenSkeleton layout="train" label="Loading settings" /> : null}
       {error ? <StatePanel title="Settings are unavailable" body={error} actionLabel="Try again" onAction={() => void reload()} /> : null}
       {message ? (
         <View accessibilityLiveRegion="polite" style={[styles.message, { backgroundColor: messageTone === 'warning' ? theme.colors.warningSoft : theme.colors.successSoft }]}>

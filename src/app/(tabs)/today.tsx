@@ -131,7 +131,7 @@ export default function TodayScreen() {
         <View accessibilityLabel="Today calories" style={styles.nutrient}>
           <AppText style={styles.heroStatLabel}>Calories</AppText>
           <View style={styles.nutrientNumbers}>
-            <AppText style={styles.heroStatValue}>{foodLogged ? Math.round(summary.nutrition.totals.caloriesKcal).toLocaleString() : 'Not logged'}</AppText>
+            {foodLogged ? <AnimatedNumber style={styles.heroStatValue} value={summary.nutrition.totals.caloriesKcal} format={amount => Math.round(amount).toLocaleString()} /> : <AppText style={styles.heroStatValue}>{'Not logged'}</AppText>}
             <AppText style={{ color: colors.textMuted }}>{calorieTarget ? `/ ${Math.round(calorieTarget).toLocaleString()} kcal` : 'Target not set'}</AppText>
           </View>
           {foodLogged && calorieTarget > 0 ? <>
@@ -142,7 +142,7 @@ export default function TodayScreen() {
         <View accessibilityLabel="Today protein" style={styles.nutrient}>
           <AppText style={styles.heroStatLabel}>Protein</AppText>
           <View style={styles.nutrientNumbers}>
-            <AppText style={styles.heroStatValue}>{foodLogged ? Math.round(summary.nutrition.totals.proteinG).toLocaleString() : 'Not logged'}</AppText>
+            {foodLogged ? <AnimatedNumber style={styles.heroStatValue} value={summary.nutrition.totals.proteinG} format={amount => Math.round(amount).toLocaleString()} /> : <AppText style={styles.heroStatValue}>{'Not logged'}</AppText>}
             <AppText style={{ color: colors.textMuted }}>{proteinTarget ? `/ ${Math.round(proteinTarget).toLocaleString()} g` : 'Target not set'}</AppText>
           </View>
           {foodLogged && proteinTarget > 0 ? <>

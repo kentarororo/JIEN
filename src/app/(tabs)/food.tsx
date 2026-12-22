@@ -313,7 +313,6 @@ export default function FoodScreen() {
     <Screen footer={!selection ? <Button label="Add food" accessibilityLabel="Add food" icon="add-circle-outline" onPress={() => addFood()} /> : undefined}>
       <ScreenHeading
         title="Food"
-        eyebrow={selectedDate === todayKey ? 'Today' : formatFoodDate(selectedDate)}
         action={<Button label="My foods" accessibilityLabel="My foods" icon="library-outline" onPress={() => router.push('/foods' as never)} variant="secondary" />}
       />
       <View style={styles.dateNavigator}>

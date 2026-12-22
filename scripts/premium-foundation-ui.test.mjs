@@ -55,6 +55,6 @@ test('every Settings action is still reachable', () => {
   for (const name of ['Possible missing meal reminder', 'Planned workout reminder', 'Sync needs attention reminder']) {
     assert.ok(settings.includes(`'${name}'`), `${name} switch is still on Settings`);
   }
-  assert.match(settings, /StatePanel title="Loading settings"/, 'loading state');
+  assert.match(settings, /ScreenSkeleton layout="train" label="Loading settings"/, 'loading state');
   assert.match(settings, /StatePanel title="Settings are unavailable"/, 'error state');
 });
