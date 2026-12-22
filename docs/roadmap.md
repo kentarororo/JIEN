@@ -66,9 +66,9 @@ Every milestone carries exactly one status. Move it up only when the evidence ex
 | Progress charts per exercise and muscle | Live on web | Phone testing |
 | Installable offline web app | Live on web | Install and check on a real iPhone and Android phone |
 | Android preview APK | Built | Ken installs the preview build on his Android phone |
-| Alpha 2.5 — recipes | In review | PR #42 (passed testing; needs main merged in and its migration renumbered, then Ken applies it) |
-| Import from Hevy or Strong | In review | PR #46 (passed testing; needs main merged in; new dependency, so Ken merges) |
-| Singapore food starter set | In review | PR #48 (fix round: USDA ids and proxy dishes) |
+| Alpha 2.5 — recipes | In review | PR #174 (refresh of #42; passed testing; needs main merged in; Ken applies the migration, then it merges after supersets PR #173) |
+| Import from Hevy or Strong | In review | PR #46 (passed testing; now conflicts with main, so needs main merged in; new dependency, so Ken merges) |
+| Singapore food starter set | Live on web | Phone testing; wider coverage continues in #121 (economy rice builder and catalogue refresh merged 12 Dec) |
 | Closed beta | Not started | Phone testing, production sync/restore, beta instrumentation |
 
 Nothing is Phone-tested yet, so nothing is Beta-ready.
