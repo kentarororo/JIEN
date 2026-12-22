@@ -89,3 +89,13 @@ Use the platform system face (SF Pro on iOS, Roboto on Android) and dynamic type
 - Tab bar: icon plus a short label; the selected tab is the accent colour with a filled icon, no tinted pill. It sits above the home indicator and hides while the on-screen keyboard is up.
 - Each tab opens with a large title (`typography.title`, 28/34) that scrolls away with the content, and at most one action at its top right. The screen's primary action lives in the footer, in thumb reach.
 - Installed web app: the status bar, overscroll and launch screens use `colors.canvas` for the active theme. Shell rules live in `src/lib/ui/app-shell.ts`; regenerate the iPhone launch screens with `scripts/generate-splash-screens.mjs` when the icon or canvas changes.
+
+### Motion and states (issue 206)
+
+- **Loading:** tab screens show `ScreenSkeleton` (from `src/components/motion.tsx`) shaped like their content, not a spinner panel. Errors keep `StatePanel` with Try again.
+- **Pressed:** every pressable uses `pressedFeedback` from `ui.tsx` (opacity 0.7, scale 0.98), applied on touch-down.
+- **Transitions:** native stacks keep the platform's own push and sheet movement. On the web, `WebScreenTransition` slides pushed screens in, raises sheets and slides the previous screen back. Durations live in `src/lib/ui/motion.ts`; keep them at or under 300 ms.
+- **Big numbers:** calories and macros use `AnimatedNumber`, which settles onto the new value after a log. The text is always the real value.
+- **Reduced motion:** every animation checks `useReducedMotion` and stays still when the system asks.
+- **Web animations run as CSS keyframes** declared in `StyleSheet.create` (React Native Web ignores inline keyframes). Don't drive web motion from `Date.now()` frames: tests hold the clock.
+- **Empty states:** `EmptyState` — one short sentence and the one action that fills the space. Leave the action out when the screen's primary action is already pinned in reach.

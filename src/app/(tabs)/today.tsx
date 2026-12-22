@@ -3,7 +3,8 @@ import { useSQLiteContext } from '@/lib/db/database-context';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 
-import { ActionCard, AppText, Button, Card, HeroPanel, Pill, ProgressBar, Screen, SectionHeading, StatePanel } from '@/components/ui';
+import { AnimatedNumber, ScreenSkeleton } from '@/components/motion';
+import { ActionCard, AppText, Button, Card, EmptyState, HeroPanel, Pill, ProgressBar, Screen, SectionHeading, StatePanel } from '@/components/ui';
 import { useScreenData } from '@/hooks/use-screen-data';
 import { buildMonthGrid, calendarSelectionForDate, dayAccessibilityText, daySummaryText, isRepeatedCalendarDayActivation, moveMonthSelection, type CalendarDayActivation } from '@/lib/calendar';
 import { getDashboardSummary, listBodyMeasurementsForDate, listCalendarActivity, listMealsForDate, listPlannedWorkoutsForDate, listSleepLogsForDate, listWorkoutsForDate, skipPlannedWorkout } from '@/lib/db';
@@ -78,7 +79,7 @@ export default function TodayScreen() {
     }
   };
 
-  if (loading && !data) return <Screen><StatePanel title="Opening your day" body="Loading your local training and nutrition log." loading /></Screen>;
+  if (loading && !data) return <Screen contentContainerStyle={width < 700 ? styles.screenCompact : undefined}><ScreenSkeleton layout="today" label="Loading today" /></Screen>;
   if (error || !data) return <Screen><StatePanel title="Today is unavailable" body={error ?? 'The summary could not be loaded.'} actionLabel="Try again" onAction={() => void reload()} /></Screen>;
 
   const summary = data.summary;
@@ -131,17 +132,17 @@ export default function TodayScreen() {
       >
         <View accessibilityLabel="Today summary" style={styles.heroStats}>
           <View style={[styles.heroStat, { backgroundColor: colors.surfaceRaised }]}>
-            <AppText style={[styles.heroStatValue, { color: colors.accent }]}>{todayActivity?.workoutCount ?? 0}</AppText>
+            <AnimatedNumber style={[styles.heroStatValue, { color: colors.accent }]} value={todayActivity?.workoutCount ?? 0} />
             <AppText style={styles.heroStatLabel}>Workouts</AppText>
             <AppText style={[styles.heroStatDetail, { color: colors.textMuted }]}>completed</AppText>
           </View>
           <View style={[styles.heroStat, { backgroundColor: colors.surfaceRaised }]}>
-            <AppText style={[styles.heroStatValue, { color: colors.wood }]}>{summary.nutrition.meals.reduce((count, meal) => count + meal.itemCount, 0)}</AppText>
+            <AnimatedNumber style={[styles.heroStatValue, { color: colors.wood }]} value={summary.nutrition.meals.reduce((count, meal) => count + meal.itemCount, 0)} />
             <AppText style={styles.heroStatLabel}>Food items</AppText>
             <AppText style={[styles.heroStatDetail, { color: colors.textMuted }]}>logged</AppText>
           </View>
           <View style={[styles.heroStat, { backgroundColor: colors.surfaceRaised }]}>
-            <AppText style={[styles.heroStatValue, { color: colors.success }]}>{todayActivity?.sleepLogCount ?? 0}</AppText>
+            <AnimatedNumber style={[styles.heroStatValue, { color: colors.success }]} value={todayActivity?.sleepLogCount ?? 0} />
             <AppText style={styles.heroStatLabel}>Sleep</AppText>
             <AppText style={[styles.heroStatDetail, { color: colors.textMuted }]}>entries</AppText>
           </View>
@@ -171,7 +172,7 @@ export default function TodayScreen() {
           </View>
         </Card>
       ) : (
-        <StatePanel title="No missed sessions" body="No scheduled workout is more than one day past its planned time." />
+        <EmptyState message="No missed sessions" />
       )}
 
       <SectionHeading title={monthExpanded ? 'Calendar' : 'Your week'} detail="Training, meals and wellness" />
@@ -422,7 +423,7 @@ export default function TodayScreen() {
         <Link href={{ pathname: '/workouts/[id]', params: { id: summary.latestWorkout.id } }} asChild>
           <Pressable><Card><AppText style={styles.sessionTitle}>{summary.latestWorkout.title}</AppText><AppText style={{ color: colors.textMuted }}>{formatShortDate(summary.latestWorkout.completedAt ?? summary.latestWorkout.performedOn)} · {summary.latestWorkout.setCount} sets · {Math.round(summary.latestWorkout.totalVolumeKg).toLocaleString()} kg·reps</AppText></Card></Pressable>
         </Link>
-      ) : <StatePanel title="No workouts logged" body="Log a completed workout to start progression comparisons." actionLabel="Log workout" onAction={() => router.push('/workouts/new')} />}
+      ) : <EmptyState message="No workouts logged" actionLabel="Log workout" onAction={() => router.push('/workouts/new')} />}
     </Screen>
   );
 }

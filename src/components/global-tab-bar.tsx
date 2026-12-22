@@ -8,7 +8,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useSoftKeyboardVisible } from '@/hooks/use-soft-keyboard';
 import { radii, spacing, typography, useJienTheme } from '@/theme';
 
-import { AppText } from './ui';
+import { AppText, pressedFeedback } from './ui';
 
 type IconName = ComponentProps<typeof Ionicons>['name'];
 
@@ -52,7 +52,7 @@ export function GlobalTabBar() {
               onPress={() => router.navigate(item.href as Href)}
               onFocus={() => setFocusedHref(item.href)}
               onBlur={() => setFocusedHref((current) => current === item.href ? null : current)}
-              style={({ pressed }) => [styles.item, { borderColor: focusedHref === item.href ? colors.accent : 'transparent' }, pressed && styles.pressed]}
+              style={({ pressed }) => [styles.item, { borderColor: focusedHref === item.href ? colors.accent : 'transparent' }, pressed && pressedFeedback]}
             >
               <Ionicons name={active ? item.activeIcon : item.icon} size={24} color={color} />
               <AppText numberOfLines={1} style={[styles.label, active && styles.labelActive, { color }]}>{item.label}</AppText>
@@ -70,5 +70,4 @@ const styles = StyleSheet.create({
   item: { flex: 1, minHeight: 48, borderWidth: 2, borderRadius: radii.control, alignItems: 'center', justifyContent: 'center', gap: spacing.xxs, paddingHorizontal: spacing.xxs },
   label: { ...typography.caption, fontWeight: '500' },
   labelActive: { fontWeight: '600' },
-  pressed: { opacity: 0.68 },
 });

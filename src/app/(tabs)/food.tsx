@@ -4,7 +4,8 @@ import { useSQLiteContext } from '@/lib/db/database-context';
 import { useCallback, useState } from 'react';
 import { Alert, Platform, Pressable, StyleSheet, View } from 'react-native';
 
-import { AppText, Button, Card, ProgressBar, Screen, ScreenHeading, StatePanel } from '@/components/ui';
+import { AnimatedNumber, ScreenSkeleton } from '@/components/motion';
+import { AppText, Button, Card, EmptyState, ProgressBar, Screen, ScreenHeading, SectionHeading, StatePanel } from '@/components/ui';
 import { useScreenData } from '@/hooks/use-screen-data';
 import { DailyFoodEntry, DailyFoodQuickAdd, type FoodSelection } from '@/components/daily-food-entry';
 import { FoodCopyActions } from '@/components/food-copy-actions';
@@ -238,9 +239,13 @@ export default function FoodScreen() {
 
   const toggleDayState = async () => {
     if (!nutrition || nutrition.dayState === 'not_logged') return;
-    const nextState = nutrition.dayState === 'complete' ? 'partial' : 'complete';
-    if (nextState === 'complete' && !await confirmNearEmptyDay(nutrition.totals.caloriesKcal)) return;
-    const qualifiesForAdaptiveAverages = isPlausibleCompleteDay(nutrition.totals.caloriesKcal);
+    // Read the day again: a food added a moment ago may still be on its way
+    // into the totals on screen, and the near-empty check must see it.
+    const current = await getDailyNutrition(db, selectedDate);
+    if (current.dayState === 'not_logged') return;
+    const nextState = current.dayState === 'complete' ? 'partial' : 'complete';
+    if (nextState === 'complete' && !await confirmNearEmptyDay(current.totals.caloriesKcal)) return;
+    const qualifiesForAdaptiveAverages = isPlausibleCompleteDay(current.totals.caloriesKcal);
     setDayStateBusy(true);
     setDayStateError(null);
     setDayStateMessage(null);
@@ -326,10 +331,10 @@ export default function FoodScreen() {
         </View>
         {selectedDate !== todayKey ? <Button label="Back to today" onPress={() => openDate(todayKey)} variant="secondary" /> : null}
       </View>
-      {loading && !data ? <StatePanel title="Loading food" body="Reading this day’s local log." loading /> : null}
+      {loading && !data ? <ScreenSkeleton layout="food" label="Loading food" /> : null}
       {error ? <StatePanel title="Food log unavailable" body={error} actionLabel="Try again" onAction={() => void reload()} /> : null}
-      {loading && data && !nutrition ? <StatePanel title="Loading this day" body="Reading its food and macro totals." loading /> : null}
-      {data && nutrition && macros ? (
+      {loading && data && !nutrition ? <ScreenSkeleton layout="food" label="Loading this day" /> : null}
+      {data && nutrition ? (
         <>
           {data.photoQueue.readyCount > 0 && data.photoQueue.latestReadyId ? (
             <Card style={{ backgroundColor: colors.successSoft, borderColor: colors.success }}>

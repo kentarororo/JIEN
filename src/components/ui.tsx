@@ -23,6 +23,12 @@ import { controls, radii, spacing, typography, useJienTheme } from '@/theme';
 
 type IconName = ComponentProps<typeof Ionicons>['name'];
 
+/**
+ * The one pressed state for every tappable surface. React Native applies it
+ * on touch-down, so feedback lands on the first frame of a tap (issue 206).
+ */
+export const pressedFeedback: ViewStyle = { opacity: 0.7, transform: [{ scale: 0.98 }] };
+
 export function AppText({ style, ...props }: TextProps) {
   const { colors } = useJienTheme();
   return <Text {...props} style={[styles.body, { color: colors.text }, style]} />;
@@ -355,6 +361,29 @@ export function StatePanel({
   );
 }
 
+/**
+ * The one empty-state pattern: a short sentence, and the single action that
+ * fills the space. Leave the action out when the screen's primary action is
+ * already in reach, or when there is nothing to fill (issue 206).
+ */
+export function EmptyState({
+  message,
+  actionLabel,
+  onAction,
+}: {
+  message: string;
+  actionLabel?: string;
+  onAction?: () => void;
+}) {
+  const { colors } = useJienTheme();
+  return (
+    <View style={styles.emptyState}>
+      <AppText style={[styles.emptyMessage, { color: colors.textMuted }]}>{message}</AppText>
+      {actionLabel && onAction ? <Button label={actionLabel} onPress={onAction} variant="secondary" /> : null}
+    </View>
+  );
+}
+
 export function ProgressBar({ value, color }: { value: number; color?: string }) {
   const { colors } = useJienTheme();
   return (
@@ -391,7 +420,7 @@ const styles = StyleSheet.create({
   buttonLabel: { fontWeight: '700' },
   busyContent: { opacity: 0 },
   busyIndicator: { position: 'absolute' },
-  pressed: { opacity: 0.72, transform: [{ scale: 0.99 }] },
+  pressed: pressedFeedback,
   disabled: { opacity: 0.48 },
   // Reserve focus-ring space so focusing a wrapping chip cannot move it mid-tap.
   pill: { minHeight: controls.minimumTouchTarget, borderWidth: 2, borderRadius: radii.pill, paddingHorizontal: spacing.md, alignItems: 'center', justifyContent: 'center' },
@@ -415,6 +444,8 @@ const styles = StyleSheet.create({
   statePanel: { alignItems: 'flex-start', paddingVertical: spacing.xl },
   stateTitle: { ...typography.bodyLarge, fontWeight: '700' },
   stateBody: { maxWidth: 480 },
+  emptyState: { alignItems: 'center', gap: spacing.md, paddingVertical: spacing.xl, paddingHorizontal: spacing.md },
+  emptyMessage: { ...typography.bodyLarge, fontWeight: '500', textAlign: 'center' },
   track: { height: 7, overflow: 'hidden', borderRadius: radii.pill },
   fill: { height: '100%', borderRadius: radii.pill },
 });
