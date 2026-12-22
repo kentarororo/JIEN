@@ -27,6 +27,7 @@ export type { GoogleSheetExportResult, GoogleSheetTabValues } from './google-she
 export {
   analyzeMealPhoto,
   cacheFoodCatalogItems,
+  findUsualFoodServing,
   getMealPhotoAnalysisCapability,
   lookupFoodBarcode,
   lookupLocalFoodBarcode,
