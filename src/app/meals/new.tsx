@@ -1,3 +1,4 @@
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { EconomyRiceBuilder } from '@/components/economy-rice-builder';
 import * as Crypto from 'expo-crypto';
 import { CameraView, type BarcodeScanningResult } from 'expo-camera';
@@ -128,6 +129,8 @@ export default function NewMealScreen() {
   const [foods, setFoods] = useState<DraftFood[]>([emptyFood()]);
   const [query, setQuery] = useState(initialQuery ?? '');
   const [results, setResults] = useState<FoodCatalogItem[]>([]);
+  const [showBarcodeEntry, setShowBarcodeEntry] = useState(false);
+  const [photoFocus, setPhotoFocus] = useState<'take' | 'choose' | null>(null);
   const [searching, setSearching] = useState(false);
   const [noMatchQuery, setNoMatchQuery] = useState<string | null>(null);
   const [savingPrivateFoodKey, setSavingPrivateFoodKey] = useState<string | null>(null);
@@ -615,6 +618,7 @@ export default function NewMealScreen() {
   };
 
   const openCamera = async (mode: Exclude<CameraMode, null>) => {
+    if (mode === 'barcode') setShowBarcodeEntry(true);
     setToolMessage(null);
     setBarcodeCaptured(false);
     setBarcodeStatus(null);
@@ -1037,18 +1041,18 @@ export default function NewMealScreen() {
       {templateError ? <View accessibilityRole="alert" style={[styles.message, { backgroundColor: colors.warningSoft }]}><AppText style={{ color: colors.warning }}>{templateError}</AppText></View> : null}
       {draftWarning ? <View accessibilityRole="alert" style={[styles.message, { backgroundColor: colors.warningSoft }]}><AppText style={{ color: colors.warning }}>{draftWarning}</AppText></View> : null}
       <Card style={styles.discoveryCard}>
-        <View style={styles.discoveryHeader}><View style={styles.flex}><AppText style={styles.sectionTitle}>Add food</AppText><AppText style={{ color: colors.textMuted }}>Search, scan or take a photo. No meal name needed.</AppText></View></View>
         <Field label="Food search" value={query} onChangeText={(value) => { setQuery(value); setNoMatchQuery(null); clearLookupNotice('search'); }} placeholder="Try chicken, rice, yogurt…" returnKeyType="search" onSubmitEditing={() => void runDatabaseSearch()} />
         <View style={styles.toolActions}>
-          <Button label="Search food database" onPress={() => void runDatabaseSearch()} busy={searching} variant="secondary" />
-          <Button label="Scan barcode" onPress={() => void openCamera('barcode')} variant="secondary" />
-          <Button label="Enter food manually" onPress={() => beginPrivateFood()} variant="quiet" />
+          <Button compact label="Scan" accessibilityLabel="Scan barcode" icon="barcode-outline" onPress={() => void openCamera('barcode')} variant="quiet" />
           {Platform.OS === 'web' ? (
             <>
-              <View style={[styles.webPhotoButton, { backgroundColor: colors.accentSoft, borderColor: colors.accentSoft }]}>
-                <AppText style={[styles.webPhotoLabel, { color: colors.accent }]}>{cameraBusy ? 'Preparing photo...' : 'Take photo'}</AppText>
+              <View style={[styles.webPhotoButton, { borderColor: photoFocus === 'take' ? colors.accent : colors.border }]}>
+                <Ionicons name="camera-outline" size={18} color={colors.accent} />
+                <AppText style={[styles.webPhotoLabel, { color: colors.accent }]}>{cameraBusy ? 'Preparing...' : 'Photo'}</AppText>
                 {createElement('input', {
                   'aria-label': 'Take a meal photo',
+                  onFocus: () => setPhotoFocus('take'),
+                  onBlur: () => setPhotoFocus(null),
                   accept: 'image/jpeg,image/png,image/webp',
                   capture: 'environment',
                   disabled: cameraBusy,
@@ -1057,10 +1061,13 @@ export default function NewMealScreen() {
                   type: 'file',
                 })}
               </View>
-              <View style={[styles.webPhotoButton, { backgroundColor: colors.accentSoft, borderColor: colors.accentSoft }]}>
-                <AppText style={[styles.webPhotoLabel, { color: colors.accent }]}>{cameraBusy ? 'Preparing photo...' : 'Choose photo'}</AppText>
+              <View style={[styles.webPhotoButton, { borderColor: photoFocus === 'choose' ? colors.accent : colors.border }]}>
+                <Ionicons name="images-outline" size={18} color={colors.accent} />
+                <AppText style={[styles.webPhotoLabel, { color: colors.accent }]}>{cameraBusy ? 'Preparing...' : 'Library'}</AppText>
                 {createElement('input', {
                   'aria-label': 'Choose a meal photo from this device',
+                  onFocus: () => setPhotoFocus('choose'),
+                  onBlur: () => setPhotoFocus(null),
                   accept: 'image/jpeg,image/png,image/webp',
                   disabled: cameraBusy,
                   onChange: (event) => void handleWebPhoto(event),
@@ -1071,15 +1078,20 @@ export default function NewMealScreen() {
             </>
           ) : (
             <>
-              <Button label="Take photo" onPress={() => void openCamera('photo')} disabled={cameraBusy} variant="secondary" />
-              <Button label="Choose photo" onPress={() => void chooseNativePhoto()} busy={cameraBusy} variant="secondary" />
+              <Button compact label="Photo" accessibilityLabel="Take photo" icon="camera-outline" onPress={() => void openCamera('photo')} disabled={cameraBusy} variant="quiet" />
+              <Button compact label="Library" accessibilityLabel="Choose photo" icon="images-outline" onPress={() => void chooseNativePhoto()} busy={cameraBusy} variant="quiet" />
             </>
           )}
         </View>
-        <View style={styles.barcodeRow}>
-          <Field label="Barcode number" value={barcodeValue} onChangeText={(value) => { setBarcodeValue(value); clearLookupNotice('barcode'); }} placeholder="Enter if camera scanning is unavailable" keyboardType="number-pad" returnKeyType="search" onSubmitEditing={() => void lookupBarcode()} containerStyle={styles.flex} />
-          <Button label="Look up barcode" onPress={() => void lookupBarcode()} busy={cameraBusy} variant="secondary" />
+        <View style={styles.toolActions}>
+          <Button compact label="Manual" accessibilityLabel="Enter food manually" onPress={() => beginPrivateFood()} variant="quiet" />
+          <Button compact label={showBarcodeEntry ? 'Hide barcode' : 'Type barcode'} expanded={showBarcodeEntry} onPress={() => setShowBarcodeEntry((value) => !value)} variant="quiet" />
+          <Button compact label="Online" accessibilityLabel="Search food database" onPress={() => void runDatabaseSearch()} busy={searching} variant="quiet" />
         </View>
+        {showBarcodeEntry ? <View style={styles.barcodeRow}>
+          <Field label="Barcode number" value={barcodeValue} onChangeText={(value) => { setBarcodeValue(value); clearLookupNotice('barcode'); }} placeholder="Barcode digits" keyboardType="number-pad" returnKeyType="search" onSubmitEditing={() => void lookupBarcode()} />
+          <Button label="Look up barcode" onPress={() => void lookupBarcode()} busy={cameraBusy} variant="secondary" />
+        </View> : null}
         {lookupNotice ? <View accessibilityRole="alert" style={[styles.message, { backgroundColor: colors.warningSoft }]}><AppText style={{ color: colors.warning }}>{lookupNotice.message}</AppText></View> : null}
         {barcodeValue.trim() ? <Button label="Create food with this barcode" variant="quiet" onPress={() => beginPrivateFood(barcodeValue)} /> : null}
 
@@ -1087,7 +1099,6 @@ export default function NewMealScreen() {
           <View style={styles.results}>
             <View style={styles.resultHeading}>
               <AppText style={styles.resultHeadingTitle}>{query.trim() ? 'Matching foods' : 'Recent & frequent'}</AppText>
-              <AppText style={{ color: colors.textMuted }}>{query.trim() ? 'Your history and saved foods rank first.' : 'Foods used around this time of day appear first.'}</AppText>
             </View>
             {results.map((item) => (
               <Pressable key={item.id} accessibilityRole="button" onPress={() => void addCatalogFood(item)} style={({ pressed }) => pressed && styles.pressed}>
@@ -1157,6 +1168,7 @@ export default function NewMealScreen() {
             {cameraMode === 'photo' ? <Button label="Take photo" onPress={() => void analyzePhoto()} busy={cameraBusy} disabled={!cameraReady} /> : null}
             {cameraMode === 'barcode' ? (
               <View style={styles.scannerStatus}>
+                <Button label="Type barcode" onPress={() => { closeCamera(); setShowBarcodeEntry(true); }} variant="quiet" />
                 {barcodeCaptured ? <AppText style={styles.detectedBarcode}>Detected: {barcodeValue}</AppText> : null}
                 {barcodeStatus ? <View accessibilityLiveRegion="polite" style={[styles.message, { backgroundColor: cameraBusy ? colors.accentSoft : colors.warningSoft }]}><AppText>{barcodeStatus}</AppText></View> : null}
                 {barcodeCaptured && !cameraBusy ? <View style={styles.photoReviewActions}><Button label="Retry lookup" onPress={() => void retryScannedBarcode()} variant="secondary" /><Button label="Scan another" onPress={scanAnotherBarcode} variant="quiet" /></View> : null}
@@ -1596,9 +1608,9 @@ const styles = StyleSheet.create({
   discoveryHeader: { flexDirection: 'row', gap: spacing.sm },
   sectionTitle: { ...typography.section, fontWeight: '700' },
   toolActions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs },
-  webPhotoButton: { minHeight: 48, paddingHorizontal: spacing.lg, borderRadius: radii.control, borderWidth: StyleSheet.hairlineWidth, alignItems: 'center', justifyContent: 'center', position: 'relative', overflow: 'hidden' },
+  webPhotoButton: { minHeight: 48, flexDirection: 'row', gap: spacing.xxs, paddingHorizontal: spacing.xs, borderRadius: radii.control, borderWidth: StyleSheet.hairlineWidth, alignItems: 'center', justifyContent: 'center', position: 'relative', overflow: 'hidden' },
   webPhotoLabel: { fontWeight: '700' },
-  barcodeRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-end', gap: spacing.sm },
+  barcodeRow: { gap: spacing.sm },
   results: { gap: 0 },
   resultHeading: { gap: spacing.xs, paddingTop: spacing.sm, paddingBottom: spacing.xs },
   resultHeadingTitle: { ...typography.label, fontWeight: '700' },
