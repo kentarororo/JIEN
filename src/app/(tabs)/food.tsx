@@ -363,7 +363,7 @@ export default function FoodScreen() {
           {queueMessage ? <Card style={{ backgroundColor: colors.surfaceMuted }}><AppText>{queueMessage}</AppText></Card> : null}
 
           {data.latest && !selection && !undo ? (
-            <Button variant="secondary" icon="repeat-outline"
+            <Button variant="secondary" icon="repeat-outline" accessibilityLabel={`Repeat ${data.latest.name}`}
               label={`Repeat ${data.latest.name} · ${Math.round(data.latest.caloriesKcal)} kcal`}
               busy={repeating} onPress={async () => {
                 if (repeating || !data.latest) return;

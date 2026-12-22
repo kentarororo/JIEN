@@ -1066,12 +1066,12 @@ export default function NewMealScreen() {
       contentContainerStyle={styles.screenContent}
       footer={draftSummary.completedFoodCount > 0 ? (
         <View style={{ gap: spacing.xxs }}>
-          <View style={styles.typeWrap}>
+          <ScrollView horizontal keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: spacing.xs }}>
             {foods.filter(food => !isBlankFood(food)).map(food => (
               <Pill key={food.key} label={`${food.name || 'Food'} · ${food.quantity} ${food.unit}`}
                 active={editing === food.key} onPress={() => setEditing(editing === food.key ? null : food.key)} />
             ))}
-          </View>
+          </ScrollView>
           {activeFood ? <View style={styles.toolActions}>
             <Field accessibilityLabel={`Amount of ${activeFood.name}`} keyboardType="decimal-pad" value={activeFood.quantity}
               containerStyle={styles.flex} onChangeText={v => updateQuantity(activeFood.key, v)} />
@@ -1087,7 +1087,7 @@ export default function NewMealScreen() {
             {(['caloriesKcal','proteinG','carbohydrateG','fatG'] as const).map((key, i) => {
               const left = Math.round(budget.target![key] - budget.totals[key] - draftSummary.totals[key]);
               return <AnimatedNumber key={key} value={left} style={styles.stickySubmitTitle}
-                format={n => `${Math.abs(n)} ${['kcal','P','C','F'][i]}${i ? ' g' : ''} ${n < 0 ? 'over' : 'left'}`} />;
+                format={n => `${i ? ['','P','C','F'][i] + ' ' : ''}${Math.abs(n)}${i ? 'g' : ' kcal'} ${n < 0 ? 'over' : 'left'}`} />;
             })}
           </View> : <AppText>{budget ? 'No daily targets' : menu.error ? 'Daily totals unavailable' : 'Reading totals…'}</AppText>}
         <View style={styles.stickySubmitRow}>
@@ -1125,7 +1125,7 @@ export default function NewMealScreen() {
       {templateError ? <View accessibilityRole="alert" style={[styles.message, { backgroundColor: colors.warningSoft }]}><AppText style={{ color: colors.warning }}>{templateError}</AppText></View> : null}
       {draftWarning ? <View accessibilityRole="alert" style={[styles.message, { backgroundColor: colors.warningSoft }]}><AppText style={{ color: colors.warning }}>{draftWarning}</AppText></View> : null}
       <Card style={styles.discoveryCard}>
-        <Field autoFocus label="Food search" value={query} onChangeText={(value) => { searchGateRef.current.invalidate(); setResults([]); setQuery(value); setNoMatchQuery(null); clearLookupNotice('search'); }} placeholder="Try chicken, rice, yogurt…" returnKeyType="search" onSubmitEditing={() => void runDatabaseSearch()} />
+        <Field autoFocus label="Food search" value={query} onChangeText={(value) => { searchGateRef.current.invalidate(); setEditing(null); setResults([]); setQuery(value); setNoMatchQuery(null); clearLookupNotice('search'); }} placeholder="Try chicken, rice, yogurt…" returnKeyType="search" onSubmitEditing={() => void runDatabaseSearch()} />
         <View style={styles.toolActions}>
           <Button compact label="Scan" accessibilityLabel="Scan barcode" icon="barcode-outline" onPress={() => void openCamera('barcode')} variant="quiet" />
           {Platform.OS === 'web' ? (
@@ -1182,6 +1182,9 @@ export default function NewMealScreen() {
         {menu.error ? <Button variant="quiet" label="Reload favourites and totals" onPress={() => void menu.reload()} /> : null}
         {menu.loading && !menu.data ? <AppText>Reading recent foods…</AppText> : null}
         {!query.trim() && !stars.length ? <AppText style={{ color: colors.textMuted }}>Tap ☆ to save favourites on this device.</AppText> : null}
+        {!rows.length && query.trim() && !searching ? <AppText style={{ color: colors.textMuted }}>
+          {query.trim().length < 2 ? 'Type another letter.' : 'No local matches. Search online or enter manually.'}
+        </AppText> : null}
         {rows.length ? (
           <View style={styles.results}>
             <View style={styles.resultHeading}>
@@ -1200,7 +1203,7 @@ export default function NewMealScreen() {
                 </View>
               </Pressable>
               </View>
-              <Button compact variant="quiet" disabled={starring || !menu.data}
+              <Button variant="quiet" disabled={starring || !menu.data}
                 label={stars.includes(favouriteKey(item)) ? '★' : '☆'}
                 accessibilityLabel={`${stars.includes(favouriteKey(item)) ? 'Unfavourite' : 'Favourite'} ${item.name}`}
                 onPress={() => void toggleStar(item)} />
