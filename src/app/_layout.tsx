@@ -26,6 +26,7 @@ import {
 import { migrateDatabase, recordRuntimeDiagnostic } from '@/lib/db';
 import { configureNotificationHandling } from '@/lib/notifications';
 import { registerOfflineAppShell } from '@/lib/pwa';
+import { syncWebChrome } from '@/lib/ui/app-shell';
 import { JienThemeProvider, themes, useJienTheme } from '@/theme';
 
 configureNotificationHandling();
@@ -33,6 +34,10 @@ configureNotificationHandling();
 function AppNavigator() {
   const router = useRouter();
   const { colors, isDark } = useJienTheme();
+  useEffect(() => {
+    // The status bar and overscroll area follow the app's own light/dark choice.
+    if (Platform.OS === 'web' && typeof document !== 'undefined') syncWebChrome(document, colors.canvas);
+  }, [colors.canvas]);
   return (
     <View style={[styles.app, { backgroundColor: colors.canvas }]}>
       <Stack
@@ -139,7 +144,8 @@ export default function RootLayout() {
   }, []);
 
   if (!webUrlReady) {
-    return <View style={styles.boot}><ActivityIndicator color={themes.light.colors.accent} /></View>;
+    // On web the page canvas behind this already matches light or dark mode.
+    return <View style={[styles.boot, Platform.OS !== 'web' && { backgroundColor: themes.light.colors.canvas }]}><ActivityIndicator color={themes.light.colors.accent} /></View>;
   }
 
   let callbackRequest: OAuthCallbackRequest | null = null;
@@ -165,7 +171,7 @@ export default function RootLayout() {
 
 const styles = StyleSheet.create({
   app: { flex: 1 },
-  boot: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: themes.light.colors.canvas },
+  boot: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   headerBack: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   headerBackPressed: { opacity: 0.62 },
 });

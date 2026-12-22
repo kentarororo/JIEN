@@ -61,7 +61,7 @@ export function ScreenHeading({ eyebrow, title, action }: { eyebrow?: string; ti
   return (
     <View style={styles.headingRow}>
       <View style={styles.headingCopy}>
-        {eyebrow ? <AppText style={[styles.eyebrow, { color: colors.accent }]}>{eyebrow}</AppText> : null}
+        {eyebrow ? <AppText style={[styles.eyebrow, { color: colors.textMuted }]}>{eyebrow}</AppText> : null}
         <AppText role="heading" aria-level={1} style={styles.title}>{title}</AppText>
       </View>
       {action}
@@ -372,9 +372,10 @@ const styles = StyleSheet.create({
   screenFooterContent: { width: '100%', maxWidth: 1120, alignSelf: 'center' },
   body: { ...typography.body },
   headingRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-end', justifyContent: 'space-between', gap: spacing.md },
-  headingCopy: { flexGrow: 1, flexShrink: 1, flexBasis: 220, gap: spacing.xxs },
-  eyebrow: { ...typography.label, fontWeight: '700', letterSpacing: 0.5, textTransform: 'uppercase' },
-  title: { ...typography.display, fontWeight: '700', letterSpacing: -0.7 },
+  headingCopy: { flexGrow: 1, flexShrink: 1, flexBasis: 120, gap: spacing.xxs },
+  eyebrow: { ...typography.label, fontWeight: '600' },
+  // Large title (issue 207): 28/34, scrolls away with the content like a native large title.
+  title: { ...typography.title, fontWeight: '700', letterSpacing: -0.4 },
   heroPanel: { borderWidth: StyleSheet.hairlineWidth, borderRadius: radii.sheet, padding: spacing.xl, gap: spacing.lg, overflow: 'hidden' },
   heroCopy: { maxWidth: 680, gap: spacing.xxs },
   heroEyebrow: { ...typography.label, fontWeight: '700', letterSpacing: 0.7, textTransform: 'uppercase' },

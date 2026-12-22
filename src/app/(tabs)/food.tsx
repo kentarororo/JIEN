@@ -259,10 +259,7 @@ export default function FoodScreen() {
       <ScreenHeading
         title="Food"
         eyebrow={selectedDate === todayKey ? 'Today' : formatFoodDate(selectedDate)}
-        action={<View style={styles.actionRow}>
-          <Button label="My foods" accessibilityLabel="My foods" icon="library-outline" onPress={() => router.push('/foods' as never)} variant="secondary" />
-          <Button label="Add food" accessibilityLabel="Add food from header" onPress={() => addFood()} variant="quiet" />
-        </View>}
+        action={<Button label="My foods" accessibilityLabel="My foods" icon="library-outline" onPress={() => router.push('/foods' as never)} variant="secondary" />}
       />
       <Card style={[styles.dateNavigator, { backgroundColor: colors.surfaceMuted }]}>
         <View style={styles.dateNavigatorRow}>
