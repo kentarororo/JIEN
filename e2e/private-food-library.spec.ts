@@ -38,6 +38,7 @@ test('cardio is a main training action in both views; private branded foods pers
   await page.getByLabel('Food search', { exact: true }).fill('SG Test Brand');
   await expect(page.getByRole('button', { name: /Local soy drink QA.*SG Test Brand/ })).toBeVisible();
   await context.setOffline(true);
+  await page.getByRole('button', { name: 'Type barcode', exact: true }).click();
   await page.getByLabel('Barcode number', { exact: true }).fill('0012345678905');
   await page.getByRole('button', { name: 'Look up barcode', exact: true }).click();
   // The restored draft already holds this food, so the lookup asks before adding it twice (#72).
@@ -80,6 +81,7 @@ test('community publication is explicit and revocable; another contributor food 
   });
   await completeOnboarding(page);
   await page.goto('/meals/new');
+  await page.getByRole('button', { name: 'Type barcode', exact: true }).click();
   await page.getByLabel('Barcode number', { exact: true }).fill('0012345678905');
   await page.getByRole('button', { name: 'Create food with this barcode', exact: true }).click();
   // The prefilled barcode must be visible without opening More details by hand.

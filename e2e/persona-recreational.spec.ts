@@ -107,6 +107,7 @@ test('persona 2 recreational lifter: patchy food week, a missed session, then co
   await openFoodDay(page, 4);
   m.start();
   await m.tap(visible(page.getByRole('button', { name: 'Add food', exact: true })).first());
+  await m.tap(page.getByRole('button', { name: 'Type barcode', exact: true }));
   await m.type(page.getByLabel('Barcode number', { exact: true }), YOGURT_BARCODE);
   await m.tap(page.getByRole('button', { name: 'Look up barcode', exact: true }));
   await expect(page.getByRole('textbox', { name: 'Food', exact: true }).first()).toHaveValue(YOGURT);

@@ -119,6 +119,7 @@ export function Button({
   accessibilityLabel,
   expanded,
   icon,
+  compact = false,
 }: {
   label: string;
   onPress: () => void;
@@ -128,6 +129,7 @@ export function Button({
   accessibilityLabel?: string;
   expanded?: boolean;
   icon?: IconName;
+  compact?: boolean;
 }) {
   const { colors } = useJienTheme();
   const [focused, setFocused] = useState(false);
@@ -161,6 +163,7 @@ export function Button({
       }}
       style={({ pressed }) => [
         styles.button,
+        compact && { paddingHorizontal: spacing.xs },
         { backgroundColor: background, borderColor: variant === 'quiet' ? colors.border : background },
         focused && { borderColor: colors.accent, borderWidth: 2 },
         pressed && styles.pressed,
