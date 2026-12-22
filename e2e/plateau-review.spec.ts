@@ -10,6 +10,7 @@ test('three flat exercise sessions offer explicit plateau choices without changi
 
   await page.getByRole('tab', { name: 'Train', exact: true }).click();
   await page.getByRole('button', { name: 'Log workout', exact: true }).click();
+  await page.getByRole('button', { name: 'Workout options', exact: true }).click();
   await page.getByLabel('Session name').fill('Flat press one');
   await page.getByLabel('Find exercise for exercise 1').fill('Machine Chest Press');
   await page.getByRole('button', { name: /^Machine Chest Press .*(Choose|Selected)$/ }).click();

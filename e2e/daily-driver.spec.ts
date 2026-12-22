@@ -100,10 +100,14 @@ test('a full offline day of training and food syncs cleanly after reconnecting',
 
   await test.step('log a workout with 3 exercises and a rest timer', async () => {
     await page.getByRole('button', { name: /Log workout/ }).first().click();
+    await page.getByRole('button', { name: 'Workout options', exact: true }).click();
     await page.getByLabel('Session name').fill(SESSION);
     for (const [index, exercise] of EXERCISES.entries()) {
       if (index > 0) await page.getByRole('button', { name: 'Add another exercise', exact: true }).click();
-      await page.getByLabel(`Find exercise for exercise ${index + 1}`).fill(exercise);
+      const finder = page.getByLabel(`Find exercise for exercise ${index + 1}`);
+      // A preselected exercise collapses its picker (#61); reopen it with Change exercise.
+      if (index > 0 && (await finder.count()) === 0) await page.getByRole('button', { name: 'Change exercise', exact: true }).last().click();
+      await finder.fill(exercise);
       // "Add another exercise" may preselect the next unused exercise, which shows as Selected.
       await page.getByRole('button', { name: new RegExp(`^${exercise} .*(Choose|Selected)$`) }).click();
     }

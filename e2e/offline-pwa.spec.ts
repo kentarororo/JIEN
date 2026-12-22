@@ -84,6 +84,7 @@ test('AC1/AC4: production build serves an installable manifest, icons and Home S
 
 async function logWorkoutAndFood(page: Page) {
   await page.getByRole('button', { name: /Log workout/ }).first().click();
+  await page.getByRole('button', { name: 'Workout options', exact: true }).click();
   await page.getByLabel('Session name').fill('Offline PWA strength');
   await page.getByLabel('Find exercise for exercise 1').fill('Goblet Squat');
   await page.getByRole('button', { name: /^Goblet Squat .*Choose$/ }).click();
