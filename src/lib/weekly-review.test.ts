@@ -24,3 +24,26 @@ test('no data is unknown and training uses the same local Monday as food',()=>{
   assert.equal(review.protein,null);
   assert.equal(review.action.link,'/food');
 });
+
+test('rolling weeks cross Monday and exclude day 15 and warmups', () => {
+  const set = (performedOn: string, reps: number) => ({
+    performedOn, completedAt: performedOn + 'T12:00:00Z',
+    loadValue: 10, loadUnit: 'kg' as const, reps,
+    movementPattern: 'press', primaryMuscleGroup: 'chest', secondaryMuscleGroups: [],
+  });
+
+  // Each rolling week runs from Tuesday through Monday.
+  const review = weeklyReview('2027-01-18', [], [
+    set('2027-01-04', 20), // Day 15, outside both windows.
+    set('2027-01-05', 4),
+    { ...set('2027-01-10', 10), kind: 'warmup' },
+    set('2027-01-11', 6),
+    set('2027-01-12', 7),
+    { ...set('2027-01-17', 10), kind: 'warmup' },
+    set('2027-01-18', 8),
+  ], null);
+
+  assert.equal(review.previousWork, 100);
+  assert.equal(review.work, 150);
+  assert.equal(review.headline, 'Training volume up 50%');
+});
