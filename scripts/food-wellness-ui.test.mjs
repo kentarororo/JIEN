@@ -47,13 +47,40 @@ test('Food keeps logging primary while progressively disclosing nutrition detail
   );
   assert.match(food, /showNutritionDetails \? 'Hide nutrition details' : 'Nutrition details'/);
   assert.match(food, /expanded=\{showNutritionDetails\}/);
-  assert.match(food, /<MacroCalorieSplit[\s\S]*?<Button label=\{nutrition\.target \? 'Edit macro targets' : 'Set macro targets'\}/);
+  assert.match(food, /<MacroCalorieSplit[\s\S]*?<Button label="Edit macro targets"/);
+  assert.match(food, /\{target \? null : <Button label="Set macro targets"/, 'a day without targets offers to set them under the hero');
   assert.match(food, /retryQueuedMealPhotos/);
   assert.match(food, /discardQueuedMealPhoto/);
   assert.match(food, /label="Review latest result"[\s\S]*?variant="secondary"/);
-  assert.match(food, /mealPressable: \{ minHeight: 44 \}/);
+  assert.match(food, /foodRow: \{ minHeight: 56,/);
   assert.match(food, /actionRow: \{ flexDirection: 'row', flexWrap: 'wrap'/);
   assert.doesNotMatch(food, /#[\da-fA-F]{6}/, 'screen colors must come from semantic theme tokens');
+});
+
+test('Food leads with calories logged, macros against targets, then one grouped list (#205)', () => {
+  const order = [
+    'style={styles.calories}',
+    '<MacroLine label="Protein"',
+    '<MacroLine label="Carbs"',
+    '<MacroLine label="Fat"',
+    '>Daily food log</AppText>',
+    '<FoodRow item={item}',
+    '<DailyFoodQuickAdd',
+    'accessibilityLabel={`Food day status:',
+  ].map((marker) => {
+    const index = food.indexOf(marker);
+    assert.notEqual(index, -1, `${marker} is on the Food screen`);
+    return index;
+  });
+  assert.deepEqual(order, [...order].sort((a, b) => a - b), 'hero, macros, day list, quick add, then day status');
+  assert.match(food, /foodDayMacroDisplay\(\{ label: 'Protein'[\s\S]*?targetG: target\?\.proteinG/);
+  assert.match(food, /foodDayMacroDisplay\(\{ label: 'Carbs'[\s\S]*?targetG: target\?\.carbohydrateG/);
+  assert.match(food, /foodDayMacroDisplay\(\{ label: 'Fat'[\s\S]*?targetG: target\?\.fatG/);
+  assert.doesNotMatch(food, />[A-Z]{2,}(?: [A-Z]{2,})*</, 'no uppercase eyebrow labels');
+  assert.doesNotMatch(food, /Tap an item to adjust its portion/, 'no explanatory sub-copy under the list heading');
+  assert.doesNotMatch(food, /<Card>\s*<View style=\{styles\.mealRow\}>/, 'logged foods are rows in one group, not nested cards');
+  assert.match(food, /index > 0 \? <View style=\{\[styles\.divider, styles\.rowDivider/, 'rows are separated by hairline dividers');
+  assert.match(food, /accessibilityLabel=\{`Edit \$\{item\.name\}, \$\{Math\.round\(item\.caloriesKcal\)\} calories`\}/);
 });
 
 test('Wellness is check-in first and discloses secondary context without changing consent gates', () => {
