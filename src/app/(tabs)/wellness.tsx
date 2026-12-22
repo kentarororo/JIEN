@@ -168,7 +168,7 @@ export default function WellnessScreen() {
 
   return (
     <Screen contentContainerStyle={styles.screenContent}>
-      <ScreenHeading title="Wellness" />
+      <ScreenHeading title="Wellness" action={<Button label="Progress" icon="stats-chart-outline" variant="quiet" onPress={() => router.push('/wellness/progress' as never)} />} />
 
       <Card style={styles.quickCheckInCard}>
         <View style={styles.cardHeading}>
