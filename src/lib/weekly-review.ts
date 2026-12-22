@@ -29,8 +29,18 @@ export function weeklyReview(today: string, history: AdaptiveNutritionHistoryDay
     };
   });
   const since = shiftLocalDateKey(today,-6);
+  const workInWindow = (start: string, end: string) => {
+    const logs = aggregateWeeklyVolume(sets.filter(set => {
+      const date = set.performedOn ?? set.completedAt.slice(0,10);
+      return date >= start && date <= end;
+    }));
+    return logs.length ? Math.round(logs.reduce((sum, week) => sum + week.totalKg, 0)) : null;
+  };
+  const work = workInWindow(since,today);
+  const previousWork = workInWindow(shiftLocalDateKey(today,-13),shiftLocalDateKey(today,-7));
   const recent = history.filter(row => row.date >= since && row.date <= today);
   const meals = recent.filter(usable);
+  const calories = average(meals.map(row => row.caloriesKcal!));
   const protein = average(meals.flatMap(row => row.proteinG == null ? [] : [row.proteinG]));
   const weights = recent.filter(row => row.bodyWeightKg != null).length;
   const evaluation = target && target.proteinG > 0 ? evaluateAdaptiveNutritionTarget({
@@ -42,7 +52,9 @@ export function weeklyReview(today: string, history: AdaptiveNutritionHistoryDay
   const headline = enough
     ? evaluation.recommendation.reason === 'within_desired_range' ? 'Weight is tracking your goal'
       : `Weight trend ${change > 0 ? '+' : ''}${change.toFixed(2)}% a week`
-    : meals.length >= 3 ? 'Food pattern emerging' : 'Building a baseline';
+    : work != null && previousWork != null && previousWork > 0
+      ? work === previousWork ? 'Training volume held steady' : `Training volume ${work > previousWork ? 'up' : 'down'} ${Math.round(Math.abs(work - previousWork) * 100 / previousWork)}%`
+      : meals.length >= 3 ? 'Food pattern emerging' : 'Building a baseline';
   const why = enough
     ? `Smoothed change ${change.toFixed(2)}% per week against a goal of ${target!.desiredWeeklyWeightChangePercent}%. The logs alone can’t show what caused the change.`
     : 'Too little consistent history to judge a weight change. Missing days are excluded.';
@@ -51,9 +63,9 @@ export function weeklyReview(today: string, history: AdaptiveNutritionHistoryDay
     : target && protein != null && protein < target.proteinG
     ? { title:'Plan protein at your next meal', reason:`Complete days averaged ${protein} g of your current ${target.proteinG} g daily target. Check the remaining grams before saving.`, link:'/meals/new' }
     : weights < 3
-    ? { title:'Add one weigh-in', reason:`${weights} weigh-ins in 7 days. Another measurement helps separate the trend from daily fluctuations.`, link:'/wellness/body' }
+    ? { title:'Add one weigh-in', reason:`${weights} ${weights === 1 ? 'weigh-in' : 'weigh-ins'} in 7 days. Another measurement helps separate the trend from daily fluctuations.`, link:'/wellness/body' }
     : enough && evaluation.action === 'recommend_adjustment'
     ? { title:'Review the calorie target', reason:'The weight trend differs from your goal. Review the estimate before changing your target.', link:'/settings/macros' }
     : { title:'Record a comparable workout', reason:'Use the same exercises so changes in set volume can be compared with earlier sessions.', link:'/train' };
-  return { weeks, headline, why, action, weights, complete:meals.length, protein, trend };
+  return { weeks, work, previousWork, calories, headline, why, action, weights, complete:meals.length, protein, trend };
 }

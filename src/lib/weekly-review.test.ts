@@ -17,6 +17,8 @@ test('three days support a protein review without claiming a weight result',()=>
 test('no data is unknown and training uses the same local Monday as food',()=>{
   const set = {loadValue:10,loadUnit:'kg' as const,reps:8,performedOn:'2027-01-03',completedAt:'2027-01-04T00:00:00Z',movementPattern:'press',primaryMuscleGroup:'chest',secondaryMuscleGroups:[]};
   const review = weeklyReview('2027-01-04',[],[set,{...set,kind:'warmup'}],null);
+  assert.equal(review.work,80);
+  assert.equal(review.previousWork,null);
   assert.equal(review.weeks[2]?.work,80);
   assert.equal(review.weeks[3]?.work,null);
   assert.equal(review.protein,null);

@@ -44,8 +44,11 @@ export default function ProgressScreen() {
       <View style={styles.column}>
         <AppText style={[styles.label,muted]}>Last 7 days · through {formatShortDate(data.today+'T12:00:00')}</AppText>
         <AppText accessibilityRole="header" style={styles.title}>{empty ? 'Start your first review' : headline}</AppText>
-        <AppText>{complete} complete food days · {weights} weigh-ins</AppText>
-        {target ? <AppText style={muted}>Daily targets · {target.caloriesKcal.toLocaleString()} kcal · {target.proteinG} g protein</AppText> : null}
+        <AppText>{complete} complete food {complete === 1 ? 'day' : 'days'} · {weights} {weights === 1 ? 'weigh-in' : 'weigh-ins'}</AppText>
+        <View style={{gap:spacing.xs}}>
+          <AppText style={styles.label}>{data.work == null ? 'No working sets logged' : `${data.work.toLocaleString()} kg × reps`}{data.previousWork == null ? '' : ` · ${data.previousWork.toLocaleString()} in the prior 7 days`}</AppText>
+          <AppText style={muted}>Daily average · {data.calories?.toLocaleString() ?? '—'}{target ? ` / ${target.caloriesKcal.toLocaleString()}` : ''} kcal · {data.protein ?? '—'}{target ? ` / ${target.proteinG}` : ''} g protein</AppText>
+        </View>
         <AppText style={muted}>{why}</AppText>
         {recent && (recent.energyScore || recent.moodScore || recent.sorenessScore) ? (
           <AppText>Check-in · {formatShortDate(recent.loggedAt)} · {[
