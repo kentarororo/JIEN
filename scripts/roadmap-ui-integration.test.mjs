@@ -32,15 +32,20 @@ test('Today is week-first while preserving the month and day workspace', () => {
   assert.match(today, /isRepeatedCalendarDayActivation/);
 });
 
-test('Today leads with the reusable Warm Utility hero and factual daily signals', () => {
-  assert.match(today, /<HeroPanel/);
-  assert.match(today, /accessibilityLabel="Today summary"/);
-  assert.match(today, /todayActivity\?\.workoutCount/);
-  assert.match(today, /summary\.nutrition\.meals\.length/);
-  assert.match(today, /todayActivity\?\.sleepLogCount/);
-  assert.match(today, /<ActionCard tone=\{data\?\.todayPlan \? undefined : 'accent'\} title="Log workout"/);
-  assert.match(ui, /export function HeroPanel/);
-  assert.match(ui, /tone\?: 'default' \| 'accent'/);
+test('Today leads with calorie and protein targets, a next-workout row, and no count tiles (#63)', () => {
+  assert.match(today, /accessibilityLabel="Today nutrition"/);
+  assert.match(today, /accessibilityLabel="Today calories"/);
+  assert.match(today, /accessibilityLabel="Today protein"/);
+  assert.match(today, /summary\.nutrition\.dayState !== 'not_logged'/);
+  assert.match(today, /'Not logged'/);
+  assert.match(today, /summary\.nutrition\.totals\.caloriesKcal/);
+  assert.match(today, /summary\.nutrition\.totals\.proteinG/);
+  assert.match(today, /accessibilityLabel="Next workout"/);
+  assert.match(today, /planWorkoutId: plan\.id/);
+  assert.match(today, /router\.push\('\/food'\)/);
+  assert.match(today, /router\.push\('\/wellness\/body' as never\)/);
+  assert.match(today, /Set macro targets/);
+  assert.doesNotMatch(today, /Food items|Sleep entries|todayActivity\?\.sleepLogCount|No missed sessions/);
   assert.doesNotMatch(today, /#[\da-fA-F]{6}/, 'screen colors must come from semantic theme tokens');
 });
 
