@@ -32,12 +32,14 @@ export function Screen({
   children,
   contentContainerStyle,
   footer,
+  header,
   scrollViewRef,
-}: PropsWithChildren<{ contentContainerStyle?: ViewProps['style']; footer?: ReactNode; scrollViewRef?: Ref<ScrollView> }>) {
+}: PropsWithChildren<{ contentContainerStyle?: ViewProps['style']; footer?: ReactNode; header?: ReactNode; scrollViewRef?: Ref<ScrollView> }>) {
   const { colors } = useJienTheme();
   return (
     <SafeAreaView edges={['left', 'right']} style={[styles.screen, { backgroundColor: colors.canvas }]}>
       <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      {header}
       <ScrollView
         ref={scrollViewRef}
         style={styles.screenScroll}
