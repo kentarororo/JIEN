@@ -88,7 +88,7 @@ export default function TrainScreen() {
 
   return (
     <Screen>
-      <ScreenHeading title="Training" />
+      <ScreenHeading title="Training" action={<Button label="Progress" accessibilityLabel="Progress" icon="stats-chart-outline" variant="quiet" onPress={() => router.push('/wellness/progress' as never)} />} />
       <View accessibilityRole="tablist" style={[styles.viewSwitcher, { backgroundColor: colors.surfaceMuted }]}>
         <Pill label="Overview" active={trainingView === 'overview'} onPress={() => setTrainingView('overview')} />
         <Pill label={data?.workouts.length ? `History ${data.workouts.length}` : 'History'} active={trainingView === 'history'} onPress={() => setTrainingView('history')} />

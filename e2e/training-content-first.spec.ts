@@ -7,7 +7,9 @@ test.use({ actionTimeout: 10_000 });
 async function logGobletSquat(page: Page) {
   await page.getByRole('tab', { name: 'Train', exact: true }).click();
   await page.getByRole('button', { name: 'Log workout', exact: true }).last().click();
+  await page.getByRole('button', { name: 'Workout options', exact: true }).click();
   await page.getByLabel('Session name').fill('Content QA legs');
+  await page.getByRole('button', { name: 'Hide workout options', exact: true }).click();
   await page.getByLabel('Find exercise for exercise 1').fill('Goblet Squat');
   await page.getByRole('button', { name: /^Goblet Squat .*(Choose|Selected)$/ }).click();
   const loads = page.getByRole('textbox', { name: 'Load (kg)', exact: true });
