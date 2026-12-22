@@ -44,19 +44,36 @@ try {
 
   $instruction = "Read docs/agents/runs/$Mode.md and follow it exactly. AGENTS.md is the rulebook."
   if ($agent -eq 'codex') {
-    $exe = (Get-Command codex).Source
     $argList = @('exec', '--sandbox', 'workspace-write', '-c', 'sandbox_workspace_write.network_access=true', '-c', 'approval_policy=never', "`"$instruction`"")
     $limitMinutes = 80
   } else {
-    $exe = (Get-Command grok).Source
     $argList = @('--no-auto-update', '--always-approve', '--output-format', 'plain', '--cwd', "`"$work`"", '-p', "`"$instruction`"")
     $limitMinutes = 100
   }
 
+  # npm installs CLIs on Windows as .cmd/.ps1 shims, which Start-Process can't launch
+  # directly ("not a valid Win32 application"). Prefer a real .exe; otherwise run the
+  # .cmd shim through cmd.exe.
+  $found = @(Get-Command $agent -All -ErrorAction SilentlyContinue | Where-Object { $_.Source })
+  $exe = ($found | Where-Object { $_.Source -match '\.exe$' } | Select-Object -First 1).Source
+  $shim = ($found | Where-Object { $_.Source -match '\.cmd$' } | Select-Object -First 1).Source
+  if (-not $shim) {
+    $ps1 = ($found | Where-Object { $_.Source -match '\.ps1$' } | Select-Object -First 1).Source
+    if ($ps1 -and (Test-Path ($ps1 -replace '\.ps1$', '.cmd'))) { $shim = $ps1 -replace '\.ps1$', '.cmd' }
+  }
+  if ($exe) {
+    $file = $exe; $launchArgs = $argList
+  } elseif ($shim) {
+    $file = Join-Path $env:SystemRoot 'System32\cmd.exe'
+    $launchArgs = '/d /s /c "' + ('"' + $shim + '" ' + ($argList -join ' ')) + '"'
+  } else {
+    throw "Can't find $agent. Run the setup again."
+  }
+
   $out = "$runLog.out"
   $err = "$runLog.err"
-  Log "starting $agent ($Mode), time limit $limitMinutes min"
-  $proc = Start-Process -FilePath $exe -ArgumentList $argList -WorkingDirectory $work -NoNewWindow -PassThru `
+  Log "starting $agent ($Mode) via $file, time limit $limitMinutes min"
+  $proc = Start-Process -FilePath $file -ArgumentList $launchArgs -WorkingDirectory $work -NoNewWindow -PassThru `
     -RedirectStandardOutput $out -RedirectStandardError $err
   if (-not $proc.WaitForExit($limitMinutes * 60 * 1000)) {
     Log 'time limit reached; stopping the run'
@@ -73,6 +90,7 @@ try {
   Log ($rec | Out-String).Trim()
 } catch {
   Log "error: $($_.Exception.Message)"
+  & node scripts/agents/pace.mjs record $agent fail --where pc 2>&1 | Out-Null
 } finally {
   Pop-Location -ErrorAction SilentlyContinue
   Remove-Item -Force $lock -ErrorAction SilentlyContinue

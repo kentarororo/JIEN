@@ -23,6 +23,9 @@ export type MealDraftFood = {
   photoReview?: PhotoReview;
   referenceQuantity: number;
   referenceUnit: string;
+  /** The catalogue serving when the draft started from a last logged portion (#139). */
+  usualQuantity?: number;
+  usualUnit?: string;
   referenceMacros: {
     caloriesKcal: number;
     proteinG: number;
@@ -289,6 +292,8 @@ function parseFood(value: unknown): MealDraftFood | null {
     || !(value.confidence === null || isFiniteRange(value.confidence, 0, 1))
     || !isFiniteRange(value.referenceQuantity, 0.000001, 1_000_000)
     || !isBoundedString(value.referenceUnit, 1, 40)
+    || !(value.usualQuantity == null || isFiniteRange(value.usualQuantity, 0.000001, 1_000_000))
+    || !(value.usualUnit == null || isBoundedString(value.usualUnit, 1, 40))
     || !isRecord(value.referenceMacros)) return null;
 
   const macros = value.referenceMacros;

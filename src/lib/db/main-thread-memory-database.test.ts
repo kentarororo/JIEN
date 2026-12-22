@@ -18,7 +18,7 @@ import { getUserProfile, saveUserProfile } from './profile.ts';
 import { applyRemoteProfile, applyRemoteRows } from './cloud-sync.ts';
 import { migratePrivateFoods } from './private-food-migration.ts';
 import { acknowledgeQueuedUpsert } from './sync-queue.ts';
-import { searchLocalFoodCatalog, lookupLocalFoodBarcode } from './food-catalog.ts';
+import { findUsualFoodServing, searchLocalFoodCatalog, lookupLocalFoodBarcode } from './food-catalog.ts';
 import { acknowledgeMedicalDisclaimer } from './wellness.ts';
 import { saveCardioSession, listCardioSessions, getCardioSession, deleteCardioSession } from './cardio.ts';
 import { cardioBaseline, parseCardioMetadata, validateCardio } from '../training/cardio.ts';
@@ -245,6 +245,35 @@ test('daily food items preserve meal history, isolate edits and atomically sync 
     assert.equal((await queue(autoNamed)).name, 'Kaya toast');
     assert.equal((await queue(autoNamed)).deleted_at, null);
     await assert.rejects(changeDailyFoodPortion(db, rice!.id, 100), /no longer/);
+  } finally { await db.closeAsync(); }
+});
+
+test('a 2 g slip saved for a catalogue food keeps the usual 100 g beside it for portion checks (#139)', async () => {
+  const module = await WaSQLiteFactory({ wasmBinary: readFileSync(new URL('../../../node_modules/expo-sqlite/web/wa-sqlite/wa-sqlite.wasm', import.meta.url)) });
+  const sqlite = SQLite.Factory(module);
+  const vfs = await MemoryVFS.create('usual-serving-test', module);
+  sqlite.vfs_register(vfs, false);
+  const pointer = await sqlite.open_v2(':memory:', SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, 'usual-serving-test');
+  const db = new MainThreadMemoryDatabase(sqlite as MainThreadSQLiteApi, pointer, vfs, { done: SQLITE_DONE, row: SQLITE_ROW },
+    { save: async () => undefined, close: async () => undefined }) as unknown as SQLiteDatabase;
+  try {
+    await migrateDatabase(db);
+    const slip = { name: 'White rice, cooked', quantity: 2, unit: 'g', caloriesKcal: 2.6, proteinG: 0.1, carbohydrateG: 0.6, fatG: 0, fibreG: null, source: 'manual' as const, confidence: null };
+    await saveMeal(db, { name: 'Dinner', type: 'other', eatenAt: new Date(2026, 0, 2, 19).toISOString(), items: [slip] });
+
+    const recalled = (await searchLocalFoodCatalog(db, 'white rice')).find((item) => item.name === 'White rice, cooked');
+    assert.equal(recalled?.isFromHistory, true);
+    assert.equal(recalled?.servingQuantity, 2, 'the suggestion still offers the last logged portion');
+    assert.equal(recalled?.usualServingQuantity, 100, 'and keeps the catalogue serving for the check');
+    assert.equal(recalled?.usualServingUnit, 'g');
+
+    assert.deepEqual(await findUsualFoodServing(db, 'white rice, cooked'), { quantity: 100, unit: 'g' }, 'a logged row finds its usual serving by name');
+    assert.equal(await findUsualFoodServing(db, 'Auntie Mei\'s fried rice'), null, 'a food only in history has no catalogue serving');
+
+    const historyOnly = { ...slip, name: 'Office pantry rice', quantity: 150 };
+    await saveMeal(db, { name: 'Lunch', type: 'other', eatenAt: new Date(2026, 0, 3, 12).toISOString(), items: [historyOnly] });
+    const pantry = (await searchLocalFoodCatalog(db, 'office pantry rice'))[0];
+    assert.equal(pantry?.usualServingQuantity, undefined, 'no usual serving is invented for a history-only food');
   } finally { await db.closeAsync(); }
 });
 
@@ -1450,4 +1479,59 @@ test('restores a durable database from raw MemoryVFS bytes in a fresh WASM lifec
   );
   assert.deepEqual(await restored.getFirstAsync('PRAGMA integrity_check'), { integrity_check: 'ok' });
   await restored.closeAsync();
+});
+
+test('workout import ids follow the signed-in account across devices, so a second device never duplicates (#20 AC4, PR #46 re-test)', async () => {
+  const { importWorkoutHistory } = await import('./workout-import.ts');
+  const { parseWorkoutCsv } = await import('../import/workout-csv.ts');
+  const module = await WaSQLiteFactory({ wasmBinary: readFileSync(new URL('../../../node_modules/expo-sqlite/web/wa-sqlite/wa-sqlite.wasm', import.meta.url)) });
+  const sqlite = SQLite.Factory(module);
+  let deviceCount = 0;
+  const openDevice = async (owner: string | null) => {
+    const name = `workout-import-device-${deviceCount += 1}`;
+    const vfs = await MemoryVFS.create(name, module);
+    sqlite.vfs_register(vfs, false);
+    const pointer = await sqlite.open_v2(':memory:', SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, name);
+    const db = new MainThreadMemoryDatabase(sqlite as MainThreadSQLiteApi, pointer, vfs, { done: SQLITE_DONE, row: SQLITE_ROW },
+      { save: async () => undefined, close: async () => undefined }) as unknown as SQLiteDatabase;
+    await migrateDatabase(db);
+    if (owner) {
+      await db.runAsync(
+        'INSERT OR REPLACE INTO app_settings (key, value, updated_at) VALUES (?, ?, ?)',
+        ['cloud_owner_user_id', owner, new Date().toISOString()],
+      );
+    }
+    return db;
+  };
+  const csv = readFileSync(new URL('../../../e2e/fixtures/hevy-workouts-synthetic.csv', import.meta.url), 'utf8');
+  const preview = parseWorkoutCsv(csv);
+  const choices = Object.fromEntries(preview.exerciseNames.map((name) => [name, { kind: 'create' as const, name }]));
+  const importAndRead = async (db: SQLiteDatabase) => {
+    const result = await importWorkoutHistory(db, preview, choices);
+    const rows = async (sql: string) => (await db.getAllAsync<{ id: string }>(sql)).map((row) => row.id).sort();
+    return {
+      result,
+      workouts: await rows('SELECT id FROM workouts'),
+      sets: await rows('SELECT id FROM workout_sets'),
+      queued: await rows("SELECT entity_id AS id FROM sync_queue WHERE table_name IN ('workouts', 'sets', 'exercises')"),
+    };
+  };
+
+  const owner = '90000000-0000-4000-8000-0000000000a1';
+  const web = await importAndRead(await openDevice(owner));
+  const phone = await importAndRead(await openDevice(owner));
+  assert.deepEqual(web.result, { importedWorkouts: 2, importedSets: 7, skippedWorkouts: 0 });
+  assert.equal(web.workouts.length, 2);
+  assert.equal(web.sets.length, 7);
+  assert.deepEqual(phone.workouts, web.workouts, 'same account, same file: identical workout ids on both devices');
+  assert.deepEqual(phone.sets, web.sets, 'same account, same file: identical set ids on both devices');
+  assert.deepEqual(phone.queued, web.queued, 'both devices queue the same ids, so cloud upserts collapse instead of duplicating');
+
+  const otherAccount = await importAndRead(await openDevice('90000000-0000-4000-8000-0000000000b2'));
+  assert.equal(otherAccount.workouts.some((id) => web.workouts.includes(id)), false, 'a different account never collides');
+
+  const signedOutA = await importAndRead(await openDevice(null));
+  const signedOutB = await importAndRead(await openDevice(null));
+  assert.notDeepEqual(signedOutA.workouts, signedOutB.workouts, 'signed-out devices keep a per-device namespace');
+  assert.equal(signedOutA.workouts.some((id) => web.workouts.includes(id)), false);
 });
