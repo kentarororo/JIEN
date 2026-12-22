@@ -1,6 +1,6 @@
 import type { PropsWithChildren } from 'react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Animated, Easing, Platform, StyleSheet, View, type DimensionValue, type TextProps, type ViewStyle } from 'react-native';
+import { Animated, Easing, Platform, StyleSheet, View, type DimensionValue, type TextProps, type TextStyle, type ViewStyle } from 'react-native';
 
 import { useReducedMotion } from '@/hooks/use-reduced-motion';
 import {
@@ -20,14 +20,14 @@ import { AppText } from './ui';
 // page is busy or its clock is held, and text is always the final value.
 const EASE_OUT = 'cubic-bezier(0.33, 1, 0.68, 1)';
 
-function webAnimation(keyframes: Record<string, { opacity?: number; transform?: string }>, durationMs: number, iteration: 'once' | 'infinite' = 'once'): ViewStyle {
+function webAnimation(keyframes: Record<string, { opacity?: number; transform?: string }>, durationMs: number, iteration: 'once' | 'infinite' = 'once'): ViewStyle & TextStyle {
   return {
     animationKeyframes: [keyframes],
     animationDuration: `${durationMs}ms`,
     animationTimingFunction: iteration === 'infinite' ? 'ease-in-out' : EASE_OUT,
     animationIterationCount: iteration === 'infinite' ? 'infinite' : 1,
     animationDirection: iteration === 'infinite' ? 'alternate' : 'normal',
-  } as unknown as ViewStyle;
+  } as unknown as ViewStyle & TextStyle;
 }
 
 const NUMBER_SETTLE_OFFSET = 6;
@@ -168,7 +168,7 @@ export type FocusNavigation = {
   isFocused: () => boolean;
 };
 
-function entranceAnimation(entrance: Exclude<ScreenEntrance, 'none'>): ViewStyle {
+function entranceAnimation(entrance: Exclude<ScreenEntrance, 'none'>): ViewStyle & TextStyle {
   const offset = entranceOffset(entrance);
   return webAnimation({
     '0%': { opacity: offset.opacity, transform: `translate(${offset.x}px, ${offset.y}px)` },

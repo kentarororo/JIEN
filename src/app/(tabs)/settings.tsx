@@ -349,9 +349,8 @@ export default function SettingsScreen() {
           <ListRow title="Full data JSON" tone="accent" busy={busy === 'all'} onPress={() => void run('all', async () => { await exportAllJson(db); setMessage(Platform.OS === 'web' ? 'Your full data JSON was downloaded by this browser.' : 'Your full data JSON was passed to the system share sheet.'); })} />
         </ListGroup>
 
-        <Card>
-          <View style={styles.copy}>
-            <AppText style={styles.cardTitle}>Google Sheets</AppText>
+        <ListGroup header="Google Sheets">
+          <View style={{ padding: spacing.md, gap: spacing.xs }}>
             {Platform.OS !== 'web' ? <AppText style={{ color: theme.colors.textMuted }}>Google Sheets export is available in the web app.</AppText> : null}
             {sheetExport.state === 'idle' ? <AppText style={{ color: theme.colors.textMuted }}>Not connected. Google will ask for access to files created by JIEN only. The export contains Workouts and Nutrition tabs.</AppText> : null}
             {sheetExport.state === 'exporting' ? <AppText style={{ color: theme.colors.textMuted }}>Exporting local training and nutrition records to JIEN export…</AppText> : null}
@@ -369,16 +368,10 @@ export default function SettingsScreen() {
               variant="secondary"
             />
           </View>
-        </Card>
-
-        <SectionHeading title="Import" detail="Bring existing training history into JIEN" />
-        <Card>
-          <AppText style={styles.cardTitle}>Hevy or Strong workout CSV</AppText>
-          <AppText style={{ color: theme.colors.textMuted }}>Preview workouts, resolve unmatched exercise names, and confirm before anything is written. Re-importing the same file will not duplicate sessions.</AppText>
-          <View style={styles.dataActions}>
-            <Button label="Import workout history" onPress={() => router.push('/settings/import-workouts' as never)} variant="secondary" />
-          </View>
-        </Card>
+        </ListGroup>
+        <ListGroup header="Import">
+          <ListRow title="Import workout history" subtitle="Preview a Hevy or Strong CSV and resolve exercise names before saving. Re-importing the same file will not duplicate sessions." chevron onPress={() => router.push('/settings/import-workouts' as never)} />
+        </ListGroup>
 
         {data?.account.user || cloudDeletedForUserId ? (
           <ListGroup footer={!showDeleteAccount && !cloudDeletedForUserId ? 'Deletes your account and cloud records, then clears JIEN records from this device. This cannot be undone.' : undefined}>

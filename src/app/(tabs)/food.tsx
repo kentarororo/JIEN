@@ -334,7 +334,7 @@ export default function FoodScreen() {
       {loading && !data ? <ScreenSkeleton layout="food" label="Loading food" /> : null}
       {error ? <StatePanel title="Food log unavailable" body={error} actionLabel="Try again" onAction={() => void reload()} /> : null}
       {loading && data && !nutrition ? <ScreenSkeleton layout="food" label="Loading this day" /> : null}
-      {data && nutrition ? (
+      {data && nutrition && macros ? (
         <>
           {data.photoQueue.readyCount > 0 && data.photoQueue.latestReadyId ? (
             <Card style={{ backgroundColor: colors.successSoft, borderColor: colors.success }}>
@@ -365,7 +365,7 @@ export default function FoodScreen() {
             <View accessible role="group" accessibilityLabel={calorieLabel} style={styles.calorieBlock}>
               <View style={styles.calorieLine}>
                 <View style={styles.calorieValue}>
-                  <AppText style={styles.calories}>{calorieDisplay.calories}</AppText>
+                  {notLogged ? <AppText style={styles.calories}>{calorieDisplay.calories}</AppText> : <AnimatedNumber style={styles.calories} value={nutrition.totals.caloriesKcal} format={amount => Math.round(amount).toLocaleString()} />}
                   <AppText style={[styles.calorieUnit, { color: colors.textMuted }]}>{target ? `of ${Math.round(target.caloriesKcal).toLocaleString()} kcal` : 'kcal · no target set'}</AppText>
                 </View>
                 {calorieDisplay.targetLine ? (
