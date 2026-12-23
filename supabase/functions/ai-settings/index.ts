@@ -1,4 +1,5 @@
 // @ts-nocheck
+import { allowsAi } from '../_shared/privacy.ts';
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { resolvePhotoProvider } from '../_shared/photo-provider.ts';
 
@@ -62,6 +63,9 @@ Deno.serve(async (request) => {
       return failure(requestId, 'AI_MANAGED_BY_APP', 'JIEN supplies the AI connection. A personal key is not needed.', false, 409);
     }
     if (action === 'save') {
+      if (!await allowsAi(userClient, userId)) {
+        return failure(requestId, 'AI_CONSENT_REQUIRED', 'Review privacy choices before connecting AI.', false, 403);
+      }
       if (envelope.data.acknowledgesBillingControl !== true || envelope.data.acknowledgesFreeTierDataUse !== true) {
         return failure(requestId, 'ACKNOWLEDGEMENT_REQUIRED', 'Review the Gemini billing and free-tier data notes first.', false, 400);
       }

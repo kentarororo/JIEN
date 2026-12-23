@@ -1,5 +1,6 @@
 export type AccountSyncSnapshot = {
   state: 'synced' | 'offline' | 'not_configured' | 'signed_out' | 'partial' | 'action_required' | 'account_conflict';
+  code?: string;
   profileRestored?: boolean;
   error?: string;
 };
@@ -26,6 +27,8 @@ export function resolveAccountEntry(
   }
 
   if (hasCompletedProfile) return { kind: 'app' };
+
+  if (sync.code === 'PRIVACY') return { kind: 'onboarding' };
 
   if (sync.state === 'offline') {
     return {

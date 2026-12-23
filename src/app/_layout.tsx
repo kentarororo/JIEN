@@ -1,3 +1,4 @@
+import { ConsentBoundary } from '@/components/consent';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Stack, useGlobalSearchParams, usePathname, useRouter } from 'expo-router';
 import { SQLiteProvider, useSQLiteContext } from '@/lib/db/database-context';
@@ -71,6 +72,8 @@ function AppNavigator() {
           ) : undefined,
         }}
       >
+        <Stack.Screen name="privacy" options={{ headerShown: false }} />
+        <Stack.Screen name="settings/privacy" options={{ title: 'Privacy', presentation: 'modal' }} />
         <Stack.Screen name="index" options={{ headerShown: false }} />
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen name="onboarding" options={{ headerShown: false }} />
@@ -128,10 +131,12 @@ function DatabaseRuntime() {
   return (
     <AppErrorBoundary scope="runtime" onError={recordError}>
       <WebSQLiteDatabaseLifecycle />
-      <WebCloudHydrationGate>
-        <AppRuntime />
-        <AppNavigator />
-      </WebCloudHydrationGate>
+      <ConsentBoundary>
+        <WebCloudHydrationGate>
+          <AppRuntime />
+          <AppNavigator />
+        </WebCloudHydrationGate>
+      </ConsentBoundary>
     </AppErrorBoundary>
   );
 }

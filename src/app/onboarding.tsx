@@ -1,3 +1,4 @@
+import { localAiAllowed } from '@/lib/db/consent';
 import { calculateStartingNutritionTarget } from '@/lib/nutrition/targets';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSQLiteContext } from '@/lib/db/database-context';
@@ -9,15 +10,14 @@ import {
   getUserProfile,
   getLatestBodyMeasurement,
   saveUserProfile,
-  syncPendingChanges,
   type FitnessGoal,
   type LoadUnit,
   type TrainingExperience,
 } from '@/lib/db';
 import { spacing, typography, useJienTheme } from '@/theme';
 
-const setupSteps = [0,1,2,3,5,7,8];
-const editSteps = [0,1,2,3,4,5,6,7,8];
+const setupSteps = [0,1,2,3,5,7];
+const editSteps = [0,1,2,3,4,5,6,7];
 const GOALS: Array<{ value: FitnessGoal; title: string; body: string }> = [
   { value: 'composition', title: 'Change my body composition', body: 'Build muscle, reduce fat, or both—without chasing maxes.' },
   { value: 'strength', title: 'Get sustainably stronger', body: 'Progress load and reps while keeping joint risk in view.' },
@@ -45,15 +45,11 @@ const DIET = [
 ] as const;
 
 export default function OnboardingScreen() {
-  const { edit, section, returnTo } = useLocalSearchParams<{
-    edit?: string;
-    section?: string;
-    returnTo?: string;
-  }>();
+  const { edit } = useLocalSearchParams<{ edit?: string }>();
   const db = useSQLiteContext();
   const router = useRouter();
   const { colors } = useJienTheme();
-  const [step, setStep] = useState(edit === '1' && section === 'ai-consent' ? 7 : 0);
+  const [step, setStep] = useState(0);
   const [goal, setGoal] = useState<FitnessGoal | null>(null);
   const [experience, setExperience] = useState<TrainingExperience | null>(null);
   const [heightCm, setHeightCm] = useState('');
@@ -64,7 +60,6 @@ export default function OnboardingScreen() {
   const [jointNotes, setJointNotes] = useState('');
   const [dietPattern, setDietPattern] = useState('');
   const [loadUnit, setLoadUnit] = useState<LoadUnit>('kg');
-  const [aiConsent, setAiConsent] = useState<boolean | null>(null);
   const [loading, setLoading] = useState(edit === '1');
   const [loadError, setLoadError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -83,7 +78,6 @@ export default function OnboardingScreen() {
         setJointNotes(profile.injuryFlags.join('\n'));
         setDietPattern(profile.typicalDietPattern);
         setLoadUnit(profile.preferredLoadUnit);
-        setAiConsent(profile.aiDataConsent);
       }
       if (measurement) {
         setHeightCm(String(measurement.heightCm));
@@ -112,9 +106,8 @@ export default function OnboardingScreen() {
     }
     if (step === 3) return equipment.length > 0;
     if (step === 5) return dietPattern.length > 0;
-    if (step === 7) return aiConsent != null;
     return true;
-  }, [aiConsent, bodyFatPercent, bodyWeightKg, dietPattern, equipment.length, experience, goal, heightCm, step]);
+  }, [bodyFatPercent, bodyWeightKg, dietPattern, equipment.length, experience, goal, heightCm, step]);
 
   const toggleEquipment = (value: string) => {
     setEquipment((current) => current.includes(value) ? current.filter((item) => item !== value) : [...current, value]);
@@ -122,10 +115,10 @@ export default function OnboardingScreen() {
 
   const steps = edit === '1' ? editSteps : setupSteps;
   const position = steps.indexOf(step);
-  const plan = step === 8 && goal && Number(bodyWeightKg) > 0 && edit !== '1'
+  const plan = step === 7 && goal && Number(bodyWeightKg) > 0 && edit !== '1'
     ? calculateStartingNutritionTarget({bodyWeightKg:Number(bodyWeightKg),goals:[goal]}) : null;
   const finish = async (destination: 'today' | 'meal' | 'session' = 'today') => {
-    if (!goal || !experience || !dietPattern || aiConsent == null) return;
+    if (!goal || !experience || !dietPattern) return;
     setSaving(true);
     setSaveError(null);
     try {
@@ -136,19 +129,14 @@ export default function OnboardingScreen() {
         injuryFlags: jointNotes.trim() ? [jointNotes.trim()] : [],
         typicalDietPattern: dietPattern,
         preferredLoadUnit: loadUnit,
-        aiDataConsent: aiConsent,
+        aiDataConsent: await localAiAllowed(db),
       }, {
         heightCm: Number(heightCm),
         bodyWeightKg: Number(bodyWeightKg),
         bodyFatPercent: bodyFatPercent.trim() ? Number(bodyFatPercent) : null,
         bodyFatIsEstimated: bodyFatPercent.trim() ? bodyFatIsEstimated : null,
       });
-      if (returnTo === 'meal-photo') {
-        await syncPendingChanges(db, { trigger: 'manual' }).catch(() => undefined);
-        router.back();
-      } else {
-        router.replace(destination === 'meal' ? '/meals/new' : destination === 'session' ? '/workouts/new' : '/(tabs)/today');
-      }
+      router.replace(destination === 'meal' ? '/meals/new' : destination === 'session' ? '/workouts/new' : '/(tabs)/today');
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : 'Please try again.';
       setSaveError(message);
@@ -169,7 +157,6 @@ export default function OnboardingScreen() {
     ['Anything your training should respect?', 'Optional. Note joints, injuries, or movements you currently avoid.'],
     ['Which description fits how you eat?', 'This choice adjusts food logging options for your routine.'],
     ['Which load unit feels natural?', 'You can still record either unit later.'],
-    ['May AI guidance use your recent context?', 'AI is optional. Manual tracking and progression work without it.'],
     ['Review your profile', 'Answers are stored on this device first and can be changed later.'],
   ] as const;
 
@@ -177,7 +164,7 @@ export default function OnboardingScreen() {
     <Screen key={step} contentContainerStyle={styles.screen} footer={(
       <View style={styles.navigation}>
         {step > 0 ? <Button label="Back" onPress={() => setStep(steps[position - 1]!)} variant="quiet" disabled={saving} /> : edit === '1' ? <Button label="Cancel" onPress={() => router.back()} variant="quiet" /> : <View />}
-        <Button variant={plan ? 'quiet' : 'primary'} label={step === 8 ? 'Finish setup' : 'Continue'} onPress={() => step === 8 ? void finish() : setStep(steps[position + 1]!)} disabled={!canContinue} busy={saving} />
+        <Button variant={plan ? 'quiet' : 'primary'} label={step === 7 ? 'Finish setup' : 'Continue'} onPress={() => step === 7 ? void finish() : setStep(steps[position + 1]!)} disabled={!canContinue} busy={saving} />
       </View>
     )}>
       <View style={styles.topline}>
@@ -216,17 +203,6 @@ export default function OnboardingScreen() {
         {step === 6 ? (
           <><ChoiceCard title="Kilograms" body="Use kg as the default display and entry unit." selected={loadUnit === 'kg'} onPress={() => setLoadUnit('kg')} /><ChoiceCard title="Pounds" body="Use lb as the default display and entry unit." selected={loadUnit === 'lb'} onPress={() => setLoadUnit('lb')} /></>
         ) : null}
-        {step === 7 ? (
-          <>
-            <Card>
-              <AppText style={styles.consentTitle}>What “allow” means</AppText>
-              <AppText style={{ color: colors.textMuted }}>When you actively use an AI feature, relevant profile fields and recent logs are sent through the secure server to generate a response. Manual tracking does not require AI, and you can turn access off later.</AppText>
-              <AppText style={styles.consentTitle}>Not medical advice. AI guidance can support reflection and planning. It does not diagnose, treat, or replace a qualified clinician.</AppText>
-            </Card>
-            <ChoiceCard title="Keep AI context off" body="Continue with all offline tracking features." selected={aiConsent === false} onPress={() => setAiConsent(false)} />
-            <ChoiceCard title="Allow contextual AI" body="Record explicit consent for future AI features." selected={aiConsent === true} onPress={() => setAiConsent(true)} />
-          </>
-        ) : null}
         {plan ? <>
           <Card style={{backgroundColor:colors.surfaceRaised}}>
             <AppText style={styles.consentTitle}>Daily starting estimates</AppText>
@@ -241,8 +217,7 @@ export default function OnboardingScreen() {
             <AppText>{jointNotes.trim() ? 'Review joint considerations before changing load.' : experience === 'beginner' ? 'Record one set to establish a baseline.' : 'Record your usual working sets to compare volume next week.'}</AppText>
             <Button variant="secondary" label="Log first set" onPress={() => void finish('session')} disabled={saving} />
           </Card>
-          <AppText style={{color: colors.textMuted}}>AI context {aiConsent ? 'allowed' : 'off'}. Answers are stored on this device first and can be changed later.</AppText>
-        </> : step === 8 ? (
+        </> : step === 7 ? (
           <Card>
             <Summary label="Goal" value={GOALS.find((item) => item.value === goal)?.title ?? '—'} />
             <Summary label="Experience" value={EXPERIENCE.find((item) => item.value === experience)?.title ?? '—'} />
@@ -251,7 +226,6 @@ export default function OnboardingScreen() {
             <Summary label="Joint notes" value={jointNotes.trim() || 'None added'} />
             <Summary label="Diet" value={DIET.find(([value]) => value === dietPattern)?.[1] ?? '—'} />
             <Summary label="Default load" value={loadUnit} />
-            <Summary label="AI context" value={aiConsent ? 'Allowed' : 'Off'} />
           </Card>
         ) : null}
       </View>

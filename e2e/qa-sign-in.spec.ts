@@ -36,6 +36,12 @@ test.beforeEach(async ({ context, page }) => {
       });
       return;
     }
+    if (url.pathname === '/rest/v1/rpc/save_privacy_choices') {
+      const receipt = request.postDataJSON();
+      expect(receipt).toMatchObject({ p_version: 1, p_sync: false, p_ai: false });
+      await route.fulfill({ headers: CORS, json: receipt.p_revision });
+      return;
+    }
     if (url.pathname.startsWith('/rest/v1/')) {
       await route.fulfill({ status: 200, headers: { ...CORS, 'Content-Range': '0-0/0' }, contentType: 'application/json', body: '[]' });
       return;
@@ -68,6 +74,11 @@ test('a tester signs in with email and password on the unlisted path', async ({ 
   await page.getByLabel('Password').fill(TESTER_PASSWORD);
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByLabel('Password')).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Privacy choices' })).toBeVisible();
+  await expect(page.getByRole('checkbox', { name: 'Sync health records' })).not.toBeChecked();
+  await expect(page.getByRole('checkbox', { name: 'Allow AI guidance' })).not.toBeChecked();
+  await page.getByRole('button', { name: 'Keep logs on this device' }).click();
   await expect(page).not.toHaveURL(/qa-sign-in/);
+  await expect(page.getByRole('heading', { name: 'What are you working toward?' })).toBeVisible();
   expect(errors).toEqual([]);
 });
