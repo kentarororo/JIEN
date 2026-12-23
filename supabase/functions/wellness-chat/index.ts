@@ -1,4 +1,5 @@
 // @ts-nocheck
+import { allowsAi } from '../_shared/privacy.ts';
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
 import {
@@ -79,7 +80,7 @@ Deno.serve(async (request) => {
     if (!profile) {
       return failure('PROFILE_REQUIRED', 'Complete onboarding before requesting AI guidance.', false, 409, requestId);
     }
-    if (!profile.ai_data_consent) {
+    if (!profile.ai_data_consent || !await allowsAi(userClient, userId)) {
       return failure('AI_CONSENT_REQUIRED', 'AI data consent is required before requesting guidance.', false, 403, requestId);
     }
     if (!profile.medical_disclaimer_acknowledged_at) {

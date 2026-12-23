@@ -361,7 +361,7 @@ export default function NewMealScreen() {
   useFocusEffect(useCallback(() => {
     if (!photoFlow.selection) return;
     let active = true;
-    void getMealPhotoAnalysisCapability().then((capability) => {
+    void getMealPhotoAnalysisCapability(db).then((capability) => {
       if (active) dispatchPhoto({ type: 'capability_resolved', capability });
     });
     return () => { active = false; };
@@ -892,7 +892,7 @@ export default function NewMealScreen() {
     dispatchPhoto({ type: 'analysis_started' });
     try {
       const context = photoFlow.description.trim();
-      const analysis = await analyzeMealPhoto(selection.base64, context, selection.mediaType);
+      const analysis = await analyzeMealPhoto(db, selection.base64, context, selection.mediaType);
       const drafts = analysis.items.map(toDraftFood);
       const merged = applyPhotoAnalysisDrafts(
         foods,
@@ -964,7 +964,7 @@ export default function NewMealScreen() {
   const refreshPhotoCapability = async () => {
     if (!photoFlow.selection || cameraBusy) return;
     dispatchPhoto({ type: 'capability_checking' });
-    const capability = await getMealPhotoAnalysisCapability();
+    const capability = await getMealPhotoAnalysisCapability(db);
     dispatchPhoto({ type: 'capability_resolved', capability });
   };
 
@@ -1379,10 +1379,7 @@ export default function NewMealScreen() {
                 {photoAccessStatus === 'consent_required' ? (
                   <Button
                     label="Review AI consent"
-                    onPress={() => router.push({
-                      pathname: '/onboarding',
-                      params: { edit: '1', section: 'ai-consent', returnTo: 'meal-photo' },
-                    })}
+                    onPress={() => router.push('/settings/privacy')}
                     variant="secondary"
                     disabled={cameraBusy}
                   />

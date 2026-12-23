@@ -1,3 +1,4 @@
+import { localAiAllowed } from './consent';
 import * as Crypto from 'expo-crypto';
 import * as Network from 'expo-network';
 import type { SQLiteDatabase } from 'expo-sqlite';
@@ -92,8 +93,8 @@ async function assertAiReady(db: SQLiteDatabase): Promise<void> {
     `SELECT ai_data_consent, medical_disclaimer_acknowledged_at
      FROM user_profile WHERE id = 'current'`,
   );
-  if (!profile?.ai_data_consent) {
-    throw new Error('Turn on AI data consent in your profile before requesting guidance.');
+  if (!profile?.ai_data_consent || !await localAiAllowed(db)) {
+    throw new Error('Review privacy choices in Settings before requesting guidance.');
   }
   if (!profile.medical_disclaimer_acknowledged_at) {
     throw new Error('Acknowledge the health guidance notice before using AI.');
@@ -243,7 +244,7 @@ async function deliverPendingRequest(
       assistantSequence: request.assistantSequence,
       mode: request.mode,
       planBrief: request.planBrief,
-    });
+    }, 25_000, undefined, db);
     let response;
     try {
       response = parseWellnessChatResponse(envelope.data, {

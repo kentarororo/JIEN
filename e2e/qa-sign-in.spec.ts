@@ -68,6 +68,8 @@ test('a tester signs in with email and password on the unlisted path', async ({ 
   await page.getByLabel('Password').fill(TESTER_PASSWORD);
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByLabel('Password')).toHaveCount(0);
-  await expect(page).not.toHaveURL(/qa-sign-in/);
+  await expect(page.getByRole('heading', { name: 'Privacy choices' })).toBeVisible();
+  await expect(page.getByRole('checkbox', { name: 'Sync health records' })).not.toBeChecked();
+  await expect(page.getByRole('checkbox', { name: 'Allow AI guidance' })).not.toBeChecked();
   expect(errors).toEqual([]);
 });

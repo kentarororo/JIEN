@@ -1,3 +1,6 @@
+import type { SQLiteDatabase } from 'expo-sqlite';
+import { permitsSync } from '../consent';
+import { readDecision, reconcileDecision } from './consent';
 import 'react-native-url-polyfill/auto';
 
 import { createClient, processLock, type SupabaseClient } from '@supabase/supabase-js';
@@ -77,6 +80,7 @@ export async function invokeEdgeFunctionEnvelope<T>(
   data: Record<string, unknown>,
   timeoutMs = 25_000,
   messages: EdgeFunctionMessages = DEFAULT_EDGE_FUNCTION_MESSAGES,
+  db?: SQLiteDatabase,
 ): Promise<{ data: T; requestId: string }> {
   const url = process.env.EXPO_PUBLIC_SUPABASE_URL;
   const publishableKey = process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
@@ -89,6 +93,15 @@ export async function invokeEdgeFunctionEnvelope<T>(
   const { data: sessionData, error: sessionError } = await getSupabaseClient().auth.getSession();
   if (sessionError || !sessionData.session) {
     throw new EdgeFunctionError(messages.authRequired, 'AUTH_REQUIRED');
+  }
+
+  if (name === 'wellness-chat' || name === 'analyze-food-photo' || (name === 'ai-settings' && data.action === 'save')) {
+    const current = db && await readDecision(db, sessionData.session.user.id);
+    const decision = db && current && permitsSync(current) && current.ai && await reconcileDecision(db, getSupabaseClient(), sessionData.session.user.id)
+      .catch(() => { throw new EdgeFunctionError('AI needs a connection. Try again.', 'NETWORK_REQUIRED', true); });
+    if (!decision || !permitsSync(decision) || !decision.ai || decision.revision !== current?.revision) {
+      throw new EdgeFunctionError('Review privacy choices in Settings before using AI.', 'AI_CONSENT_REQUIRED');
+    }
   }
 
   const controller = new AbortController();

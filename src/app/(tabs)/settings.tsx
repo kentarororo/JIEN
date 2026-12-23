@@ -1,3 +1,5 @@
+import { choiceStatus } from '@/lib/consent';
+import { readDecision } from '@/lib/db/consent';
 import { ScreenSkeleton } from '@/components/motion';
 import { useRouter } from 'expo-router';
 import { useSQLiteContext } from '@/lib/db/database-context';
@@ -19,6 +21,7 @@ async function loadSettings(db: ReturnType<typeof useSQLiteContext>) {
   const [sync, syncHealth, diagnostics, notifications, account, profile] = await Promise.all([getSyncStatus(db), getAccountSyncHealth(db), getRuntimeDiagnostics(db), listNotificationPreferences(db), getAccountState(), getUserProfile(db)]);
   return {
     sync,
+    privacy: await readDecision(db, account.user?.id ?? ''),
     syncHealth,
     diagnostics,
     account,
@@ -270,6 +273,10 @@ export default function SettingsScreen() {
           <ListRow title="AI connection" icon="sparkles-outline" subtitle="Meal photos and wellness replies" chevron onPress={() => router.push('/settings/ai' as never)} />
         </ListGroup>
 
+        <ListGroup header="Privacy">
+          <ListRow title="Privacy choices" subtitle={choiceStatus(data?.privacy ?? null)} chevron onPress={() => router.push('/settings/privacy')} />
+          <ListRow title="Privacy notice" chevron onPress={() => router.push('/privacy')} />
+        </ListGroup>
         <ListGroup header="Health guidance" footer="Not medical advice. AI guidance can support reflection and planning. It does not diagnose, treat, or replace a qualified clinician.">
           <ListRow title="Open wellness" chevron onPress={() => router.push('/wellness' as never)} />
         </ListGroup>
@@ -325,10 +332,10 @@ export default function SettingsScreen() {
                 : data?.account.configured ? 'Local logging remains available.' : 'Add the public URL and publishable key in your environment.'}
             value={syncHealthLabel(data)}
           />
-          {data?.syncHealth?.safeMessage ? <ListRow tone="warning" title="Sync needs attention" subtitle={`${data.syncHealth.safeMessage} Queued records remain on this device.`} /> : null}
+          {data?.syncHealth?.safeMessage && data.syncHealth.code !== 'PRIVACY' ? <ListRow tone="warning" title="Sync needs attention" subtitle={`${data.syncHealth.safeMessage} Queued records remain on this device.`} /> : null}
           <ListRow
             title={`${data?.sync.pendingCount ?? 0} queued`}
-            subtitle={data?.sync.actionRequiredCount ? `${data.sync.actionRequiredCount} need attention. Sync now retries them after you sign in or update the app.` : data?.sync.failedCount ? `${data.sync.failedCount} waiting for an automatic retry` : 'No records are waiting for upload.'}
+            subtitle={!data?.privacy?.sync ? 'Changes stay here until you allow sync.' : data?.sync.actionRequiredCount ? `${data.sync.actionRequiredCount} need attention. Sync now retries them after you sign in or update the app.` : data?.sync.failedCount ? `${data.sync.failedCount} waiting for an automatic retry` : data?.sync.pendingCount ? 'Saved locally until uploaded.' : 'No records are waiting for upload.'}
           />
           <ListRow title="Sync now" tone="accent" busy={busy === 'sync'} onPress={() => void performSync()} />
           {data?.account.user
@@ -437,6 +444,8 @@ const styles = StyleSheet.create({
 function syncHealthLabel(data: Awaited<ReturnType<typeof loadSettings>> | null): string {
   if (!data?.account.configured) return 'Local only';
   if (!data.account.user) return 'Not signed in';
+  if (data.privacy?.pending) return 'Update pending';
+  if (!data.privacy?.sync) return 'Sync off';
   if (data.sync.actionRequiredCount > 0 || data.syncHealth?.state === 'action_required') return 'Needs attention';
   if (data.syncHealth?.state === 'partial') return 'Retry scheduled';
   if (data.sync.pendingCount > 0) {

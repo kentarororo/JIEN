@@ -1,3 +1,4 @@
+import { PrivacyNotice } from './privacy-notice';
 import type { Session, SupabaseClient } from '@supabase/supabase-js';
 import { useEffect, useState, type PropsWithChildren } from 'react';
 import { ActivityIndicator, Image, ScrollView, useWindowDimensions, Platform, Pressable, StyleSheet, Text, TextInput, useColorScheme, View } from 'react-native';
@@ -91,7 +92,16 @@ function WebAccountPanel({ state, onRetry }: { state: Exclude<GateState, { kind:
     finally { setBusy(false); }
   };
 
+  const [notice, showNotice] = useState(() => typeof window !== 'undefined' && window.location.pathname === '/privacy');
   const wide = useWindowDimensions().width >= 800;
+  if (notice) return <PrivacyNotice close={() => {
+    if (window.location.pathname === '/privacy') window.history.replaceState(null, '', '/');
+    showNotice(false);
+  }} />;
+  const privacyLink = <Pressable accessibilityRole="button" onPress={() => showNotice(true)}
+    style={({ pressed }) => [styles.button, pressed && styles.pressed]}>
+    <Text style={[styles.buttonLabel, { color: colors.accent }]}>Privacy notice</Text>
+  </Pressable>;
   if (state.kind === 'signed_out' && !qaEntry) {
     return (
       <ScrollView style={{backgroundColor: colors.canvas}} contentContainerStyle={styles.landing}>
@@ -108,7 +118,8 @@ function WebAccountPanel({ state, onRetry }: { state: Exclude<GateState, { kind:
                 style={({pressed}) => [styles.button,{backgroundColor:colors.accent},pressed && styles.pressed]}>
                 {busy ? <ActivityIndicator color={colors.textOnAccent}/> : <Text style={[styles.buttonLabel,{color: colors.textOnAccent}]}>Continue with Google</Text>}
               </Pressable>
-              <Text style={[styles.note,{color: colors.textMuted}]}>Create an account or sign in.</Text>
+              <Text style={[styles.note,{color: colors.textMuted}]}>Create an account or sign in. Sync and AI are optional.</Text>
+              {privacyLink}
               {error ? <Text accessibilityRole="alert" style={[styles.error,{color: colors.danger}]}>{error}</Text> : null}
             </View>
           </View>
@@ -133,9 +144,10 @@ function WebAccountPanel({ state, onRetry }: { state: Exclude<GateState, { kind:
             ? 'Reconnect to verify this browser’s account.'
             : qaEntry
               ? 'Tester sign-in. Use the account Ken set up for you.'
-              : 'The web tester stores one account-scoped local database and syncs it after Google sign-in.'}
+              : 'Sign in to open your local records. Choose whether to sync them.'}
         </Text>
         {error ? <Text accessibilityRole="alert" style={[styles.error, { color: colors.danger }]}>{error}</Text> : null}
+        {!loading ? privacyLink : null}
         {!loading && !offline && qaEntry ? <QaPasswordSignIn /> : null}
         {!loading && !offline && !qaEntry ? (
           <Pressable accessibilityRole="button" disabled={busy} onPress={() => void signIn()} style={({ pressed }) => [styles.button, { backgroundColor: colors.accent }, pressed && styles.pressed]}>

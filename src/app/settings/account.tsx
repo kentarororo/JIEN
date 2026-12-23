@@ -13,7 +13,7 @@ export default function AccountScreen() {
     if (result.state === 'account_conflict') {
       throw new Error('This device is linked to another JIEN account. Sign in with the original account; local records are never merged automatically.');
     }
-    if (result.state === 'partial' || result.state === 'action_required') {
+    if (result.state === 'partial' || (result.state === 'action_required' && result.code !== 'PRIVACY')) {
       throw new Error(result.error);
     }
     router.back();
