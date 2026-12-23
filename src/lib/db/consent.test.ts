@@ -106,3 +106,40 @@ test('direct queue and AI entry points fail closed before any fetch, even with a
   }
   assert.equal(fetch.mock.callCount(), 0);
 });
+
+test('a delayed success cannot replace a newer offline withdrawal', async () => {
+  const db = database();
+  const grant = await saveDecision(db, owner, true, true);
+  let resolve!: () => void;
+  const started = new Promise<void>(ready => { resolve = ready; });
+  let finish!: () => void;
+  const delayed = new Promise<void>(ready => { finish = ready; });
+  const client = { rpc: () => ({ abortSignal: async () => {
+    resolve();
+    await delayed;
+    return { data: grant.revision };
+  } }) } as unknown as SupabaseClient;
+  const request = reconcileDecision(db, client, owner);
+  await started;
+  const withdrawal = await saveDecision(db, owner, false, false);
+  finish();
+  assert.equal(await request, null);
+  assert.deepEqual(await readDecision(db, owner), withdrawal);
+  assert.equal(await localAiAllowed(db), false);
+});
+
+test('withdrawal reconciles even if a previous grant reached the account but its receipt was lost', async () => {
+  const db = database();
+  const remote = server();
+  const grant = await saveDecision(db, owner, true, true);
+  await remote.rpc('save_privacy_choices', {
+    p_previous: null, p_revision: grant.revision, p_version: grant.version, p_sync: true, p_ai: true, p_decided_at: grant.time,
+  }).abortSignal(new AbortController().signal);
+  assert.equal(await allowsAi(remote, owner), true);
+  await saveDecision(db, owner, false, false);
+  const result = await reconcileDecision(db, remote, owner);
+  assert.equal(result?.pending, false);
+  assert.equal(result?.conflict, false);
+  assert.equal(await allowsAi(remote, owner), false);
+  assert.equal(permitsSync(result), false);
+});

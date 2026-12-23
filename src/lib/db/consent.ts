@@ -57,14 +57,17 @@ export async function reconcileDecision(db: SQLiteDatabase, client: SupabaseClie
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 8000);
   try {
-    if (choice.pending) {
+    const submit = async (previous: string | null) => {
       const { data, error } = await client.rpc('save_privacy_choices', {
-        p_user: owner, p_previous: choice.previous, p_revision: choice.revision,
+        p_user: owner, p_previous: previous, p_revision: choice.revision,
         p_version: choice.version, p_sync: choice.sync, p_ai: choice.ai, p_decided_at: choice.time,
       }).abortSignal(controller.signal);
       if (error) throw error;
-      if (data === choice.revision) return replaceIfCurrent(db, { ...choice, pending: false });
-      if (data !== null) throw new Error('Invalid privacy receipt');
+      if (data !== null && data !== choice.revision) throw new Error('Invalid privacy receipt');
+      return data === choice.revision;
+    };
+    if (choice.pending) {
+      if (await submit(choice.previous)) return replaceIfCurrent(db, { ...choice, pending: false });
     } else if (!choice.sync) return choice;
 
     const { data, error } = await client.from('privacy_choices')
@@ -74,6 +77,14 @@ export async function reconcileDecision(db: SQLiteDatabase, client: SupabaseClie
     if (data?.revision === choice.revision && data.notice_version === NOTICE_VERSION
       && data.sync_allowed === choice.sync && data.ai_allowed === choice.ai) {
       return choice.pending ? replaceIfCurrent(db, { ...choice, pending: false }) : readDecision(db, owner);
+    }
+    // A grant may have reached the account even if its response was lost.
+    // Retry a withdrawal once only when it cannot expand either permission.
+    if (choice.pending && !choice.ai && data?.notice_version === NOTICE_VERSION
+      && (!choice.sync || data.sync_allowed === true)
+      && (await readDecision(db, owner))?.revision === choice.revision
+      && await submit(data.revision)) {
+      return replaceIfCurrent(db, { ...choice, pending: false });
     }
     return replaceIfCurrent(db, {
       ...choice, previous: data?.revision ?? null, conflict: true, pending: false, sync: false, ai: false,
