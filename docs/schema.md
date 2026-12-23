@@ -564,3 +564,18 @@ the same transaction that commits the SQLite rows.
 4. Use user-scoped composite foreign keys for new owned relationships.
 5. Preserve soft-delete tombstones and the dual timestamp convention.
 6. Never store API keys, OAuth refresh tokens, or Supabase service credentials here.
+
+### `privacy_choices` (proposed, #314)
+
+One current decision per Auth user, removed by account deletion. The primary key
+`user_id` references Auth directly. `revision` is a client UUID for idempotent
+retries. `notice_version`, `sync_allowed`, `ai_allowed` and `decided_at` record
+the displayed version, choices and device time. `updated_at` is server time.
+This control record is separate from profile sync and contains no logs.
+Authenticated clients can read their row and call `save_privacy_choices` with
+the previous revision. Stale writes cannot restore withdrawn permission.
+The client stores a pending receipt in SQLite app_settings until acknowledged.
+Additional restrictive policies on authenticated inserts and updates require
+current storage consent, plus AI permission for chat rows. The RPC also mirrors AI permission and its time to users for the legacy chat policy. Existing owner checks
+still apply. Legacy profile flags alone never authorize processing. Coordinate
+version changes across policies, client, Edge Functions and notice.
