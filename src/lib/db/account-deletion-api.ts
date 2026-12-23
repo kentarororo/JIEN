@@ -27,12 +27,13 @@ export function parseAccountDeletionResponse(value: unknown): AccountDeletionRes
   return { deleted: true };
 }
 
-export async function deleteCloudAccount(): Promise<{ requestId: string }> {
+export async function deleteCloudAccount(expectedUserId: string): Promise<{ requestId: string }> {
   const result = await invokeEdgeFunctionEnvelope<unknown>(
     'delete-account',
     { confirmation: 'DELETE' },
     25_000,
     ACCOUNT_DELETION_MESSAGES,
+    expectedUserId,
   );
   parseAccountDeletionResponse(result.data);
   return { requestId: result.requestId };
