@@ -30,22 +30,41 @@ worker's background offline downloads.
 | Before 4 | 299 | 4079 | 4331 |
 | Before 5 | 220 | 3985 | 4146 |
 | **Before median** | **241** | **3985** | **4146** |
-| After 1 | 233 | 3423 | 3541 |
-| After 2 | 189 | 2808 | 3097 |
-| After 3 | 188 | 3441 | 3668 |
-| After 4 | 337 | 3326 | 3568 |
-| After 5 | 232 | 3091 | 3317 |
-| **After median** | **232** | **3326** | **3541** |
+| After 1 | 340 | 3493 | 3647 |
+| After 2 | 689 | 5684 | 6239 |
+| After 3 | 273 | 5466 | 6278 |
+| After 4 | 275 | 4112 | 4902 |
+| After 5 | 350 | 3444 | 3677 |
+| **After median** | **340** | **4112** | **4902** |
 
-Median LCP improved by 659 ms. **The 2500 ms target remains open** on
-this profile. All five runs within each build had the same JS sizes.
+The sequential runs above were separated by builds and testing. LCP varied
+by over two seconds on the final export. To check sensitivity to host load,
+the second comparison below uses the same two exports in one browser,
+with a new context per navigation and no parallel build or test job.
+Run a second copy of the gzip server in the baseline checkout with
+`JIEN_E2E_PORT=4174` and add `--compare` to the measurement command.
+Odd rounds start with the baseline. Even rounds reverse the order.
+
+| Round | Before FCP / LCP / button (ms) | After FCP / LCP / button (ms) |
+| --- | ---: | ---: |
+| 1 | 290 / 5169 / 5282 | 228 / 4153 / 4287 |
+| 2 | 236 / 5341 / 5864 | 260 / 5037 / 5747 |
+| 3 | 470 / 3596 / 3869 | 230 / 3512 / 3784 |
+| 4 | 343 / 4766 / 4926 | 320 / 4537 / 5089 |
+| 5 | 241 / 4162 / 4306 | 232 / 5013 / 5169 |
+| **Median** | 290 / 4766 / 4926 | 232 / 4537 / 5089 |
+
+**The 2500 ms LCP target remains open.** Four of five paired LCP runs improved,
+but the median button time increased 163 ms. The JS savings are repeatable.
+The timing results are sensitive to machine load and should be verified
+on hardware. All runs within each export had identical JS sizes.
 
 | Bytes | Before | After |
 | --- | ---: | ---: |
-| Initial page JS | 2,616,580 | 2,096,326 |
-| Initial page JS, gzip | 694,711 | 554,355 |
-| All precached JS, decoded | 2,723,605 | 2,726,465 |
-| All precached files, decoded | 4,314,817 | 4,318,685 |
+| Initial page JS | 2,616,580 | 2,096,353 |
+| Initial page JS, gzip | 694,711 | 554,383 |
+| All precached JS, decoded | 2,723,605 | 2,726,492 |
+| All precached files, decoded | 4,314,817 | 4,318,787 |
 
 ## What moved
 
