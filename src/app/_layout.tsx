@@ -131,7 +131,10 @@ export default function RootLayout() {
   const [webUrlReady, setWebUrlReady] = useState(Platform.OS !== 'web');
 
   useEffect(() => {
-    if (Platform.OS === 'web') setWebUrlReady(true);
+    if (Platform.OS === 'web') {
+      document.body.removeAttribute('data-jien-boot');
+      setWebUrlReady(true);
+    }
   }, []);
 
   useEffect(() => {
@@ -139,7 +142,7 @@ export default function RootLayout() {
   }, []);
 
   if (!webUrlReady) {
-    return <View nativeID="jien-boot" style={styles.boot}><ActivityIndicator color={themes.light.colors.accent} /></View>;
+    return <View style={styles.boot}><ActivityIndicator color={themes.light.colors.accent} /></View>;
   }
 
   let callbackRequest: OAuthCallbackRequest | null = null;
