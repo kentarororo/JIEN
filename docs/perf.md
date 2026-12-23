@@ -88,3 +88,19 @@ screen and check the icon, splash, safe areas and absence of browser
 controls. After worker activation, repeat in airplane mode signed out
 and with an existing synthetic local account. Browser automation alone
 cannot verify the OS install sheet or installed display mode.
+
+## Automated installation and offline coverage
+
+`e2e/offline-pwa.spec.ts` checks manifest fields, icon responses and dimensions,
+Apple metadata and active service worker control. Chromium also checks its
+installability errors and app manifest via CDP. The signed-out test drops
+connections to a dedicated local origin, reloads the welcome page and
+checks an uncached probe fails until the origin reconnects. This keeps the
+browser's online flag independent of actual server reachability.
+
+Existing Chromium tests use a synthetic account to verify food and workout
+records after a disconnected reload and a new tab, worker updates and
+OAuth callback bypass. Playwright WebKit cannot intercept the synthetic
+restore reliably with a controlling worker, so the signed-in test remains
+a Chromium check. The local run used bundled Chromium in place of Edge
+and WebKit 26.5 on Linux.
