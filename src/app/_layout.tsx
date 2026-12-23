@@ -139,7 +139,7 @@ export default function RootLayout() {
   }, []);
 
   if (!webUrlReady) {
-    return <View style={styles.boot}><ActivityIndicator color={themes.light.colors.accent} /></View>;
+    return <View nativeID="jien-boot" style={styles.boot}><ActivityIndicator color={themes.light.colors.accent} /></View>;
   }
 
   let callbackRequest: OAuthCallbackRequest | null = null;

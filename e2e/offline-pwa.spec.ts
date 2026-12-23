@@ -209,3 +209,23 @@ test('AC3: a new deploy shows Update ready and Refresh activates it', async ({ c
   }
   expect(errors).toEqual([]);
 });
+
+test('AC1/AC4: a signed-out visitor can reopen the welcome screen offline and reconnect', async ({ context, page }) => {
+  const errors = collectPageErrors(page);
+  await page.goto('/');
+  const signIn = page.getByText('Continue with Google', { exact: true });
+  await expect(signIn).toBeVisible();
+  await waitForControllingWorker(page);
+  await context.setOffline(true);
+  try {
+    const response = await page.reload();
+    expect(response?.fromServiceWorker()).toBe(true);
+    // Some browser builds keep navigator.onLine true on a worker-backed reload.
+    const online = await page.evaluate(() => navigator.onLine);
+    await expect(page.getByText(online ? 'Continue with Google' : 'Connect to continue', { exact: true })).toBeVisible();
+  } finally {
+    await context.setOffline(false);
+  }
+  await expect(signIn).toBeVisible();
+  expect(errors).toEqual([]);
+});
