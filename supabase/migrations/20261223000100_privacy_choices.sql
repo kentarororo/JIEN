@@ -43,6 +43,11 @@ begin
       revision = excluded.revision, notice_version = excluded.notice_version,
       sync_allowed = excluded.sync_allowed, ai_allowed = excluded.ai_allowed,
       decided_at = excluded.decided_at, updated_at = now();
+  -- Maintain the existing chat policy mirror without rewriting health fields
+  -- or advancing the profile's client-side conflict clock.
+  update public.users set ai_data_consent = p_ai,
+    ai_data_consented_at = case when p_ai then p_decided_at else null end
+    where id = p_user;
   return p_revision;
 end;
 $$;

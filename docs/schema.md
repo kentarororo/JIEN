@@ -576,6 +576,6 @@ Authenticated clients can read their row and call `save_privacy_choices` with
 the previous revision. Stale writes cannot restore withdrawn permission.
 The client stores a pending receipt in SQLite app_settings until acknowledged.
 Additional restrictive policies on authenticated inserts and updates require
-current storage consent, plus AI permission for chat rows. Existing owner checks
+current storage consent, plus AI permission for chat rows. The RPC also mirrors AI permission and its time to users for the legacy chat policy. Existing owner checks
 still apply. Legacy profile flags alone never authorize processing. Coordinate
 version changes across policies, client, Edge Functions and notice.
