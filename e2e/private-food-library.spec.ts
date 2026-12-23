@@ -1,16 +1,19 @@
 import { expect, test } from '@playwright/test';
 import { completeOnboarding, expectNoHorizontalOverflow, prepareIsolatedJienContext } from './helpers';
 
-test('cardio is a main training action in both views; private branded foods persist and resolve barcodes offline', async ({ context, page }, testInfo) => {
+test('cardio is reachable from Overview and via Overview from History; private branded foods persist and resolve barcodes offline', async ({ context, page }, testInfo) => {
   await prepareIsolatedJienContext(context, page);
   await completeOnboarding(page);
   await page.getByRole('tab', { name: 'Train', exact: true }).click();
-  const cardio = page.getByRole('button', { name: 'Log cardio', exact: true });
+  const actions = page.getByLabel('Log training', { exact: true });
+  const cardio = actions.getByRole('button', { name: 'Log cardio', exact: true });
+  const workout = actions.getByRole('button', { name: 'Log workout', exact: true });
+  await expect(workout).toBeInViewport();
   await expect(cardio).toBeInViewport();
-  const workout = page.getByRole('button', { name: 'Log workout', exact: true }).first();
-  const cardioBox = await cardio.boundingBox(); const workoutBox = await workout.boundingBox();
-  expect(cardioBox!.y).toBeCloseTo(workoutBox!.y, 0);
+  expect((await cardio.boundingBox())!.y).toBeGreaterThan((await workout.boundingBox())!.y);
   await page.getByRole('button', { name: 'History', exact: true }).click();
+  await expect(actions).toBeHidden();
+  await page.getByRole('button', { name: 'Overview', exact: true }).click();
   await expect(cardio).toBeInViewport();
   await expectNoHorizontalOverflow(page);
   await page.screenshot({ path: testInfo.outputPath('training-main-actions.png') });
