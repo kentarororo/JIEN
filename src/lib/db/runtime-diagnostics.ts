@@ -70,9 +70,21 @@ export async function recordRuntimeDiagnostic(
   cause: unknown,
   occurredAt = new Date().toISOString(),
 ): Promise<RuntimeDiagnostics> {
+  return recordDiagnosticCode(db, classifyRuntimeDiagnostic(cause), occurredAt);
+}
+
+const listeners = new Set<() => void>();
+
+export function subscribeDiagnostics(listener: () => void) {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+}
+
+export async function recordDiagnosticCode(db: SQLiteDatabase, code: RuntimeDiagnosticCode, occurredAt: string) {
   const previous = await getRuntimeDiagnostics(db);
-  const next = buildRuntimeDiagnostics(previous, classifyRuntimeDiagnostic(cause), occurredAt);
+  const next = buildRuntimeDiagnostics(previous, code, occurredAt);
   await setSetting(db, RUNTIME_DIAGNOSTICS_KEY, JSON.stringify(next));
+  listeners.forEach(listener => listener());
   return next;
 }
 

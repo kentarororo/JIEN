@@ -157,8 +157,8 @@ test('Settings separates general preferences, reminders, and local data controls
   assert.match(settings, /Permanently delete account/);
   assert.match(settings, /deleteCloudAccount\(\)[\s\S]*finishAccountDeletionOnDevice\(db, userId\)/);
   assert.match(rootLayout, /<AppErrorBoundary scope="startup">/);
-  assert.match(rootLayout, /<AppErrorBoundary scope="runtime" onError=\{recordError\}>/);
-  assert.match(rootLayout, /recordRuntimeDiagnostic\(db, error\)/);
+  assert.match(rootLayout, /<AppErrorBoundary scope="runtime">/);
+  assert.match(rootLayout, /recordDiagnosticCode\(db, report.code, time\)/);
   assert.match(appErrorBoundary, /Recovery code: \{code\}/);
   assert.match(runtimeDiagnostics, /RUNTIME_DIAGNOSTICS_KEY = 'runtime_diagnostics_v1'/);
   assert.doesNotMatch(runtimeDiagnostics, /componentStack|pathname|userId|email/);
