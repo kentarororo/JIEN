@@ -17,6 +17,9 @@ test('failure and drop work survives save and plans start with fresh effort', as
     await loads.nth(index).fill('20');
     await reps.nth(index).fill('10');
   }
+  await page.getByRole('button', { name: 'Set 1 type and details', exact: true }).first().click();
+  await page.getByRole('button', { name: 'Set 2 type and details', exact: true }).first().click();
+  await page.getByRole('button', { name: 'Set 3 type and details', exact: true }).first().click();
   await page.getByRole('radio', { name: 'Failure', exact: true }).nth(0).click();
   await page.getByRole('radio', { name: 'Drop', exact: true }).nth(1).click();
   await page.getByRole('radio', { name: 'Warm-up', exact: true }).nth(2).click();
@@ -32,6 +35,8 @@ test('failure and drop work survives save and plans start with fresh effort', as
   await expect(page.getByText('400', { exact: true })).toBeVisible();
   const completedUrl = page.url();
   await page.getByRole('button', { name: 'Log from these values', exact: true }).click();
+  await page.getByRole('button', { name: 'Set 1 type and details', exact: true }).first().click();
+  await page.getByRole('button', { name: 'Set 2 type and details', exact: true }).first().click();
   await expect(page.getByRole('radio', { name: 'Working', exact: true }).first()).toHaveAttribute('aria-checked', 'true');
   await expect(page.getByRole('radio', { name: 'Drop', exact: true }).nth(1)).toHaveAttribute('aria-checked', 'true');
   await expect(page.getByRole('textbox', { name: 'RPE', exact: true }).first()).toHaveValue('');
@@ -47,6 +52,7 @@ test('failure and drop work survives save and plans start with fresh effort', as
   await page.reload();
   await expect(page.getByText(/Completed reps count toward your training/)).toBeVisible();
   await page.getByRole('button', { name: 'Start workout', exact: true }).click();
+  await page.getByRole('button', { name: 'Set 1 type and details', exact: true }).first().click();
   await expect(page.getByRole('textbox', { name: 'RPE', exact: true }).first()).toHaveValue('');
   await expect(page.getByRole('radio', { name: 'Working', exact: true }).first()).toHaveAttribute('aria-checked', 'true');
   await expect(page.getByRole('button', { name: 'Undo completed set', exact: true })).toHaveCount(0);
@@ -160,9 +166,11 @@ test('active workout restores performed state, set kind, and rest timer after in
   await page.getByRole('button', { name: /Log workout/ }).first().click();
   await page.getByLabel('Find exercise for exercise 1').fill('Goblet Squat');
   await page.getByRole('button', { name: /^Goblet Squat .*Choose$/ }).click();
+  await page.getByRole('button', { name: 'Workout options', exact: true }).click();
   await page.getByRole('button', { name: '1 min', exact: true }).click();
   await page.getByRole('textbox', { name: 'Load (kg)', exact: true }).first().fill('20');
   await page.getByRole('textbox', { name: 'Reps', exact: true }).first().fill('10');
+  await page.getByRole('button', { name: 'Set 1 type and details', exact: true }).first().click();
   await page.getByRole('radio', { name: 'Warm-up', exact: true }).first().click();
   await page.getByRole('button', { name: 'Mark set complete', exact: true }).first().click();
   await expect(page.getByRole('button', { name: 'Stop', exact: true })).toBeVisible();
@@ -172,6 +180,8 @@ test('active workout restores performed state, set kind, and rest timer after in
   await expect(page.getByText('Unfinished workout restored', { exact: true })).toBeVisible();
   await expect(page.getByRole('textbox', { name: 'Load (kg)', exact: true }).first()).toHaveValue('20');
   await expect(page.getByRole('textbox', { name: 'Reps', exact: true }).first()).toHaveValue('10');
+  await page.getByRole('button', { name: 'Workout options', exact: true }).click();
+  await page.getByRole('button', { name: 'Set 1 type and details', exact: true }).first().click();
   await expect(page.getByRole('textbox', { name: 'RPE', exact: true }).first()).toHaveValue('');
   await expect(page.getByRole('radio', { name: 'Warm-up', exact: true }).first()).toHaveAttribute('aria-checked', 'true');
   await expect(page.getByRole('button', { name: 'Undo completed set', exact: true }).first()).toBeVisible();
