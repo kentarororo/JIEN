@@ -1,12 +1,19 @@
+import Constants from 'expo-constants';
+import { attachRecorder, deliver, setScreen } from '@/lib/monitoring';
+import { provider } from '@/lib/monitoring/config';
+import { observeErrors } from '@/lib/monitoring/global';
+import { getAccountState } from '@/lib/auth';
+import { readDecision } from '@/lib/db/consent';
+import { recordDiagnosticCode } from '@/lib/db/runtime-diagnostics';
 import { ConsentBoundary } from '@/components/consent';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Stack, useGlobalSearchParams, usePathname, useRouter } from 'expo-router';
 import { SQLiteProvider, useSQLiteContext } from '@/lib/db/database-context';
 import { StatusBar } from 'expo-status-bar';
-import { useCallback, useEffect, useState } from 'react';
+import { useLayoutEffect, useEffect, useState } from 'react';
 import { ActivityIndicator, Platform, Pressable, StyleSheet, View } from 'react-native';
 
-import { AppErrorBoundary } from '@/components/app-error-boundary';
+import { AppErrorBoundary, RenderProbe, RouteBoundary, useRecoveryNavigation } from '@/components/app-error-boundary';
 import { AppRuntime } from '@/components/app-runtime';
 import { GlobalTabBar } from '@/components/global-tab-bar';
 import { WebScreenTransition } from '@/components/motion';
@@ -26,7 +33,7 @@ import {
   parseWebOAuthCallbackUrl,
   type OAuthCallbackRequest,
 } from '@/lib/auth/oauth';
-import { migrateDatabase, recordRuntimeDiagnostic } from '@/lib/db';
+import { migrateDatabase } from '@/lib/db';
 import { configureNotificationHandling } from '@/lib/notifications';
 import { registerOfflineAppShell } from '@/lib/pwa';
 import { syncWebChrome } from '@/lib/ui/app-shell';
@@ -35,6 +42,7 @@ import { JienThemeProvider, themes, useJienTheme } from '@/theme';
 configureNotificationHandling();
 
 function AppNavigator() {
+  useRecoveryNavigation();
   const router = useRouter();
   const { colors, isDark } = useJienTheme();
   useEffect(() => {
@@ -47,13 +55,18 @@ function AppNavigator() {
         // Native stacks already use the platform's own push and sheet
         // transitions; the web stack swaps instantly, so it gets the same
         // movement here (issue 206).
-        screenLayout={Platform.OS === 'web'
-          ? ({ children, navigation, options }) => (
-            <WebScreenTransition navigation={navigation} presentation={options.presentation === 'modal' ? 'modal' : 'card'}>
-              {children}
-            </WebScreenTransition>
-          )
-          : undefined}
+        screenLayout={({ children, navigation, options, route }) => {
+          const content = Platform.OS === 'web'
+            ? <WebScreenTransition navigation={navigation} presentation={options.presentation === 'modal' ? 'modal' : 'card'}>
+                {children}
+              </WebScreenTransition>
+            : children;
+          return route.name === '(tabs)' ? content : (
+            <RouteBoundary colors={colors} path={'/' + route.name.replace(/(^|\/)index$/, '')} focused={navigation.isFocused()}>
+              {content}
+            </RouteBoundary>
+          );
+        }}
         screenOptions={{
           contentStyle: { backgroundColor: colors.canvas },
           headerStyle: { backgroundColor: colors.canvas },
@@ -125,11 +138,21 @@ function DatabaseApp() {
 
 function DatabaseRuntime() {
   const db = useSQLiteContext();
-  const recordError = useCallback((error: Error) => {
-    void recordRuntimeDiagnostic(db, error).catch(() => undefined);
+  useLayoutEffect(() => {
+    let writes = Promise.resolve();
+    return attachRecorder((report, time, localOnly) => {
+      writes = writes.then(async () => {
+        await recordDiagnosticCode(db, report.code, time);
+      }).catch(() => undefined);
+      if (!localOnly) void deliver(report, provider, async () => {
+        const owner = (await getAccountState()).user?.id;
+        return owner ? readDecision(db, owner) : null;
+      });
+    });
   }, [db]);
   return (
-    <AppErrorBoundary scope="runtime" onError={recordError}>
+    <AppErrorBoundary scope="runtime">
+      {process.env.EXPO_PUBLIC_JIEN_E2E === '1' ? <RenderProbe event="jien-test-runtime-failure" /> : null}
       <WebSQLiteDatabaseLifecycle />
       <ConsentBoundary>
         <WebCloudHydrationGate>
@@ -142,7 +165,13 @@ function DatabaseRuntime() {
 }
 
 export default function RootLayout() {
+  useLayoutEffect(observeErrors, []);
+  return <AppErrorBoundary scope="startup"><RootContent /></AppErrorBoundary>;
+}
+
+function RootContent() {
   const pathname = usePathname();
+  useLayoutEffect(() => setScreen(pathname, Constants.expoConfig?.version ?? 'unknown'), [pathname]);
   const params = useGlobalSearchParams<{
     code?: string | string[];
     error?: string | string[];
@@ -178,11 +207,11 @@ export default function RootLayout() {
   }
 
   return (
-    <AppErrorBoundary scope="startup">
+    <>
       {callbackRequest
         ? <OAuthCallbackCompletion request={callbackRequest} />
         : <WebSQLiteGate><WebAuthGate><DatabaseApp /></WebAuthGate></WebSQLiteGate>}
-    </AppErrorBoundary>
+    </>
   );
 }
 
