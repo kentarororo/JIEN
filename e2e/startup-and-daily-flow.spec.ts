@@ -311,6 +311,10 @@ test('programme planning supports flexible starts and opt-in scheduling without 
 
 test('isolated daily loop persists records and hands SQLite to a newer tab', async ({ context, page }, testInfo) => {
   const capturesVisualBaselines = testInfo.project.name === 'edge-desktop';
+  // Report all visual changes together while still failing on any mismatch.
+  const checkScreen = async (name: string) => {
+    if (capturesVisualBaselines) await expect.soft(page).toHaveScreenshot(name, { animations: 'disabled' });
+  };
   const pageErrors: string[] = [];
   page.on('pageerror', (error) => {
     if (isWebKitCancelledFetchNoise(error)) return;
@@ -327,6 +331,8 @@ test('isolated daily loop persists records and hands SQLite to a newer tab', asy
   await prepareIsolatedJienContext(context, page);
   if (testInfo.project.name !== 'ios-webkit') await fixJienClock(page);
   await completeOnboarding(page);
+  await expect(page.getByLabel('Today calories', { exact: true })).toBeVisible();
+  await checkScreen('today-390.png');
 
   await page.getByRole('button', { name: /Log workout/ }).first().click();
   await page.getByRole('button', { name: 'Workout options', exact: true }).click();
@@ -350,7 +356,11 @@ test('isolated daily loop persists records and hands SQLite to a newer tab', asy
 
   await page.getByRole('tab', { name: 'Today' }).click();
   await page.getByRole('tab', { name: 'Food', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Add food', exact: true })).toBeVisible();
+  await checkScreen('food-390.png');
   await page.getByRole('button', { name: 'Add food', exact: true }).click();
+  await expect(page.getByLabel('Food search', { exact: true })).toBeVisible();
+  await checkScreen('add-food-390.png');
   await page.getByRole('button', { name: 'Meal details (optional)', exact: true }).click();
   await page.getByLabel('Meal name').fill('Browser QA lunch');
   await page.getByRole('textbox', { name: 'Food', exact: true }).fill('Chicken rice');
@@ -367,17 +377,13 @@ test('isolated daily loop persists records and hands SQLite to a newer tab', asy
   await page.getByRole('button', { name: /History/ }).click();
   await expect(page.getByRole('link', { name: /Open Browser QA strength from/ })).toBeVisible();
   await expectNoHorizontalOverflow(page);
-  if (capturesVisualBaselines) {
-    await expect(page).toHaveScreenshot('training-history-390.png', { animations: 'disabled' });
-  }
+  await checkScreen('training-history-390.png');
 
   await page.getByRole('tab', { name: 'Settings' }).click();
   await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Profile', exact: true })).toBeVisible();
   await expectNoHorizontalOverflow(page);
-  if (capturesVisualBaselines) {
-    await expect(page).toHaveScreenshot('settings-general-390.png', { animations: 'disabled' });
-  }
+  await checkScreen('settings-general-390.png');
 
   await page.getByRole('button', { name: 'Reminders', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Contextual reminders', exact: true })).toBeVisible();
@@ -399,7 +405,7 @@ test('isolated daily loop persists records and hands SQLite to a newer tab', asy
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' });
     await expectNoHorizontalOverflow(page);
-    await expect(page).toHaveScreenshot('settings-general-dark-1280.png', { animations: 'disabled' });
+    await checkScreen('settings-general-dark-1280.png');
   }
 
   await page.reload();
@@ -414,6 +420,8 @@ test('isolated daily loop persists records and hands SQLite to a newer tab', asy
   await expect(newerPage.getByRole('heading', { name: 'Today', exact: true })).toBeVisible();
   await expect(page.getByText('Startup code: LOCAL_STORAGE_HANDED_OFF')).toBeVisible();
 
+  // The handoff is complete. Release the old renderer before deleting and reopening the account.
+  await page.close();
   await newerPage.getByRole('tab', { name: 'Settings' }).click();
   await newerPage.getByRole('button', { name: 'Data', exact: true }).click();
   await newerPage.getByRole('button', { name: 'Delete account', exact: true }).click();
