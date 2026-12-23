@@ -22,10 +22,10 @@ test('list building blocks are exported and drawn from design tokens', () => {
 
 test('the sheet dims the screen, closes on Close, backdrop, Escape or back, and is a modal dialog', () => {
   assert.match(list, /<Modal visible=\{visible\} transparent/);
-  assert.match(list, /onRequestClose=\{onClose\}/, 'Escape on web and Android back call onClose');
+  assert.match(list, /onRequestClose=\{dismissible \? onClose : undefined\}/, 'Escape on web and Android back call onClose');
   assert.match(list, /backgroundColor: colors\.overlay/, 'the backdrop is dimmed');
   assert.match(list, /role="dialog"[\s\S]*aria-modal/, 'announced as a modal dialog; React Native Web traps focus inside a Modal');
-  assert.match(list, /<Button label=\{closeLabel\} onPress=\{onClose\}/, 'a visible Close is always reachable');
+  assert.match(list, /<Button label=\{closeLabel\} onPress=\{onClose\}/, 'dismissible sheets have a visible Close');
 });
 
 test('the sticky action bar has one primary action and an optional quiet secondary', () => {
