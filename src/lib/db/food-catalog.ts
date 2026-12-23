@@ -331,7 +331,7 @@ export async function analyzeMealPhoto(
     imageBase64: base64,
     mediaType,
     description: description.trim().slice(0, 500),
-  }, 30_000, undefined, db);
+  }, { db, timeoutMs: 30_000 });
   const parsed = parseMealPhotoAnalysisData(response.data);
   return { ...parsed, requestId: response.requestId };
 }
@@ -341,7 +341,7 @@ export async function getMealPhotoAnalysisCapability(db: SQLiteDatabase): Promis
     const response = await invokeEdgeFunctionEnvelope<unknown>(
       'analyze-food-photo',
       { action: 'capability' },
-      8_000, undefined, db,
+      { db, timeoutMs: 8_000 },
     );
     const capability = parseMealPhotoCapabilityData(response.data);
     const providerLabel = capability.provider === 'gemini' ? 'Gemini' : 'Anthropic';

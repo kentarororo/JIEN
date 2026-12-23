@@ -14,7 +14,7 @@ Allowing sync uploads existing and future records, including queued edits and re
 
 ## Optional AI
 
-With both choices on, Supabase functions can send a question, relevant profile details, recent training, meals and wellness history or a selected photo and description to Google Gemini or Anthropic for guidance or food estimates. Queued photos can retry automatically. Chat history syncs to your account. AI can be wrong. Not medical advice.
+With both choices on, Supabase functions can send a question, relevant profile details, recent training, meals and wellness history or a selected photo and description to Google Gemini or Anthropic for guidance or food estimates. Queued photos can retry automatically. Food names from photos may be checked against the USDA catalogue. Chat history syncs to your account. AI can be wrong. Not medical advice.
 
 An optional personal Gemini key is verified with Google and stored in Supabase Vault. Your provider’s billing and data terms apply. Free-tier inputs may be used to improve models. Remove the key in AI connection.
 

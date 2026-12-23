@@ -24,7 +24,7 @@ function Choice({ title, body, checked, disabled, change }: {
   const { colors } = useJienTheme();
   const [focus, setFocus] = useState(false);
   return (
-    <Pressable accessibilityRole="checkbox" accessibilityState={{ checked, disabled }}
+    <Pressable accessibilityRole="checkbox" aria-checked={checked} aria-disabled={disabled} accessibilityState={{ checked, disabled }}
       accessibilityLabel={title} accessibilityHint={body} disabled={disabled} onPress={change}
       onFocus={() => setFocus(true)} onBlur={() => setFocus(false)}
       style={({ pressed }) => [styles.row, focus && { backgroundColor: colors.accentSoft }, pressed && pressedFeedback]}>

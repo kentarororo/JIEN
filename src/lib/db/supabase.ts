@@ -78,10 +78,10 @@ export async function invokeEdgeFunction<T>(
 export async function invokeEdgeFunctionEnvelope<T>(
   name: string,
   data: Record<string, unknown>,
-  timeoutMs = 25_000,
+  options: number | { db: SQLiteDatabase; timeoutMs: number } = 25_000,
   messages: EdgeFunctionMessages = DEFAULT_EDGE_FUNCTION_MESSAGES,
-  db?: SQLiteDatabase,
 ): Promise<{ data: T; requestId: string }> {
+  const { db, timeoutMs } = typeof options === 'number' ? { db: undefined, timeoutMs: options } : options;
   const url = process.env.EXPO_PUBLIC_SUPABASE_URL;
   const publishableKey = process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
   if (!url || !publishableKey) {

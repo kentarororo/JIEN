@@ -101,5 +101,8 @@ test('storage alone never sends a meal photo or unlocks chat', async ({ context,
   await page.getByRole('button', { name: 'Review AI consent' }).click();
   await expect(page.getByRole('checkbox', { name: 'Sync health records' })).toBeChecked();
   await expect(page.getByRole('checkbox', { name: 'Allow AI guidance' })).not.toBeChecked();
+  await expect(page.getByRole('button', { name: 'Review AI consent' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Go back' }).click();
+  await expect(page.getByRole('button', { name: 'Review AI consent' })).toBeVisible();
   expect(providerCalls).toEqual([]);
 });

@@ -9,7 +9,7 @@ import { CameraView, type BarcodeScanningResult } from 'expo-camera';
 import { File as ExpoFile } from 'expo-file-system';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import * as ImagePicker from 'expo-image-picker';
-import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import { useIsFocused, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useSQLiteContext } from '@/lib/db/database-context';
 import { createElement, useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { Image, Modal, Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
@@ -103,6 +103,7 @@ const MEAL_TYPES: MealType[] = ['breakfast', 'lunch', 'dinner', 'snack', 'other'
 
 export default function NewMealScreen() {
   const db = useSQLiteContext();
+  const focused = useIsFocused();
   const router = useRouter();
   const { date, photoJob, templateMealId, query: initialQuery } = useLocalSearchParams<{ date?: string; photoJob?: string; templateMealId?: string; query?: string }>();
   const { colors } = useJienTheme();
@@ -365,7 +366,7 @@ export default function NewMealScreen() {
       if (active) dispatchPhoto({ type: 'capability_resolved', capability });
     });
     return () => { active = false; };
-  }, [photoFlow.selection]));
+  }, [db, photoFlow.selection]));
 
   useEffect(() => {
     if (!draftReady || !photoJob || queuedPhotoRecoveryRef.current === photoJob) return;
@@ -1281,7 +1282,7 @@ export default function NewMealScreen() {
       </Modal>
 
       <Modal
-        visible={photoFlow.selection != null}
+        visible={focused && photoFlow.selection != null}
         animationType={Platform.OS === 'web' ? 'none' : 'slide'}
         transparent
         onShow={() => dispatchPhoto({ type: 'sheet_shown' })}

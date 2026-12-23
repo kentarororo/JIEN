@@ -100,7 +100,7 @@ test('direct queue and AI entry points fail closed before any fetch, even with a
     }
     if (permission !== 'sync-only') assert.equal((await syncPendingChanges(db)).state, 'action_required');
     for (const name of ['wellness-chat', 'analyze-food-photo', 'ai-settings']) {
-      await assert.rejects(invokeEdgeFunctionEnvelope(name, { action: 'save' }, 100, undefined, db),
+      await assert.rejects(invokeEdgeFunctionEnvelope(name, { action: 'save' }, { db, timeoutMs: 100 }),
         { code: 'AI_CONSENT_REQUIRED' });
     }
   }

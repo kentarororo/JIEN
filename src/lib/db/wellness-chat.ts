@@ -244,7 +244,7 @@ async function deliverPendingRequest(
       assistantSequence: request.assistantSequence,
       mode: request.mode,
       planBrief: request.planBrief,
-    }, 25_000, undefined, db);
+    }, { db, timeoutMs: 25_000 });
     let response;
     try {
       response = parseWellnessChatResponse(envelope.data, {

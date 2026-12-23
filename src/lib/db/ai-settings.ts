@@ -20,7 +20,7 @@ export async function savePersonalGeminiKey(db: SQLiteDatabase, apiKey: string):
     apiKey: clean,
     acknowledgesBillingControl: true,
     acknowledgesFreeTierDataUse: true,
-  }, 15_000, undefined, db);
+  }, { db, timeoutMs: 15_000 });
   return { ...parseAiConnectionStatus(response.data), requestId: response.requestId };
 }
 
