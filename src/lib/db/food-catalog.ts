@@ -91,7 +91,7 @@ export async function searchLocalFoodCatalog(
       `SELECT 'history:' || f.id AS id, f.name, NULL AS brand,
         f.quantity AS serving_quantity, f.unit AS serving_unit,
         f.calories_kcal, f.protein_g, f.carbohydrate_g, f.fat_g, f.fibre_g,
-        'custom' AS source, NULL AS source_ref, NULL AS barcode, 0 AS is_shared,
+        CASE WHEN COALESCE(f.original_source, f.source) = 'ai_photo' THEN 'ai_photo' ELSE 'custom' END AS source, NULL AS source_ref, NULL AS barcode, 0 AS is_shared,
         m.eaten_at AS last_used_at, m.eaten_at
        FROM food_items f
        JOIN meals m ON m.id = f.meal_id
@@ -448,4 +448,25 @@ async function withTimeout<T>(promise: PromiseLike<T>, timeoutMs: number, messag
   } finally {
     if (timer) clearTimeout(timer);
   }
+}
+
+
+// Local preference only. Resolve against live rows so deleted foods cannot reappear.
+export const favouriteKey = (food: FoodCatalogItem) => foodUsageKey(food.name, food.brand);
+
+export async function readFavourites(db: SQLiteDatabase, owner: string): Promise<string[]> {
+  const row = await db.getFirstAsync<{value: string}>('SELECT value FROM app_settings WHERE key = ?', ['food-stars:' + owner]);
+  const keys: unknown = JSON.parse(row?.value ?? '[]');
+  if (!Array.isArray(keys) || !keys.every(key => typeof key === 'string')) throw new Error('Could not read favourites.');
+  return keys;
+}
+
+export async function writeFavourites(db: SQLiteDatabase, owner: string, keys: string[]) {
+  await withExclusiveTransaction(db, async tx => {
+    await tx.runAsync(
+      `INSERT INTO app_settings (key, value, updated_at) VALUES (?, ?, ?)
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+      ['food-stars:' + owner, JSON.stringify(keys), new Date().toISOString()],
+    );
+  });
 }
