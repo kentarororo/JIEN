@@ -42,7 +42,7 @@ test('#303 valid entered sets save immediately even without ticks', async ({ pag
 
   await page.getByRole('button', { name: 'Save completed workout', exact: true }).click();
 
-  await expect(page.getByText('512', { exact: true })).toBeVisible();
+  await expect(page.getByText('kg·reps work', { exact: true }).locator('..').getByText('512', { exact: true })).toBeVisible();
   expect(errors).toEqual([]);
 });
 
@@ -63,7 +63,7 @@ test('#78 a partial row prompts before saving all valid unticked sets', async ({
 
   // The workout is saved with both valid sets, 16×12 + 16×10 = 352.
   await expect(page.getByRole('heading', { name: 'Log workout', exact: true })).toHaveCount(0);
-  await expect(page.getByText('352', { exact: true })).toBeVisible();
+  await expect(page.getByText('kg·reps work', { exact: true }).locator('..').getByText('352', { exact: true })).toBeVisible();
   expect(errors).toEqual([]);
 });
 
@@ -87,5 +87,5 @@ test('#78 Keep editing returns to the logger untouched, and Save only completed 
 
   // Only the marked set (16×12 = 192) is saved.
   await expect(page.getByRole('heading', { name: 'Log workout', exact: true })).toHaveCount(0);
-  await expect(page.getByText('192', { exact: true })).toBeVisible();
+  await expect(page.getByText('kg·reps work', { exact: true }).locator('..').getByText('192', { exact: true })).toBeVisible();
 });
