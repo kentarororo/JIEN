@@ -1,9 +1,11 @@
+import Head from 'expo-router/head';
+import { LaunchScreen } from '@/components/launch-screen';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Stack, useGlobalSearchParams, usePathname, useRouter } from 'expo-router';
 import { SQLiteProvider, useSQLiteContext } from '@/lib/db/database-context';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Platform, Pressable, StyleSheet, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, View } from 'react-native';
 
 import { AppErrorBoundary } from '@/components/app-error-boundary';
 import { AppRuntime } from '@/components/app-runtime';
@@ -29,7 +31,7 @@ import { migrateDatabase, recordRuntimeDiagnostic } from '@/lib/db';
 import { configureNotificationHandling } from '@/lib/notifications';
 import { registerOfflineAppShell } from '@/lib/pwa';
 import { syncWebChrome } from '@/lib/ui/app-shell';
-import { JienThemeProvider, themes, useJienTheme } from '@/theme';
+import { JienThemeProvider, useJienTheme } from '@/theme';
 
 configureNotificationHandling();
 
@@ -138,6 +140,15 @@ function DatabaseRuntime() {
 }
 
 export default function RootLayout() {
+  return (
+    <>
+      {Platform.OS === 'web' ? <Head><title>JIEN | Training and food</title></Head> : null}
+      <Startup />
+    </>
+  );
+}
+
+function Startup() {
   const pathname = usePathname();
   const params = useGlobalSearchParams<{
     code?: string | string[];
@@ -158,7 +169,7 @@ export default function RootLayout() {
 
   if (!webUrlReady) {
     // On web the page canvas behind this already matches light or dark mode.
-    return <View style={[styles.boot, Platform.OS !== 'web' && { backgroundColor: themes.light.colors.canvas }]}><ActivityIndicator color={themes.light.colors.accent} /></View>;
+    return <LaunchScreen />;
   }
 
   let callbackRequest: OAuthCallbackRequest | null = null;
@@ -184,6 +195,5 @@ export default function RootLayout() {
 
 const styles = StyleSheet.create({
   app: { flex: 1 },
-  boot: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   headerBack: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
 });

@@ -21,7 +21,7 @@ export default function Root({ children }: PropsWithChildren) {
         <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
         <link rel="icon" href="/icons/icon.svg" type="image/svg+xml" />
         {splashLinks().map((link) => <link key={link.href} rel="apple-touch-startup-image" href={link.href} media={link.media} />)}
-        <title>JIEN</title>
+        <link rel="preload" as="image" href="/icons/icon-192.png" />
         <ScrollViewStyleReset />
         <style>{shellCss()}</style>
       </head>
