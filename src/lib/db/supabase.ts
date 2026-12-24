@@ -77,6 +77,7 @@ export async function invokeEdgeFunctionEnvelope<T>(
   data: Record<string, unknown>,
   timeoutMs = 25_000,
   messages: EdgeFunctionMessages = DEFAULT_EDGE_FUNCTION_MESSAGES,
+  expectedUserId?: string,
 ): Promise<{ data: T; requestId: string }> {
   const url = process.env.EXPO_PUBLIC_SUPABASE_URL;
   const publishableKey = process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
@@ -87,7 +88,7 @@ export async function invokeEdgeFunctionEnvelope<T>(
     );
   }
   const { data: sessionData, error: sessionError } = await getSupabaseClient().auth.getSession();
-  if (sessionError || !sessionData.session) {
+  if (sessionError || !sessionData.session || (expectedUserId !== undefined && sessionData.session.user.id !== expectedUserId)) {
     throw new EdgeFunctionError(messages.authRequired, 'AUTH_REQUIRED');
   }
 
