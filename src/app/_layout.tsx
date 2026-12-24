@@ -29,7 +29,7 @@ import {
 } from '@/lib/auth/oauth';
 import { migrateDatabase, recordRuntimeDiagnostic } from '@/lib/db';
 import { configureNotificationHandling } from '@/lib/notifications';
-import { registerOfflineAppShell } from '@/lib/pwa';
+import { prepareDailyRoutes, registerOfflineAppShell } from '@/lib/pwa';
 import { syncWebChrome } from '@/lib/ui/app-shell';
 import { JienThemeProvider, useJienTheme } from '@/theme';
 
@@ -124,6 +124,7 @@ function DatabaseApp() {
 }
 
 function DatabaseRuntime() {
+  useEffect(prepareDailyRoutes, []);
   const db = useSQLiteContext();
   const recordError = useCallback((error: Error) => {
     void recordRuntimeDiagnostic(db, error).catch(() => undefined);
@@ -160,7 +161,10 @@ function Startup() {
   const [webUrlReady, setWebUrlReady] = useState(Platform.OS !== 'web');
 
   useEffect(() => {
-    if (Platform.OS === 'web') setWebUrlReady(true);
+    if (Platform.OS === 'web') {
+      document.body.removeAttribute('data-jien-boot');
+      setWebUrlReady(true);
+    }
   }, []);
 
   useEffect(() => {

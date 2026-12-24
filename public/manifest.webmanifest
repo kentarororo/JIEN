@@ -5,11 +5,19 @@
   "description": "Offline-first training, nutrition and wellness tracking.",
   "start_url": "/",
   "scope": "/",
+  "lang": "en",
+  "categories": ["health", "fitness"],
   "display": "standalone",
   "orientation": "portrait",
   "background_color": "#F7F1E7",
   "theme_color": "#F7F1E7",
   "icons": [
+    {
+      "src": "/icons/apple-touch-icon.png",
+      "sizes": "180x180",
+      "type": "image/png",
+      "purpose": "any"
+    },
     {
       "src": "/icons/icon-192.png",
       "sizes": "192x192",

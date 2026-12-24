@@ -15,6 +15,7 @@ async function chooseCsv(page: Page, file: string | { name: string; mimeType: st
 
 async function openImport(page: Page) {
   await page.getByRole('tab', { name: 'Settings', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Data', exact: true }).click();
   await page.getByRole('button', { name: /^Import workout history, Preview a Hevy or Strong CSV/ }).click();
   await expect(page.getByRole('heading', { name: 'Import workout history', exact: true })).toBeVisible();

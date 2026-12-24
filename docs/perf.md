@@ -1,0 +1,161 @@
+# Welcome performance and installation
+
+## Offline navigation follow-up
+
+The first split export (`0e614cf`) could strand a signed-in user who lost
+the network before the service worker controlled the tab. With workers
+blocked, the Singapore foods test loaded Food online, disconnected, then
+failed requesting the meal-entry script. The route never reached Food search.
+
+The signed-in database runtime now starts loading the tab layout, Today,
+Food, Train, new and existing meals, and new and existing workouts. Metro
+retains the loaded modules for that document. This does not render those
+screens, hold up SQLite or change the signed-out route list. Imports are
+best effort. Without a worker, a disconnect before those downloads finish
+can still interrupt navigation. Cold offline reload requires an installed
+worker. Import, export and AI settings remain on demand.
+
+The regression test in `e2e/offline-routes.spec.ts` onboards a synthetic
+account with service workers blocked, disconnects before first opening
+Food and checks meal entry works without another script request. Identical
+runs on Linux desktop Chromium and WebKit passed on `2ef5b56`, failed on
+`0e614cf` waiting for Add food and passed with the fix. Mobile Chromium
+also passed with the fix.
+
+Using the method below, the fixed export loaded 2,097,310 bytes of initial
+JS (555,604 gzip, 20.0% below main). Its 61 precached files total 4,319,512
+decoded bytes, including 2,727,217 bytes of JS. These separate cold runs
+are not paired with the earlier measurements. LCP remains above 2.5 s.
+
+| Run | FCP (ms) | LCP (ms) | Sign-in visible (ms) |
+| --- | ---: | ---: | ---: |
+| 1 | 238 | 3579 | 3931 |
+| 2 | 251 | 3677 | 3832 |
+| 3 | 206 | 3231 | 3475 |
+| 4 | 202 | 3676 | 4323 |
+| 5 | 485 | 3440 | 3673 |
+| **Median** | **238** | **3579** | **3832** |
+
+## Method and original comparison (main vs 0e614cf)
+
+Run from a frozen install with Node 22.24.0 and pnpm 11.16.0. Use
+`pnpm e2e:build` for the clean production Expo web export and PWA finalizer
+with synthetic Supabase values. Run `JIEN_GZIP=1 pnpm e2e:serve`, then
+`node scripts/measure-welcome.mjs` in another terminal with Playwright
+Chromium installed. For the baseline use the same measurement and server
+scripts against the export from `2ef5b56`.
+
+Each run starts at / in a fresh browser context with an empty HTTP cache,
+no session and no service worker. Chromium 151.0.7922.34 on Linux, 390 × 844
+CSS pixels, DPR 2, touch, 4× CPU slowdown, simulated 4G (4 Mbps down,
+1 Mbps up, 80 ms latency). The localhost server streams gzip. Real devices,
+TLS and CDN delivery will differ.
+
+FCP and LCP come from the browser's paint entries. The observer stays
+active 1.5 s after Playwright sees the Google sign-in button. The separate
+button time includes Playwright polling and helps distinguish a fast splash
+from a usable screen. JS counts sum decoded and encoded resource bodies
+for page requests ending in .js, excluding headers, inline code and the
+worker's background offline downloads.
+
+| Export | FCP (ms) | LCP (ms) | Sign-in visible (ms) |
+| --- | ---: | ---: | ---: |
+| Before 1 | 267 | 3522 | 3826 |
+| Before 2 | 169 | 3679 | 3921 |
+| Before 3 | 241 | 4720 | 4987 |
+| Before 4 | 299 | 4079 | 4331 |
+| Before 5 | 220 | 3985 | 4146 |
+| **Before median** | **241** | **3985** | **4146** |
+| After 1 | 340 | 3493 | 3647 |
+| After 2 | 689 | 5684 | 6239 |
+| After 3 | 273 | 5466 | 6278 |
+| After 4 | 275 | 4112 | 4902 |
+| After 5 | 350 | 3444 | 3677 |
+| **After median** | **340** | **4112** | **4902** |
+
+The sequential runs above were separated by builds and testing. LCP varied
+by over two seconds on the final export. To check sensitivity to host load,
+the second comparison below uses the same two exports in one browser,
+with a new context per navigation and no parallel build or test job.
+Run a second copy of the gzip server in the baseline checkout with
+`JIEN_E2E_PORT=4174` and add `--compare` to the measurement command.
+Odd rounds start with the baseline. Even rounds reverse the order.
+
+| Round | Before FCP / LCP / button (ms) | After FCP / LCP / button (ms) |
+| --- | ---: | ---: |
+| 1 | 290 / 5169 / 5282 | 228 / 4153 / 4287 |
+| 2 | 236 / 5341 / 5864 | 260 / 5037 / 5747 |
+| 3 | 470 / 3596 / 3869 | 230 / 3512 / 3784 |
+| 4 | 343 / 4766 / 4926 | 320 / 4537 / 5089 |
+| 5 | 241 / 4162 / 4306 | 232 / 5013 / 5169 |
+| **Median** | 290 / 4766 / 4926 | 232 / 4537 / 5089 |
+
+**The 2500 ms LCP target remains open.** Four of five paired LCP runs improved,
+but the median button time increased 163 ms. The JS savings are repeatable.
+The timing results are sensitive to machine load and should be verified
+on hardware. All runs within each export had identical JS sizes.
+
+| Bytes | Before | After |
+| --- | ---: | ---: |
+| Initial page JS | 2,616,580 | 2,096,353 |
+| Initial page JS, gzip | 694,711 | 554,383 |
+| All precached JS, decoded | 2,723,605 | 2,726,492 |
+| All precached files, decoded | 4,314,817 | 4,318,787 |
+
+## What moved
+
+Production web uses Expo Router's async routes. The root HTML references
+the Metro runtime, entry, shared modules, root layout and index. These
+route chunks are absent from that list and load for their own screens.
+
+- Train (`train-*.js`) carries progress charts.
+- Workout import (`import-workouts-*.js`) carries CSV preview and mapping.
+- Settings (`settings-*.js`) carries CSV, JSON and Sheets export controls.
+- AI settings (`ai-*.js`), Wellness (`wellness-*.js`) and meal entry
+  (`new-*.js`) carry their respective AI interfaces.
+
+Shared database and account code remains available at startup. The
+finalizer locates the SQLite WASM reference in either the shared or entry
+bundle, rewrites its URL and hashes the resulting bundle before generating
+the service worker. Background precaching keeps **all** routes available
+after worker activation. Allow that first visit to finish online. The
+20.2% gzip reduction applies to initial page scripts. Total offline storage
+and background download volume are separate costs.
+
+## Visual checks
+
+| View | Startup | Welcome |
+| --- | --- | --- |
+| 390 × 844 | [Light](perf/phone-boot.png) | [Light](perf/phone.png) |
+| 390 × 844 | [Dark](perf/dark-boot.png) | [Dark](perf/dark.png) |
+| 1366 × 900 | [Desktop](perf/desktop-boot.png) | [Desktop](perf/desktop.png) |
+
+Startup captures hold JS requests for the screenshot only. The
+[offline reload](perf/offline.png) shows the cached signed-out screen.
+Chromium can report navigator.onLine as true during a Playwright offline
+reload. A sign-in button in that state does not imply offline authentication.
+
+## Device checks still required
+
+On the deployed HTTPS origin, use Chrome's Install app on Android and
+Safari's Share → Add to Home Screen on iPhone. Launch from each home
+screen and check the icon, splash, safe areas and absence of browser
+controls. After worker activation, repeat in airplane mode signed out
+and with an existing synthetic local account. Browser automation alone
+cannot verify the OS install sheet or installed display mode.
+
+## Automated installation and offline coverage
+
+`e2e/offline-pwa.spec.ts` checks manifest fields, icon responses and dimensions,
+Apple metadata and active service worker control. Chromium also checks its
+installability errors and app manifest via CDP. The signed-out test drops
+connections to a dedicated local origin, reloads the welcome page and
+checks an uncached probe fails until the origin reconnects. This keeps the
+browser's online flag independent of actual server reachability.
+
+Existing Chromium tests use a synthetic account to verify food and workout
+records after a disconnected reload and a new tab, worker updates and
+OAuth callback bypass. Playwright WebKit cannot intercept the synthetic
+restore reliably with a controlling worker, so the signed-in test remains
+a Chromium check. The local run used bundled Chromium in place of Edge
+and WebKit 26.5 on Linux.
