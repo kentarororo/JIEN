@@ -48,6 +48,8 @@ test('planned workouts open directly in editable sets and recover without loggin
   await expect(loads.nth(1)).toHaveValue('20'); await expect(reps.nth(1)).toHaveValue('10');
   await expect(page.getByRole('textbox', { name: 'RPE', exact: true }).nth(1)).toHaveValue('');
   await expect(page.getByRole('button', { name: 'Undo completed set', exact: true })).toHaveCount(0);
+  // Applying the second target moves the suggestion to the next blank row.
+  await page.getByRole('button', { name: 'Set 3 type and details', exact: true }).first().click();
   await page.getByRole('textbox', { name: 'RPE', exact: true }).first().fill('10');
   await expect(page.getByRole('button', { name: 'Use target', exact: true })).toHaveCount(0);
   await page.getByRole('textbox', { name: 'RPE', exact: true }).first().fill('8');
@@ -63,6 +65,7 @@ test('planned workouts open directly in editable sets and recover without loggin
   await expect(page.getByText('Unfinished workout restored', { exact: true }).filter({ visible: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Undo completed set', exact: true })).toHaveCount(1);
   await expect(loads.nth(1)).toHaveValue('20');
+  await page.getByRole('button', { name: 'Set 3 type and details', exact: true }).first().click();
   await expectNoHorizontalOverflow(page);
   await loads.first().scrollIntoViewIfNeeded();
   await page.screenshot({ path: testInfo.outputPath('quick-workout-light.png') });
