@@ -14,6 +14,7 @@ import {
   type TrainingExperience,
 } from '@/lib/db';
 import { spacing, typography, useJienTheme } from '@/theme';
+import { readTypedDecimal } from '@/lib/typed-number';
 
 const TOTAL_STEPS = 9;
 const GOALS: Array<{ value: FitnessGoal; title: string; body: string }> = [
@@ -102,9 +103,9 @@ export default function OnboardingScreen() {
     if (step === 0) return goal != null;
     if (step === 1) return experience != null;
     if (step === 2) {
-      const height = Number(heightCm);
-      const weight = Number(bodyWeightKg);
-      const bodyFat = bodyFatPercent.trim() ? Number(bodyFatPercent) : null;
+      const height = readTypedDecimal(heightCm);
+      const weight = readTypedDecimal(bodyWeightKg);
+      const bodyFat = bodyFatPercent.trim() ? readTypedDecimal(bodyFatPercent) : null;
       return height >= 100 && height <= 250 && weight >= 25 && weight <= 400
         && (bodyFat == null || (bodyFat >= 2 && bodyFat <= 70));
     }
@@ -132,9 +133,9 @@ export default function OnboardingScreen() {
         preferredLoadUnit: loadUnit,
         aiDataConsent: aiConsent,
       }, {
-        heightCm: Number(heightCm),
-        bodyWeightKg: Number(bodyWeightKg),
-        bodyFatPercent: bodyFatPercent.trim() ? Number(bodyFatPercent) : null,
+        heightCm: readTypedDecimal(heightCm),
+        bodyWeightKg: readTypedDecimal(bodyWeightKg),
+        bodyFatPercent: bodyFatPercent.trim() ? readTypedDecimal(bodyFatPercent) : null,
         bodyFatIsEstimated: bodyFatPercent.trim() ? bodyFatIsEstimated : null,
       });
       if (returnTo === 'meal-photo') {
