@@ -48,12 +48,25 @@ test('normal visitors see Google sign-in only', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByRole('button', { name: 'Continue with Google' })).toBeVisible();
   await expect(page.getByLabel('Password')).toHaveCount(0);
+  await expect(page).toHaveTitle('JIEN | Training and food');
+  await expect(page.getByLabel(/Example Food log/)).toBeVisible();
+  for (const name of ['Privacy', 'Terms', 'Not medical advice']) {
+    const link = page.getByRole('link', { name });
+    await link.focus();
+    await page.keyboard.press('Enter');
+    const dialog = page.getByRole('dialog', { name });
+    await expect(dialog).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    await expect(link).toBeFocused();
+  }
 });
 
 test('a tester signs in with email and password on the unlisted path', async ({ page }) => {
   const errors = collectPageErrors(page);
   await page.goto('/qa-sign-in');
-  await expect(page.getByText('Tester sign-in. Use the account Ken set up for you.')).toBeVisible();
+  await expect(page).toHaveTitle('JIEN | Training and food');
+  await expect(page.getByText('Use your email and password.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Continue with Google' })).toHaveCount(0);
   await expectNoHorizontalOverflow(page);
 
@@ -70,4 +83,17 @@ test('a tester signs in with email and password on the unlisted path', async ({ 
   await expect(page.getByLabel('Password')).toHaveCount(0);
   await expect(page).not.toHaveURL(/qa-sign-in/);
   expect(errors).toEqual([]);
+});
+
+test('both entry routes have a branded first frame before JavaScript', async ({ page }) => {
+  await page.route('**/*.js', (route) => route.abort());
+  for (const path of ['/', '/qa-sign-in']) {
+    await page.goto(path);
+    await expect(page.locator('title')).toHaveCount(1);
+    await expect(page).toHaveTitle('JIEN | Training and food');
+    const launch = page.getByRole('progressbar', { name: 'Opening JIEN' });
+    await expect(launch).toHaveText('JIEN');
+    await expect(launch.locator('img')).toHaveJSProperty('complete', true);
+    await expect(page.locator('body')).not.toContainText(/Web tester startup|Preparing JIEN|Opening local storage/i);
+  }
 });
