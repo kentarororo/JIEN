@@ -73,6 +73,7 @@ import { buildRepeatMealDraft } from '@/lib/nutrition/meal-template';
 import { photoReviewLabel } from '@/lib/nutrition/photo-review';
 import { barcodeLookupFailure, foodSearchFailure } from '@/lib/nutrition/lookup-failure';
 import { seededFoodName } from '@/lib/nutrition/food-name';
+import { createFoodSearchGate, foodSearchStatusFor, type FoodSearchStatus } from '@/lib/nutrition/food-search-request';
 
 type DraftFood = MealDraftFood;
 
@@ -130,6 +131,9 @@ export default function NewMealScreen() {
   const [results, setResults] = useState<FoodCatalogItem[]>([]);
   const [searching, setSearching] = useState(false);
   const [noMatchQuery, setNoMatchQuery] = useState<string | null>(null);
+  const [searchStatus, setSearchStatus] = useState<FoodSearchStatus | null>(null);
+  // Only the newest search may change the list: a slow answer for an older query is dropped, issue 220.
+  const searchGateRef = useRef(createFoodSearchGate());
   const [savingPrivateFoodKey, setSavingPrivateFoodKey] = useState<string | null>(null);
   const [cameraMode, setCameraMode] = useState<CameraMode>(null);
   const [cameraReady, setCameraReady] = useState(false);
@@ -300,12 +304,21 @@ export default function NewMealScreen() {
   }, [appliedPhotoRequestIds, draftContext, draftOwnerUserId, draftReady, foods, name, photoAnalyses, type]);
 
   useEffect(() => {
+    // A new query makes any lookup still running for the old one stale.
+    searchGateRef.current.invalidate();
+    setSearching(false);
+    let active = true;
     const timer = setTimeout(() => {
-      void searchLocalFoodCatalog(db, query).then(setResults).catch((cause) => {
-        setToolMessage(cause instanceof Error ? cause.message : 'Could not search saved foods.');
+      void searchLocalFoodCatalog(db, query).then((items) => {
+        if (active) setResults(items);
+      }).catch((cause) => {
+        if (active) setToolMessage(cause instanceof Error ? cause.message : 'Could not search saved foods.');
       });
     }, 160);
-    return () => clearTimeout(timer);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
   }, [db, query]);
 
   useFocusEffect(useCallback(() => {
@@ -454,25 +467,34 @@ export default function NewMealScreen() {
       setToolMessage('Enter at least two characters to search the online database.');
       return;
     }
+    const ticket = searchGateRef.current.begin();
+    const isCurrent = () => searchGateRef.current.isCurrent(ticket);
     setSearching(true);
     setToolMessage(null);
+    setSearchStatus(null);
     setRepeatFood(null);
     clearLookupNotice('search');
     const localItems = await searchLocalFoodCatalog(db, cleanQuery, 12).catch(() => []);
     try {
       const onlineItems = await searchFoodDatabase(cleanQuery);
-      const items = dedupeFoodSearchResults([...localItems, ...onlineItems]);
-      setResults(items);
-      setNoMatchQuery(items.length ? null : cleanQuery);
-      setToolMessage(items.length
-        ? `Found ${items.length} ${items.length === 1 ? 'match' : 'matches'}. Your history and saved foods are ranked first.`
-        : 'No database matches found.');
+      if (isCurrent()) {
+        const items = dedupeFoodSearchResults([...localItems, ...onlineItems]);
+        setResults(items);
+        setNoMatchQuery(items.length ? null : cleanQuery);
+        setSearchStatus({
+          query: cleanQuery,
+          message: items.length
+            ? `Found ${items.length} ${items.length === 1 ? 'match' : 'matches'}. Your history and saved foods are ranked first.`
+            : 'No database matches found.',
+        });
+      }
       try {
         await cacheFoodCatalogItems(db, onlineItems);
       } catch {
         // Search results remain usable if the optional local cache write fails.
       }
     } catch (cause) {
+      if (!isCurrent()) return;
       const failure = foodSearchFailure(cause, {
         online: deviceOnline(),
         retriesWhenOnline: RETRIES_WHEN_ONLINE,
@@ -486,10 +508,10 @@ export default function NewMealScreen() {
         retryWhenOnlineRef.current = RETRIES_WHEN_ONLINE ? { kind: 'search', run: () => void runDatabaseSearch() } : null;
       } else {
         setNoMatchQuery(localItems.length ? null : cleanQuery);
-        setToolMessage(failure.message);
+        setSearchStatus({ query: cleanQuery, message: failure.message });
       }
     } finally {
-      setSearching(false);
+      if (isCurrent()) setSearching(false);
     }
   };
 
@@ -997,6 +1019,8 @@ export default function NewMealScreen() {
     return <Screen><StatePanel title="Copying saved meal" body="Loading its editable portions and macros from this device." loading /></Screen>;
   }
 
+  const shownSearchStatus = foodSearchStatusFor(searchStatus, query);
+
   return (
     <Screen
       scrollViewRef={screenRef}
@@ -1300,6 +1324,7 @@ export default function NewMealScreen() {
       </Modal>
 
       {toolMessage ? <View accessibilityLiveRegion="polite" style={[styles.message, { backgroundColor: colors.accentSoft }]}><AppText>{toolMessage}</AppText></View> : null}
+      {shownSearchStatus ? <View accessibilityLiveRegion="polite" style={[styles.message, { backgroundColor: colors.accentSoft }]}><AppText>{shownSearchStatus}</AppText></View> : null}
       {repeatNotice ? (
         <View accessibilityLiveRegion="polite" style={[styles.message, styles.repeatNotice, { backgroundColor: colors.accentSoft }]}>
           <AppText>{repeatNotice.item.name} is already in this meal as Food {repeatNotice.position}, so it wasn't added twice. To log more, change its quantity or add it again.</AppText>
