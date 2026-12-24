@@ -4,12 +4,13 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useSQLiteContext } from '@/lib/db/database-context';
 import { AppText, Button, Card, Field, Pill, ScreenHeading, StatePanel } from '@/components/ui';
 import {
-  changeDailyFoodPortion, markFoodCatalogItemUsed, moveDailyFoodItem, removeDailyFoodItem, saveMeal, searchLocalFoodCatalog,
+  changeDailyFoodPortion, findUsualFoodServing, markFoodCatalogItemUsed, moveDailyFoodItem, removeDailyFoodItem, saveMeal, searchLocalFoodCatalog,
   type DailyFoodItem, type DailyFoodMove, type DailyFoodRemoval, type FoodCatalogItem,
 } from '@/lib/db';
 import { buildFoodAgainMeal } from '@/lib/nutrition/food-copy';
 import { foodMoveDayLabel, foodMoveDays } from '@/lib/nutrition/food-day-display';
 import { localTimestampForDate, toLocalDateKey } from '@/lib/time';
+import { checkPortion } from '@/lib/nutrition/portion-check';
 import { convertServingQuantity, multipliedPortion, parsePortionQuantity, PORTION_MULTIPLIERS, portionChipLabel, portionReference, servingScale, servingUnitOptions } from '@/lib/nutrition/serving';
 import { radii, spacing, typography, useJienTheme } from '@/theme';
 
@@ -141,6 +142,10 @@ export function DailyFoodEntry({ selection, date, onClose, onSaved, onLoggedAgai
     carbohydrateG: food.carbohydrateG * scale, fatG: food.fatG * scale,
     fibreG: food.fibreG == null ? null : food.fibreG * scale,
   };
+  // Soft check before saving (issues 76 and 139): an extra zero, or a count typed as grams.
+  // It compares against the food's usual serving, not a saved or last-logged slip (2 g).
+  const usual = useUsualServing(selection);
+  const portionCheck = valid ? checkPortion({ quantity: portion, unit, referenceQuantity: usual?.quantity ?? originalQuantity, referenceUnit: usual?.unit ?? originalUnit, caloriesKcal: totals.caloriesKcal }) : null;
   // Logged rows: 1× is one bowl/serving, not "keep what's saved" (issue 127).
   const multiplierReference = selection.kind === 'logged' ? portionReference(originalQuantity, originalUnit) : originalQuantity;
   const useMultiplier = (multiplier: number) => {
@@ -226,6 +231,11 @@ export function DailyFoodEntry({ selection, date, onClose, onSaved, onLoggedAgai
             </View>
           </View>
           {portionHint ? <AppText accessibilityLiveRegion="polite" style={{ color: colors.warning }}>{portionHint}</AppText> : null}
+          {portionCheck ? <View accessibilityLiveRegion="polite" style={[styles.portionCheck, { backgroundColor: colors.accentSoft }]}>
+            <AppText>{portionCheck.message}</AppText>
+            {portionCheck.suggestedQuantity != null ? <Button label={`Use ${formatAmount(portionCheck.suggestedQuantity)} ${unit}`}
+              variant="secondary" disabled={busy} onPress={() => setQuantity(String(portionCheck.suggestedQuantity))} /> : null}
+          </View> : null}
         </View>
         <ScrollView style={styles.details} contentContainerStyle={styles.detailsContent} keyboardShouldPersistTaps="handled">
         <Card>
@@ -279,12 +289,31 @@ export function DailyFoodEntry({ selection, date, onClose, onSaved, onLoggedAgai
   </Modal>;
 }
 
+/** The catalogue serving to check a portion against; the row's own amount until it loads. */
+function useUsualServing(selection: FoodSelection): { quantity: number; unit: string } | null {
+  const db = useSQLiteContext();
+  const catalogUsual = selection.kind === 'catalog' && selection.food.usualServingQuantity != null && selection.food.usualServingUnit
+    ? { quantity: selection.food.usualServingQuantity, unit: selection.food.usualServingUnit } : null;
+  const [loggedUsual, setLoggedUsual] = useState<{ quantity: number; unit: string } | null>(null);
+  const loggedName = selection.kind === 'logged' ? selection.food.name : null;
+  useEffect(() => {
+    if (!loggedName) return;
+    let active = true;
+    // A lookup failure leaves the check on the row's own amount; it never blocks the sheet.
+    void findUsualFoodServing(db, loggedName).then((found) => { if (active) setLoggedUsual(found); }).catch(() => undefined);
+    return () => { active = false; };
+  }, [db, loggedName]);
+  return catalogUsual ?? loggedUsual;
+}
+
 function round(value: number) { return Math.round(value * 10) / 10; }
+function formatAmount(value: number) { return (Math.round(value * 100) / 100).toLocaleString('en-GB'); }
 const styles = StyleSheet.create({
   overlay: { flex: 1, justifyContent: 'flex-end', paddingTop: spacing.xxl },
   sheet: { width: '100%', maxWidth: 700, maxHeight: '100%', alignSelf: 'center', borderTopLeftRadius: radii.sheet, borderTopRightRadius: radii.sheet, overflow: 'hidden', flexShrink: 1 },
   sheetContent: { padding: spacing.md, gap: spacing.sm, flexShrink: 1 },
   editor: { gap: spacing.xs },
+  portionCheck: { padding: spacing.md, borderRadius: radii.control, gap: spacing.sm, alignItems: 'flex-start' },
   amountRow: { flexDirection: 'row', gap: spacing.sm, alignItems: 'flex-end' },
   amountField: { width: 96 },
   unitField: { flex: 1, minWidth: 0, gap: spacing.xs },

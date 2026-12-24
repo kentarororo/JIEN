@@ -27,6 +27,7 @@ export type { GoogleSheetExportResult, GoogleSheetTabValues } from './google-she
 export {
   analyzeMealPhoto,
   cacheFoodCatalogItems,
+  findUsualFoodServing,
   getMealPhotoAnalysisCapability,
   lookupFoodBarcode,
   lookupLocalFoodBarcode,
@@ -58,6 +59,8 @@ export { migrateDatabase } from './migrate';
 export { deleteWorkoutDraft, getWorkoutDraft, getWorkoutDraftOwnerId, saveWorkoutDraft } from './workout-drafts';
 export { getUserProfile, hasCompletedOnboarding, saveUserProfile } from './profile';
 export { getTrainingAdherence, getTrainingProgrammeProgress, saveTrainingProgramme } from './training-programme';
+export { importWorkoutHistory } from './workout-import';
+export type { WorkoutImportExerciseChoice, WorkoutImportResult } from './workout-import';
 export {
   acknowledgeMedicalDisclaimer,
   deleteSleepLog,
