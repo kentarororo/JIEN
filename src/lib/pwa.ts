@@ -13,3 +13,20 @@ export function registerOfflineAppShell(): Promise<ServiceWorkerRegistration | n
     });
   return registrationPromise;
 }
+
+// A tab can lose connectivity before the first worker takes control, or run
+// without one in private browsing. Load daily screens into Metro's module
+// cache while signed in. Do not mount them or gate local data on a download.
+export function prepareDailyRoutes() {
+  if (process.env.NODE_ENV !== 'production' || process.env.EXPO_OS !== 'web') return;
+  void Promise.allSettled([
+    import('../app/(tabs)/_layout'),
+    import('../app/(tabs)/today'),
+    import('../app/(tabs)/food'),
+    import('../app/(tabs)/train'),
+    import('../app/meals/new'),
+    import('../app/meals/[id]'),
+    import('../app/workouts/new'),
+    import('../app/workouts/[id]'),
+  ]);
+}

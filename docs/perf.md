@@ -1,6 +1,42 @@
 # Welcome performance and installation
 
-## Method
+## Offline navigation follow-up
+
+The first split export (`0e614cf`) could strand a signed-in user who lost
+the network before the service worker controlled the tab. With workers
+blocked, the Singapore foods test loaded Food online, disconnected, then
+failed requesting the meal-entry script. The route never reached Food search.
+
+The signed-in database runtime now starts loading the tab layout, Today,
+Food, Train, new and existing meals, and new and existing workouts. Metro
+retains the loaded modules for that document. This does not render those
+screens, hold up SQLite or change the signed-out route list. Imports are
+best effort. Without a worker, a disconnect before those downloads finish
+can still interrupt navigation. Cold offline reload requires an installed
+worker. Import, export and AI settings remain on demand.
+
+The regression test in `e2e/offline-routes.spec.ts` onboards a synthetic
+account with service workers blocked, disconnects before first opening
+Food and checks meal entry works without another script request. Identical
+runs on Linux desktop Chromium and WebKit passed on `2ef5b56`, failed on
+`0e614cf` waiting for Add food and passed with the fix. Mobile Chromium
+also passed with the fix.
+
+Using the method below, the fixed export loaded 2,097,310 bytes of initial
+JS (555,604 gzip, 20.0% below main). Its 61 precached files total 4,319,512
+decoded bytes, including 2,727,217 bytes of JS. These separate cold runs
+are not paired with the earlier measurements. LCP remains above 2.5 s.
+
+| Run | FCP (ms) | LCP (ms) | Sign-in visible (ms) |
+| --- | ---: | ---: | ---: |
+| 1 | 238 | 3579 | 3931 |
+| 2 | 251 | 3677 | 3832 |
+| 3 | 206 | 3231 | 3475 |
+| 4 | 202 | 3676 | 4323 |
+| 5 | 485 | 3440 | 3673 |
+| **Median** | **238** | **3579** | **3832** |
+
+## Method and original comparison (main vs 0e614cf)
 
 Run from a frozen install with Node 22.24.0 and pnpm 11.16.0. Use
 `pnpm e2e:build` for the clean production Expo web export and PWA finalizer

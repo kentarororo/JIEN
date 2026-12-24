@@ -25,7 +25,7 @@ import {
 } from '@/lib/auth/oauth';
 import { migrateDatabase, recordRuntimeDiagnostic } from '@/lib/db';
 import { configureNotificationHandling } from '@/lib/notifications';
-import { registerOfflineAppShell } from '@/lib/pwa';
+import { prepareDailyRoutes, registerOfflineAppShell } from '@/lib/pwa';
 import { JienThemeProvider, themes, useJienTheme } from '@/theme';
 
 configureNotificationHandling();
@@ -104,6 +104,7 @@ function DatabaseApp() {
 }
 
 function DatabaseRuntime() {
+  useEffect(prepareDailyRoutes, []);
   const db = useSQLiteContext();
   const recordError = useCallback((error: Error) => {
     void recordRuntimeDiagnostic(db, error).catch(() => undefined);
