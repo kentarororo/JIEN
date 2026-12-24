@@ -3,7 +3,8 @@ import { useSQLiteContext } from '@/lib/db/database-context';
 import { useCallback, useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 
-import { AppText, Button, Card, Field, Pill, ProgressBar, Screen, ScreenHeading, SectionHeading, StatePanel } from '@/components/ui';
+import { ScreenSkeleton } from '@/components/motion';
+import { AppText, Button, Card, EmptyState, Field, Pill, ProgressBar, Screen, ScreenHeading, SectionHeading, StatePanel } from '@/components/ui';
 import { useScreenData } from '@/hooks/use-screen-data';
 import { TrainingProgrammeCard } from '@/components/training-programme-card';
 import { getTrainingAdherence, getTrainingProgrammeProgress } from '@/lib/db';
@@ -88,23 +89,38 @@ export default function TrainScreen() {
   return (
     <Screen>
       <ScreenHeading title="Training" />
-      <View accessibilityLabel="Log training" style={styles.trainingTools}>
-        {data?.todayPlan ? <View style={styles.primaryAction}><Button icon="play-outline" label={`Start today's workout · ${data.todayPlan.title}`} onPress={() => router.push({ pathname: '/workouts/new', params: { planWorkoutId: data.todayPlan!.id } })} /></View> : null}
-        <View style={styles.primaryAction}><Button icon="barbell-outline" label="Log workout" accessibilityLabel="Log workout" onPress={() => router.push('/workouts/new')} variant={data?.todayPlan ? 'secondary' : undefined} /></View>
-        <View style={styles.primaryAction}><Button icon="walk-outline" label="Log cardio" accessibilityLabel="Log cardio" onPress={() => router.push('/cardio' as never)} variant="secondary" /></View>
-      </View>
-      <View style={styles.trainingTools}>
-        <Button icon="calendar-outline" label="Plan workout" onPress={() => router.push('/workouts/plan' as never)} variant="secondary" />
-        <Button icon="options-outline" label="Exercise targets" onPress={() => router.push('/exercises' as never)} variant="quiet" />
-      </View>
       <View accessibilityRole="tablist" style={[styles.viewSwitcher, { backgroundColor: colors.surfaceMuted }]}>
         <Pill label="Overview" active={trainingView === 'overview'} onPress={() => setTrainingView('overview')} />
         <Pill label={data?.workouts.length ? `History ${data.workouts.length}` : 'History'} active={trainingView === 'history'} onPress={() => setTrainingView('history')} />
       </View>
-      {loading && !data ? <StatePanel title="Loading workouts" body="Reading your on-device history." loading /> : null}
+      {loading && !data ? <ScreenSkeleton layout="train" label="Loading workouts" /> : null}
       {error ? <StatePanel title="Workouts are unavailable" body={error} actionLabel="Try again" onAction={() => void reload()} /> : null}
-      {!loading && !error && data?.workouts.length === 0 && data.planned.length === 0 ? <StatePanel title="No workouts yet" body="Plan the work ahead or start with one exercise and record the sets you completed." actionLabel="Plan your first workout" onAction={() => router.push('/workouts/plan' as never)} /> : null}
+      {!loading && !error && data?.workouts.length === 0 && data.planned.length === 0 ? <EmptyState message="No workouts yet" actionLabel="Log workout" onAction={() => router.push('/workouts/new')} /> : null}
       {trainingView === 'overview' ? <>
+      {data ? <Card accessibilityLabel="Next workout summary">
+        <AppText style={styles.title}>Next workout</AppText>
+        <AppText style={styles.title}>{data.todayPlan?.title ?? data.planned[0]?.title ?? 'Unplanned session'}</AppText>
+        <AppText style={{ color: colors.textMuted }}>{data.todayPlan || data.planned[0] ? 'Saved plan available to start.' : 'Log a session or choose a plan below.'}</AppText>
+      </Card> : null}
+      {data?.workouts.length ? <View accessibilityLabel="Recent workouts" style={styles.list}>
+        <SectionHeading title="Recent workouts" />
+        {data.workouts.slice(0, 3).map((workout) => <Link key={workout.id} href={{ pathname: '/workouts/[id]', params: { id: workout.id } }} asChild>
+          <Pressable accessibilityLabel={`Open ${workout.title} from ${formatShortDate(workout.completedAt ?? workout.performedOn)}`} style={({ pressed }) => [styles.recentRow, { borderBottomColor: colors.border }, pressed && styles.pressed]}>
+            <View style={styles.flex}><AppText style={styles.title}>{workout.title}</AppText><AppText style={{ color: colors.textMuted }}>{formatShortDate(workout.completedAt ?? workout.performedOn)} · {workout.setCount} sets</AppText></View>
+            <AppText style={{ color: colors.textMuted }}>{formatWork(workout.totalVolumeKg)}</AppText>
+          </Pressable>
+        </Link>)}
+      </View> : null}
+      <View accessibilityLabel="Log training" style={styles.list}>
+        {data?.todayPlan ? <Button icon="play-outline" label={`Start today's workout · ${data.todayPlan.title}`} onPress={() => router.push({ pathname: '/workouts/new', params: { planWorkoutId: data.todayPlan!.id } })} variant="secondary" /> : null}
+        <Button icon="barbell-outline" label="Log workout" accessibilityLabel="Log workout" onPress={() => router.push('/workouts/new')} />
+        <View style={styles.trainingTools}>
+          <Button label="Plan workout" onPress={() => router.push('/workouts/plan' as never)} variant="quiet" />
+          <Button label="Exercise targets" onPress={() => router.push('/exercises' as never)} variant="quiet" />
+          <Button label="Log cardio" onPress={() => router.push('/cardio' as never)} variant="quiet" />
+        </View>
+      </View>
+
       {data ? <TrainingProgrammeCard progress={data.programme} adherence={data.adherence} onEdit={() => router.push('/workouts/programme' as never)} onPlan={() => router.push({ pathname: '/workouts/plan', params: { source: 'programme_targets' } } as never)} /> : null}
       {data && !data.programme ? <MuscleAdvisoryCard advisory={data.advisory} onPlan={() => router.push({ pathname: '/workouts/plan', params: { source: 'advisory' } } as never)} onLog={() => router.push('/workouts/new')} /> : null}
       {data?.planned.length ? <>
@@ -131,16 +147,16 @@ export default function TrainScreen() {
             </>
           ) : (
             <>
-              <AppText style={[styles.progressValue, { color: data.progress.overallChangePercent >= 0 ? colors.success : colors.warning }]}> 
+              <AppText style={[styles.progressValue, { color: data.progress.overallChangePercent === 0 ? colors.textMuted : data.progress.overallChangePercent > 0 ? colors.success : colors.warning }]}>
                 {formatPercent(data.progress.overallChangePercent)}
               </AppText>
               <AppText style={{ color: colors.textMuted }}>Load × reps versus each exercise’s median across up to three prior matching sessions · {data.progress.improvedExerciseCount} of {data.progress.comparableExerciseCount} repeated exercises up</AppText>
               <View style={styles.comparisonGrid}>
-                <View style={[styles.comparisonMetric, { backgroundColor: colors.surfaceRaised }]}> 
+                <View style={[styles.comparisonMetric, { backgroundColor: colors.surfaceRaised }]}>
                   <AppText style={[styles.comparisonLabel, { color: colors.textMuted }]}>Recent baseline work</AppText>
                   <AppText style={styles.comparisonValue}>{formatWork(data.progress.baselineComparableVolumeKg)}</AppText>
                 </View>
-                <View style={[styles.comparisonMetric, { backgroundColor: colors.surfaceRaised }]}> 
+                <View style={[styles.comparisonMetric, { backgroundColor: colors.surfaceRaised }]}>
                   <AppText style={[styles.comparisonLabel, { color: colors.textMuted }]}>This session</AppText>
                   <AppText style={styles.comparisonValue}>{formatWork(data.progress.currentComparableVolumeKg)}</AppText>
                 </View>
@@ -160,7 +176,7 @@ export default function TrainScreen() {
                     </AppText>
                   </View>
                   <View style={styles.exerciseHistoryEnd}>
-                    <AppText style={{ color: exercise.changePercent == null ? colors.textMuted : exercise.changePercent >= 0 ? colors.success : colors.warning, fontWeight: '700' }}>
+                    <AppText style={{ color: exercise.changePercent == null ? colors.textMuted : exercise.changePercent === 0 ? colors.textMuted : exercise.changePercent > 0 ? colors.success : colors.warning, fontWeight: '700' }}>
                       {exercise.changePercent == null ? 'baseline' : formatPercent(exercise.changePercent)}
                     </AppText>
                     <AppText style={{ color: colors.accent, fontWeight: '700' }}>History ›</AppText>
@@ -189,7 +205,7 @@ export default function TrainScreen() {
           <MuscleWeeklyCharts muscleGroup={activeChartMuscle} points={muscleChartPoints} targetSetCredits={muscleChartTarget} />
           <AppText style={[styles.chartNote, { color: colors.textMuted }]}>Primary targets count 1.0 set credit and assisting targets count 0.5. Logged load × reps is shown separately; neither chart estimates maximum strength.</AppText>
         </Card>
-      </> : data && activeChartMuscle && data.workouts.length > 0 ? <StatePanel title="Log 2 sessions to see a trend" body={muscleChartSessionCount === 1 ? 'One completed session is saved as your baseline. Complete another session to compare weekly muscle work.' : `Train ${muscleGroupLabel(activeChartMuscle)} in two sessions to compare weekly muscle work.`} /> : null}
+      </> : data && activeChartMuscle && data.workouts.length > 0 ? <EmptyState message="Log 2 sessions to see a trend" /> : null}
       {data?.muscleTrends.length ? <>
         <SectionHeading title="Muscle-group coverage" detail="Completed training-set credits by muscle" />
         <Card>
@@ -244,7 +260,7 @@ export default function TrainScreen() {
           </View>
         </View>
       ))}
-      {data?.workouts.length && filteredHistory.length === 0 ? <StatePanel title="No matching sessions" body="Try another workout name, exercise, or muscle filter." actionLabel="Clear filters" onAction={() => { setHistoryQuery(''); setHistoryMuscle(null); }} /> : null}
+      {data?.workouts.length && filteredHistory.length === 0 ? <EmptyState message="No matching sessions" actionLabel="Clear filters" onAction={() => { setHistoryQuery(''); setHistoryMuscle(null); }} /> : null}
       {!filterActive && visibleHistory.length < filteredHistory.length ? <Button label={`Load ${Math.min(12, filteredHistory.length - visibleHistory.length)} older sessions`} onPress={() => setVisibleHistoryCount((count) => count + 12)} variant="secondary" /> : null}
       </> : null}
     </Screen>
@@ -347,7 +363,7 @@ function MetricBarChart({
 
 const styles = StyleSheet.create({
   trainingTools: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs },
-  primaryAction: { flexGrow: 1, flexBasis: 150 },
+  recentRow: { minHeight: 64, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm, paddingVertical: spacing.sm, borderBottomWidth: StyleSheet.hairlineWidth },
   viewSwitcher: { alignSelf: 'flex-start', flexDirection: 'row', gap: spacing.xs, borderRadius: radii.pill, padding: spacing.xxs },
   list: { gap: spacing.sm },
   row: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: spacing.sm },
@@ -356,7 +372,7 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   progressCard: { padding: spacing.lg },
   advisoryCard: { padding: spacing.lg, gap: spacing.sm },
-  advisoryTitle: { ...typography.title, fontWeight: '700', letterSpacing: -0.4 },
+  advisoryTitle: { ...typography.section, fontWeight: '700', letterSpacing: -0.4 },
   advisoryFocus: { gap: spacing.xxs },
   advisoryRow: { minHeight: 56, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm, borderTopWidth: StyleSheet.hairlineWidth, paddingTop: spacing.xs },
   kicker: { ...typography.caption, fontWeight: '700', letterSpacing: 0.6 },
@@ -503,14 +519,14 @@ function formatHistoryMonth(value: string): string {
 function MuscleAdvisoryCard({ advisory, onPlan, onLog }: { advisory: MuscleGroupAdvisory; onPlan: () => void; onLog: () => void }) {
   const { colors } = useJienTheme();
   const headline = advisory.status === 'focus'
-    ? `Focus next on ${formatFocusNames(advisory.focus.map((item) => item.label))}`
+    ? 'Muscle focus'
     : advisory.status === 'recovery'
-      ? 'Your largest coverage gaps were trained recently'
+      ? 'Review recovery'
       : advisory.status === 'covered'
-        ? 'Usual weekly muscle coverage reached'
-        : 'Complete another training week to establish your usual coverage';
+        ? 'Coverage reached'
+        : 'Training week needed';
   const detail = advisory.status === 'focus'
-    ? `These muscles are furthest below your ${advisory.baselineWeekCount}-week set-credit average and were not trained in the last 48 hours.`
+    ? `${formatFocusNames(advisory.focus.map((item) => item.label))}: furthest below your ${advisory.baselineWeekCount}-week set-credit average and were not trained in the last 48 hours.`
     : advisory.status === 'recovery'
       ? 'Use your current soreness, joint status, and recovery before repeating them. No load or set change is applied automatically.'
       : advisory.status === 'covered'

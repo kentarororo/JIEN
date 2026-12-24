@@ -98,6 +98,7 @@ test('weekly targets survive reload and guide an editable flexible plan without 
   // Let mocked background sync settle before replacing the WebKit document.
   await waitForMockSyncIdle();
   await page.getByRole('button', { name: /Log workout/ }).click();
+  await page.getByRole('button', { name: 'Workout options', exact: true }).click();
   await page.getByLabel('Session name').filter({ visible: true }).fill('Programme credit QA');
   await page.getByLabel('Find exercise for exercise 1').filter({ visible: true }).fill('Machine Chest Press');
   await page.getByRole('button', { name: /^Machine Chest Press .*(Choose|Selected)$/ }).click();
@@ -105,6 +106,7 @@ test('weekly targets survive reload and guide an editable flexible plan without 
     await page.getByRole('textbox', { name: 'Load (kg)', exact: true }).nth(index).fill('20');
     await page.getByRole('textbox', { name: 'Reps', exact: true }).nth(index).fill('10');
   }
+  for (const n of [1, 2, 3]) await page.getByRole('button', { name: `Set ${n} type and details`, exact: true }).click();
   await page.getByRole('radio', { name: 'Failure', exact: true }).nth(0).click();
   await page.getByRole('radio', { name: 'Drop', exact: true }).nth(1).click();
   await page.getByRole('radio', { name: 'Warm-up', exact: true }).nth(2).click();

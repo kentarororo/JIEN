@@ -46,11 +46,10 @@ for (const size of [{ width: 390, height: 844 }, { width: 360, height: 800 }]) {
     const bg = (name: string, exact = true) => page.getByRole('button', { name, exact }).first().evaluate((n) => getComputedStyle(n).backgroundColor);
     expect(await bg('Mark day complete')).not.toBe(await bg('Add food'));
 
-    // AC5: remaining value is at least as large as the logged value.
+    // #205 AC1 (replaces #64 AC5): calories logged is the hero; "x kcal left" is a quieter, smaller value beside it.
     const logged = await fontSize(page, '600');
-    const remainingText = page.getByText(/kcal (below|above) target/);
-    const remaining = await remainingText.evaluate((n) => parseFloat(getComputedStyle(n.previousElementSibling as Element).fontSize));
-    expect(remaining).toBeGreaterThanOrEqual(logged);
+    const remaining = await fontSize(page, /kcal (left|over)$/);
+    expect(remaining).toBeLessThan(logged);
 
     // Portion editor: footer steps aside.
     await page.getByRole('button', { name: 'Edit Layout QA, 600 calories', exact: true }).click();
