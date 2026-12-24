@@ -1371,7 +1371,7 @@ export default function NewMealScreen() {
             active={food.unit === food.referenceUnit && typedQuantity(food.quantity) === multipliedPortion(food.referenceQuantity, multiplier)}
             onPress={() => usePortionMultiplier(food, multiplier)} />)}</View>
           {(() => {
-            const portionCheck = checkPortion({ quantity: typedQuantity(food.quantity), unit: food.unit, referenceQuantity: food.referenceQuantity, referenceUnit: food.referenceUnit, caloriesKcal: Number(food.calories) });
+            const portionCheck = checkPortion({ quantity: typedQuantity(food.quantity), unit: food.unit, referenceQuantity: food.usualQuantity ?? food.referenceQuantity, referenceUnit: food.usualUnit ?? food.referenceUnit, caloriesKcal: Number(food.calories) });
             if (!portionCheck) return null;
             const suggested = portionCheck.suggestedQuantity;
             return (
@@ -1484,6 +1484,8 @@ function toDraftFood(item: FoodCatalogItem): DraftFood {
     photoReview: item.photoReview,
     referenceQuantity: item.servingQuantity,
     referenceUnit: item.servingUnit,
+    ...(item.usualServingQuantity != null && item.usualServingUnit
+      ? { usualQuantity: item.usualServingQuantity, usualUnit: item.usualServingUnit } : {}),
     referenceMacros: {
       caloriesKcal: item.caloriesKcal,
       proteinG: item.proteinG,
