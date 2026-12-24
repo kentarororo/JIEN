@@ -276,10 +276,7 @@ export async function completeOnboarding(page: Page) {
   await page.getByRole('button', { name: 'Continue' }).click();
   await page.getByRole('radio', { name: 'Machines' }).click();
   await page.getByRole('button', { name: 'Continue' }).click();
-  await page.getByRole('button', { name: 'Continue' }).click();
   await page.getByRole('radio', { name: /Flexible and varied/ }).click();
-  await page.getByRole('button', { name: 'Continue' }).click();
-  await page.getByRole('radio', { name: /Kilograms/ }).click();
   await page.getByRole('button', { name: 'Continue' }).click();
   await page.getByRole('radio', { name: /Keep AI context off/ }).click();
   await page.getByRole('button', { name: 'Continue' }).click();

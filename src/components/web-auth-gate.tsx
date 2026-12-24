@@ -1,6 +1,6 @@
 import type { Session, SupabaseClient } from '@supabase/supabase-js';
 import { useEffect, useState, type PropsWithChildren } from 'react';
-import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, TextInput, useColorScheme, View } from 'react-native';
+import { ActivityIndicator, Image, ScrollView, useWindowDimensions, Platform, Pressable, StyleSheet, Text, TextInput, useColorScheme, View } from 'react-native';
 
 import { signInWithGoogle, signInWithPassword } from '@/lib/auth';
 import {
@@ -91,6 +91,35 @@ function WebAccountPanel({ state, onRetry }: { state: Exclude<GateState, { kind:
     finally { setBusy(false); }
   };
 
+  const wide = useWindowDimensions().width >= 800;
+  if (state.kind === 'signed_out' && !qaEntry) {
+    return (
+      <ScrollView style={{backgroundColor: colors.canvas}} contentContainerStyle={styles.landing}>
+        <View style={[styles.spread, wide && {flexDirection: 'row', justifyContent: 'space-evenly'}]}>
+          <View style={styles.intro}>
+            <View style={{flexDirection:'row', alignItems:'center',gap:spacing.sm}}>
+              <Image source={{uri:'/icons/icon-192.png'}} style={styles.mark} />
+              <Text style={[styles.brand, {color: colors.accent}]}>JIEN</Text>
+            </View>
+            <Text accessibilityRole="header" style={[styles.headline,{color: colors.text}]}>Your training record, on every device</Text>
+            <Text style={[styles.body,{color: colors.textMuted}]}>Log a meal, repeat a set and see how your weekly training lines up with food and weight. Keep logging offline.</Text>
+            <View style={{gap: spacing.xs}}>
+              <Pressable accessibilityRole="button" disabled={busy} onPress={() => void signIn()}
+                style={({pressed}) => [styles.button,{backgroundColor:colors.accent},pressed && styles.pressed]}>
+                {busy ? <ActivityIndicator color={colors.textOnAccent}/> : <Text style={[styles.buttonLabel,{color: colors.textOnAccent}]}>Continue with Google</Text>}
+              </Pressable>
+              <Text style={[styles.note,{color: colors.textMuted}]}>Create an account or sign in.</Text>
+              {error ? <Text accessibilityRole="alert" style={[styles.error,{color: colors.danger}]}>{error}</Text> : null}
+            </View>
+          </View>
+          <View style={[styles.preview,{backgroundColor:colors.accentSoft}]}>
+            <Image accessibilityLabel="Example Food log with three foods and remaining macros" source={{uri:'/food-preview.png'}} resizeMode="contain" style={styles.previewImage} />
+          </View>
+        </View>
+      </ScrollView>
+    );
+  }
+
   return (
     <View style={[styles.screen, { backgroundColor: colors.canvas }]}>
       <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
@@ -179,6 +208,14 @@ function QaPasswordSignIn() {
 }
 
 const styles = StyleSheet.create({
+  landing: { flexGrow:1, justifyContent:'center', alignItems:'center', padding:spacing.xl },
+  spread: { width:'100%', maxWidth:1080, gap:spacing.xl, alignItems:'center' },
+  intro: { width:'100%', maxWidth:400, gap:spacing.lg },
+  mark: {width:48,height:48,borderRadius:radii.control},
+  headline: {...typography.display, fontWeight:'700'},
+  note: {...typography.label,textAlign:'center'},
+  preview: {width:'100%',maxWidth:320, padding:spacing.md, borderRadius:radii.sheet},
+  previewImage: {width:'100%',aspectRatio:390/844,borderRadius:radii.card},
   form: { gap: spacing.sm },
   label: { ...typography.label, fontWeight: '600' },
   input: { ...typography.body, minHeight: 48, borderWidth: StyleSheet.hairlineWidth, borderRadius: radii.control, paddingHorizontal: spacing.md },
