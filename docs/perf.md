@@ -1,6 +1,79 @@
 # Welcome performance and installation
 
-## Offline navigation follow-up
+## Signed-out startup and first click
+
+While profiling `14ef3f9`, the entry bundle finished at 1,364 ms in one
+instrumented load. Chromium then reported 458 and 261 ms main-thread
+tasks, with LCP at 2,900 ms. SQLite ownership added a 350 ms handoff
+wait even without an account. If another page held the lock indefinitely,
+the sign-in action could remain unreachable.
+
+Web auth already uses browser storage. Resolve the session before requesting
+SQLite ownership. A signed-in page still waits for ownership, migration and
+hydration in the same order. OAuth returns still take precedence. The new
+browser tests hold the real lock in another page during a first click, and
+check that a second signed-in page can still take ownership.
+
+In the desktop Chromium negative control on `14ef3f9`, the locked page
+still said “Opening local storage” at the 12 s test limit. A rapid handoff
+between two signed-in pages also exposed a separate race in the initial
+candidate. Chromium showed the old document holding `/jien.db-outer` while
+the new document held `jien:sqlite:jien.db` and waited for that file lock.
+The old close path could call SQLite close before a running statement
+finalized. A deterministic unit test reproduced this ordering on `14ef3f9`.
+The fix marks the handle closed synchronously and sequences SQLite close
+behind the existing operation chain. Queued operations still reject.
+
+### Final paired cold runs
+
+Use the method below with the unmodified `14ef3f9` synthetic export on 4174
+and the final export on 4173. Start the baseline with
+`JIEN_E2E_PORT=4174 JIEN_GZIP=1 pnpm e2e:serve` from its own checkout.
+Run `node scripts/measure-welcome.mjs --compare --check-click`.
+Only use the click option against the synthetic builds. Each cell shows
+previous → final in milliseconds. The previous export goes first in odd rounds.
+
+| Round | FCP | LCP | Button visible | Click to request | Last JS response | Long tasks |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | 220 → 283 | 3314 → 2817 | 3818 → 3024 | 177 → 174 | 2502 → 2456 | 1084 → 880 |
+| 2 | 303 → 210 | 3404 → 3130 | 3612 → 3321 | 193 → 164 | 2437 → 2607 | 1224 → 1344 |
+| 3 | 242 → 385 | 3262 → 3101 | 3564 → 3644 | 172 → 131 | 2443 → 2566 | 1091 → 1082 |
+| 4 | 343 → 231 | 3215 → 2800 | 3354 → 3007 | 109 → 140 | 2284 → 2412 | 1054 → 1097 |
+| 5 | 230 → 200 | 3060 → 2521 | 3308 → 2701 | 172 → 224 | 2080 → 2141 | 916 → 894 |
+| Median | 242 → 231 | 3262 → 2817 | 3564 → 3024 | 172 → 164 | 2437 → 2456 | 1084 → 1082 |
+
+Long tasks sum browser-reported task durations starting before the button
+observation. Last JS response includes the tab layout. After the 1.5 s
+paint observation window, click to request measures from the start of
+Playwright’s click action to detection of the Google authorization request.
+The test aborts the synthetic navigation locally. It does not measure a
+provider round trip. The separate held-lock test clicks as soon as the
+control is actionable.
+
+LCP improved in all five pairs, with a median within-pair saving of 416 ms.
+Button visibility improved in four. All ten clicks started authorization,
+with mixed timings. **The 2.5 s target remains open.** Even the fastest
+final run took 2,521 ms. Initial page JS was 2,097,333 bytes, 555,484 gzip
+vs 555,604 on the previous head and 694,711 on main (`2ef5b56`), a 20.04%
+reduction from main. Script delivery and execution still dominate startup.
+
+### Earlier experiments
+
+The gate change alone measured 3,136 → 2,594 ms median LCP and
+3,400 → 2,798 ms button visibility in five earlier pairs. Median paired
+LCP saving was 417 ms. Host load varied between experiments. Compare
+within each pair, not across separate runs.
+
+A second five-pair experiment enabled Metro's experimental graph
+optimization and tree shaking on the gate-only build. Initial gzip fell
+from 555,479 to 544,738 bytes. Median LCP moved from 2,780 to 2,763 ms,
+with slower paints in three pairs and an unusually slow first round on
+both builds. There is no convincing timing win. The flags remain off.
+Next, profile how much of the shared bundle runs before session resolution
+and separate signed-in dependencies at that boundary. Check the first
+offline navigation again before accepting a split.
+
+## Offline navigation follow-up (14ef3f9)
 
 The first split export (`0e614cf`) could strand a signed-in user who lost
 the network before the service worker controlled the tab. With workers

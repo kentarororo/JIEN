@@ -87,8 +87,8 @@ test('Vercel publishes the main-thread SQLite WASM at a stable public path', () 
   assert.match(webBuilder, /'--clear'/);
 });
 
-test('web authenticates and hydrates before database consumers render', () => {
-  assert.match(layout, /<WebSQLiteGate><WebAuthGate><DatabaseApp \/><\/WebAuthGate><\/WebSQLiteGate>/);
+test('web authenticates before requesting SQLite ownership and hydrates before consumers render', () => {
+  assert.match(layout, /<WebAuthGate><WebSQLiteGate><DatabaseApp \/><\/WebSQLiteGate><\/WebAuthGate>/);
   assert.ok(layout.indexOf('<WebCloudHydrationGate>') < layout.indexOf('<AppRuntime />'));
   assert.ok(layout.indexOf('callbackRequest') < layout.indexOf('<WebAuthGate>'));
 });

@@ -158,11 +158,13 @@ export default function RootLayout() {
     };
   }
 
+  // Web auth uses browser storage. Only an authenticated tab needs to
+  // request ownership of SQLite and wait for the previous owner to yield.
   return (
     <AppErrorBoundary scope="startup">
       {callbackRequest
         ? <OAuthCallbackCompletion request={callbackRequest} />
-        : <WebSQLiteGate><WebAuthGate><DatabaseApp /></WebAuthGate></WebSQLiteGate>}
+        : <WebAuthGate><WebSQLiteGate><DatabaseApp /></WebSQLiteGate></WebAuthGate>}
     </AppErrorBoundary>
   );
 }

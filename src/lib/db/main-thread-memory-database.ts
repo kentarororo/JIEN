@@ -273,7 +273,11 @@ export class MainThreadMemoryDatabase {
     if (this.closed) return;
     this.closed = true;
     this.persistence?.closeSync?.();
-    void this.sqlite.close(this.pointer)
+    // Reject new work immediately, but let the active statement finalize.
+    // Closing a busy SQLite handle can leave its VFS lock held after a
+    // tab handoff, blocking the next owner until this document closes.
+    void this.operationChain
+      .then(() => this.sqlite.close(this.pointer))
       .catch(() => undefined)
       .finally(() => this.vfs.close())
       .catch(() => undefined);

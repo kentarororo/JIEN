@@ -1535,3 +1535,33 @@ test('workout import ids follow the signed-in account across devices, so a secon
   assert.notDeepEqual(signedOutA.workouts, signedOutB.workouts, 'signed-out devices keep a per-device namespace');
   assert.equal(signedOutA.workouts.some((id) => web.workouts.includes(id)), false);
 });
+
+test('tab handoff rejects queued work and waits for the active SQLite statement before closing', async () => {
+  const events: string[] = [];
+  let finish!: () => void;
+  const active = new Promise<void>(resolve => { finish = resolve; });
+  let closed!: () => void;
+  const done = new Promise<void>(resolve => { closed = resolve; });
+  const database = new MainThreadMemoryDatabase({
+    exec: async () => {
+      events.push('start');
+      await active;
+      events.push('finalize');
+    },
+    close: async () => { events.push('close'); },
+  } as unknown as MainThreadSQLiteApi, 1, {
+    close: () => { events.push('release'); closed(); },
+  }, { done: 101, row: 100 });
+
+  const first = database.execAsync('SELECT 1');
+  const queued = database.execAsync('SELECT 2');
+  await Promise.resolve();
+  assert.deepEqual(events, ['start']);
+  database.closeSync();
+  database.closeSync();
+  finish();
+  await first;
+  await assert.rejects(queued, /closed/);
+  await done;
+  assert.deepEqual(events, ['start', 'finalize', 'close', 'release']);
+});
