@@ -30,7 +30,6 @@ export function useWebSQLiteBeforeReload(): () => void {
 type OwnershipReadiness =
   | { state: 'preparing' }
   | { state: 'ready' }
-  | { state: 'displaced' }
   | { state: 'unsupported'; failure: ReturnType<typeof describeWebSQLiteStartupFailure> };
 
 function createPageId(): string {
@@ -67,12 +66,14 @@ async function retireLegacyIsolationServiceWorker(): Promise<void> {
     .map((registration) => registration.unregister()));
 }
 
-export function WebSQLiteGate({ children }: PropsWithChildren) {
+type GateProps = PropsWithChildren<{ onDisplaced: () => void }>;
+
+export function WebSQLiteGate({ children, onDisplaced }: GateProps) {
   if (Platform.OS !== 'web') return children;
-  return <WebSQLiteGateContent>{children}</WebSQLiteGateContent>;
+  return <WebSQLiteGateContent onDisplaced={onDisplaced}>{children}</WebSQLiteGateContent>;
 }
 
-function WebSQLiteGateContent({ children }: PropsWithChildren) {
+function WebSQLiteGateContent({ children, onDisplaced }: GateProps) {
   const [ownershipReadiness, setOwnershipReadiness] = useState<OwnershipReadiness>({
     state: 'preparing',
   });
@@ -118,7 +119,7 @@ function WebSQLiteGateContent({ children }: PropsWithChildren) {
           ? createOwnershipChannel
           : undefined,
         onReady: () => setOwnershipReadiness({ state: 'ready' }),
-        onDisplaced: () => setOwnershipReadiness({ state: 'displaced' }),
+        onDisplaced,
         onFailure: (cause) => setOwnershipReadiness({
           state: 'unsupported',
           failure: describeWebSQLiteStartupFailure(cause),
@@ -139,7 +140,7 @@ function WebSQLiteGateContent({ children }: PropsWithChildren) {
         failure: describeWebSQLiteStartupFailure(cause),
       });
     }
-  }, []);
+  }, [onDisplaced]);
 
   if (ownershipReadiness.state === 'ready') {
     return (
@@ -149,29 +150,35 @@ function WebSQLiteGateContent({ children }: PropsWithChildren) {
     );
   }
 
-  const retry = () => {
-    closeBeforeReload();
-    try {
-      window.sessionStorage.removeItem(BOOT_RELOAD_KEY);
-    } catch {
-      // Reload remains a non-destructive retry when session storage is restricted.
-    }
-    window.location.reload();
-  };
-  const handoffFailure = ownershipReadiness.state === 'displaced'
-    ? {
-        code: 'LOCAL_STORAGE_HANDED_OFF',
-        message: 'A newer tab is using local storage. No local data was deleted. Move control back to this tab to continue here.',
-      }
-    : null;
-  const failure = handoffFailure
-    ?? (ownershipReadiness.state === 'unsupported' ? ownershipReadiness.failure : null);
-
   return (
     <WebSQLiteStartupPanel
-      actionLabel={handoffFailure ? 'Use this tab' : 'Try again'}
-      failure={failure}
-      onRetry={retry}
+      failure={ownershipReadiness.state === 'unsupported' ? ownershipReadiness.failure : null}
+      onRetry={() => {
+        closeBeforeReload();
+        reloadForOwnership();
+      }}
+    />
+  );
+}
+
+function reloadForOwnership() {
+  try {
+    window.sessionStorage.removeItem(BOOT_RELOAD_KEY);
+  } catch {
+    // Reload remains a non-destructive retry when session storage is restricted.
+  }
+  window.location.reload();
+}
+
+export function WebSQLiteHandoffPanel() {
+  return (
+    <WebSQLiteStartupPanel
+      actionLabel="Use this tab"
+      failure={{
+        code: 'LOCAL_STORAGE_HANDED_OFF',
+        message: 'A newer tab is using local storage. No local data was deleted. Move control back to this tab to continue here.',
+      }}
+      onRetry={reloadForOwnership}
     />
   );
 }
