@@ -111,9 +111,10 @@ test('a full offline day of training and food syncs cleanly after reconnecting',
       // "Add another exercise" may preselect the next unused exercise, which shows as Selected.
       await page.getByRole('button', { name: new RegExp(`^${exercise} .*(Choose|Selected)$`) }).click();
     }
-    const loads = page.getByRole('textbox', { name: 'Load (kg)', exact: true });
-    const reps = page.getByRole('textbox', { name: 'Reps', exact: true });
+    const loads = page.getByRole('textbox', { name: /^(Load \(kg\)|Set [1-3] load in kg)$/ });
+    const reps = page.getByRole('textbox', { name: /^(Reps|Set [1-3] reps)$/ });
     await expect(loads).toHaveCount(9);
+    await expect(reps).toHaveCount(9);
     for (let index = 0; index < 9; index += 1) {
       await loads.nth(index).fill('20');
       await reps.nth(index).fill('10');
