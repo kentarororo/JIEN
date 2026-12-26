@@ -1,5 +1,30 @@
 ## READ-ONLY launch preflight for Claude
 
+## 26 December update for Claude
+
+READ-ONLY. Do not merge or deploy this branch. The earlier rehearsal below is historical.
+
+Starting from 5c408ee95fcad1064bfc5427e031c510176ace0d, main and all previously integrated heads except #322 were unchanged. Rehearsed #322 at 32c262d0ad67c33a14301f03affee065945fa7f1 (runtime 6324e1efe6f0afee37ac02ea2851ba4b1bc828d2) then #168 at 9f2a2d0aa808be2242fa2082ad1f29acd6ed6067. The primary app tree is 755fc0ae019631301f154d123c1164599f4a35b9.
+
+### Resolutions to carry forward
+- #322 applied cleanly to the primary tree. Keep auth outside SQLite and the displaced flag above auth across logout and session restore. Preserve #317's Windows baselines, including training-history-390-win32.png. All six match #317 byte for byte.
+- #168 conflicted in package.json. Preserve the existing pretest and test commands, append ai-guidance-errors.test.ts and wellness-provider-status.test.ts, and retain posttest in the consent variant. Compared against both parents and every tracked test file. All 85 primary and 87 detached unit files are registered.
+- Only the detached #320/#321 variant conflicted in AI Settings. Keep one useSQLiteContext import and db handle, pass db to savePersonalGeminiKey, and keep health and healthError state independent of connection status. Retain both localAiAllowed and the Edge allowsAi check before provider calls. In _layout keep #321's startup boundary around RootContent, add useCallback, and nest WebSQLiteGate with onDisplaced inside WebAuthGate.
+- #117 now opens AI connection through Settings, checks persisted success and offline error after reload, checks for leaked prompt or raw error strings, and records page errors throughout. The previous filter copied the empty error array at startup.
+- Wide desktop initially found zero load fields because the compact labels differ. Accept only the compact or numbered kg and rep labels in daily-driver and require nine of each.
+
+### Verification and limits
+
+Both trees passed frozen pnpm 11.16.0 install, design checks, TypeScript, pnpm test (623 primary and 632 detached executions, lifecycle scripts included) and production-mode pnpm e2e:build against the fake Supabase origin. Node 22.24.0 and Corepack 0.37.0, environment proxy and system CA enabled. No runtime edits after export. Browser tests used Linux Chromium, 1366×900 and Pixel 7 emulation, one worker per checkout, tracing off and a 150-second test budget.
+
+- Primary first run 11/12, then both offline day cases passed after the selector fix. Final rerun at 718f2b26ce9bd73f3b8393adc77df97955390815 passed all 12 together. Tests cover rejected key, quota, server configuration, missing endpoint, unavailable provider, offline retry and successful reply, redacted diagnostics after reopen, interrupted deletion cleanup and fresh onboarding, Google entry with a held SQLite lock, owner handoff across session restore, offline food and workout logging with reload and sync.
+- Detached #320 and #321 with #168 and updated #322 passed 10/10 including AI retry, deletion, recovery, consent withdrawal and AI denial for storage-only permission. Two additional runs reopened Wellness after offline withdrawal and reconnection. Both saw guidance off, Send disabled and zero chat calls. Version 1 responses were mocked. No schema applied and no #319 policy or RLS verification.
+- The 2.349 s simulated median is from docs/perf.md for #322 runtime 6324e1e, not a combined build or field measurement. Windows Edge training-history mismatch remains open. Physical installation, native/WebKit checks, live AI cause and provider configuration, deployed monitoring and production smoke remain unverified. No real account, key, deployment or live migration used.
+
+Claude should carry the resolutions to the original stack in board order only after independent Grok review, current phone and desktop evidence, fresh green CI and acceptance checks. Ken retains privacy, migration, key and spending decisions. Keep #319 separate. No launch verdict.
+
+## Historical rehearsal, 24 December
+
 Disposable integration evidence only. Do not merge, deploy, or use as a review verdict. Reapply resolutions to the original PRs in board order after their gates clear.
 
 ### Included heads in integration order
