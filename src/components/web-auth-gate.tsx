@@ -9,7 +9,7 @@ import {
   qaSignInFailureMessage,
   qaSignInInputError,
 } from '@/lib/auth/web-auth-state';
-import { getSupabaseClient } from '@/lib/db';
+import { getSupabaseClient } from '@/lib/db/supabase';
 import { radii, resolveTheme, spacing, typography } from '@/theme/tokens';
 
 type GateState =

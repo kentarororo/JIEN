@@ -16,6 +16,7 @@ import {
   reportWebSQLiteProviderError,
   WebSQLiteDatabaseLifecycle,
   WebSQLiteGate,
+  WebSQLiteHandoffPanel,
   WebSQLiteProviderErrorBoundary,
 } from '@/components/web-sqlite-gate';
 import {
@@ -25,7 +26,7 @@ import {
 } from '@/lib/auth/oauth';
 import { migrateDatabase, recordRuntimeDiagnostic } from '@/lib/db';
 import { configureNotificationHandling } from '@/lib/notifications';
-import { registerOfflineAppShell } from '@/lib/pwa';
+import { prepareDailyRoutes, registerOfflineAppShell } from '@/lib/pwa';
 import { JienThemeProvider, themes, useJienTheme } from '@/theme';
 
 configureNotificationHandling();
@@ -104,6 +105,7 @@ function DatabaseApp() {
 }
 
 function DatabaseRuntime() {
+  useEffect(prepareDailyRoutes, []);
   const db = useSQLiteContext();
   const recordError = useCallback((error: Error) => {
     void recordRuntimeDiagnostic(db, error).catch(() => undefined);
@@ -126,12 +128,18 @@ export default function RootLayout() {
     error?: string | string[];
     error_description?: string | string[];
   }>();
-  // Match the static server render on web and, critically, do not let SQLite
-  // begin loading until the browser URL has been checked for an OAuth return.
+  // Ownership belongs to the document. A cross-tab sign-out and sign-in
+  // must not remount a displaced owner when the auth gate changes state.
+  const [displaced, setDisplaced] = useState(false);
+  const onDisplaced = useCallback(() => setDisplaced(true), []);
+  // Check the browser URL for an OAuth return before loading SQLite.
   const [webUrlReady, setWebUrlReady] = useState(Platform.OS !== 'web');
 
   useEffect(() => {
-    if (Platform.OS === 'web') setWebUrlReady(true);
+    if (Platform.OS === 'web') {
+      document.body.removeAttribute('data-jien-boot');
+      setWebUrlReady(true);
+    }
   }, []);
 
   useEffect(() => {
@@ -154,11 +162,15 @@ export default function RootLayout() {
     };
   }
 
+  if (!callbackRequest && displaced) return <WebSQLiteHandoffPanel />;
+
+  // Web auth uses browser storage. Only an authenticated tab needs to
+  // request ownership of SQLite and wait for the previous owner to yield.
   return (
     <AppErrorBoundary scope="startup">
       {callbackRequest
         ? <OAuthCallbackCompletion request={callbackRequest} />
-        : <WebSQLiteGate><WebAuthGate><DatabaseApp /></WebAuthGate></WebSQLiteGate>}
+        : <WebAuthGate><WebSQLiteGate onDisplaced={onDisplaced}><DatabaseApp /></WebSQLiteGate></WebAuthGate>}
     </AppErrorBoundary>
   );
 }

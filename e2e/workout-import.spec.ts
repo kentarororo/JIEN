@@ -15,6 +15,8 @@ async function chooseCsv(page: Page, file: string | { name: string; mimeType: st
 
 async function openImport(page: Page) {
   await page.getByRole('tab', { name: 'Settings', exact: true }).click();
+  // The Settings chunk may still be loading after the tab press.
+  await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible();
   const data = page.getByRole('button', { name: 'Data', exact: true });
   if (await data.count()) await data.first().click();
   await page.getByRole('button', { name: 'Import workout history', exact: true }).click();

@@ -1,3 +1,4 @@
+import { createServer, get } from 'node:http';
 import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
@@ -208,4 +209,44 @@ test('AC3: a new deploy shows Update ready and Refresh activates it', async ({ c
     writeFileSync(swPath, original);
   }
   expect(errors).toEqual([]);
+});
+
+test('AC1/AC4: a signed-out visitor can reopen the welcome screen offline and reconnect', async ({ baseURL, page }) => {
+  // WebKit's setOffline can reject a reload before dispatching the worker fetch.
+  // Drop the origin connection instead, without disrupting the shared test server.
+  if (!baseURL) throw new Error('Missing test server URL');
+  let disconnected = false;
+  const origin = createServer((request, response) => {
+    if (disconnected) return response.destroy();
+    const target = new URL(baseURL);
+    target.pathname = (request.url ?? '/').split('?')[0] ?? '/';
+    const upstream = get(target, (result) => {
+      response.writeHead(result.statusCode ?? 502, result.headers);
+      result.pipe(response);
+    });
+    upstream.on('error', () => response.destroy());
+  });
+  await new Promise<void>((resolve, reject) => {
+    origin.once('error', reject);
+    origin.listen(0, '127.0.0.1', resolve);
+  });
+  try {
+    const address = origin.address();
+    if (!address || typeof address === 'string') throw new Error('Missing test origin');
+    const errors = collectPageErrors(page);
+    await page.goto(`http://127.0.0.1:${address.port}/`);
+    const signIn = page.getByText('Continue with Google', { exact: true });
+    await expect(signIn).toBeVisible();
+    await waitForControllingWorker(page);
+    disconnected = true;
+    await page.reload();
+    await expect(signIn).toBeVisible();
+    await expect(page.evaluate(() => fetch('/api/probe').then(() => true, () => false))).resolves.toBe(false);
+    disconnected = false;
+    await expect(page.evaluate(() => fetch('/api/probe').then(response => response.ok))).resolves.toBe(true);
+    expect(errors).toEqual([]);
+  } finally {
+    origin.close();
+    origin.closeAllConnections();
+  }
 });
