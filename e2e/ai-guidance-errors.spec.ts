@@ -32,7 +32,7 @@ async function openGuidance(page: Page) {
 }
 
 test('AI guidance failures give a plain next step and Settings shows last success and error (#117)', async ({ context, page }) => {
-  const errors = collectPageErrors(page).filter((message) => !/wellness-chat|Failed to load resource|404|40\d|50\d/.test(message));
+  const errors = collectPageErrors(page);
   await prepareIsolatedJienContext(context, page);
   await completeOnboarding(page);
   let mode: Mode = { status: 502, error: { code: 'AI_KEY_INVALID', message: 'server wording', retryable: false } };
@@ -88,10 +88,16 @@ test('AI guidance failures give a plain next step and Settings shows last succes
   await expect(page.getByText(/not medical advice/i).locator('visible=true').first()).toBeVisible();
 
   // Settings shows last success and last error without keys or prompts.
-  await page.goto('/settings/ai');
+  await page.getByRole('tab', { name: 'Settings', exact: true }).click();
+  await page.getByRole('button', { name: /^AI connection, Meal photos and wellness replies/ }).click();
+  await expect(page).toHaveURL(/\/settings\/ai$/);
   await expect(page.getByText('Guidance health on this device', { exact: true })).toBeVisible();
   await expect(page.getByText(/^Last successful reply: (?!No successful)/)).toBeVisible();
   await expect(page.getByText(/^Last error: .+\(.+\)$/)).toBeVisible();
   await expect(page.getByText(/Last error: None recorded/)).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByText(/^Last successful reply: (?!No successful)/)).toBeVisible();
+  await expect(page.getByText(/^Last error: AI needs a connection/)).toBeVisible();
+  await expect(page.getByText(/hawker dinner|server wording|qa-fail/)).toHaveCount(0);
   expect(errors).toEqual([]);
 });
