@@ -1,0 +1,72 @@
+{"pair":"1","variant":"main","task":"setup","taps":16,"fields":2,"chars":5,"actions":18,"ms":7348}
+{"pair":"1","variant":"main","task":"first breakfast including setup","taps":21,"fields":4,"chars":21,"actions":25,"ms":9798}
+{"pair":"1","variant":"main","task":"latest breakfast","taps":2,"fields":0,"chars":0,"actions":2,"ms":898}
+{"pair":"1","variant":"main","task":"open tray","taps":2,"fields":0,"chars":0,"actions":2,"ms":495}
+{"pair":"1","variant":"main","task":"hawker search through save","taps":4,"fields":3,"chars":28,"actions":7,"ms":1425}
+{"pair":"1","variant":"main","task":"pull","taps":22,"fields":28,"chars":76,"actions":50,"ms":4518}
+{"pair":"1","variant":"main","task":"breakfast after lunch","taps":5,"fields":0,"chars":0,"actions":5,"ms":542}
+{"pair":"1","variant":"main","task":"open prior exercise","taps":2,"fields":0,"chars":0,"actions":2,"ms":296}
+{"pair":"1","variant":"main","task":"match prior set","taps":2,"fields":0,"chars":0,"actions":2,"ms":123}
+{"pair":"1","variant":"rehearsal","task":"setup","taps":13,"fields":2,"chars":5,"actions":15,"ms":3381}
+{"pair":"1","variant":"rehearsal","task":"first breakfast including setup","taps":18,"fields":4,"chars":21,"actions":22,"ms":5101}
+{"pair":"1","variant":"rehearsal","task":"latest breakfast","taps":2,"fields":0,"chars":0,"actions":2,"ms":215}
+{"pair":"1","variant":"rehearsal","task":"open tray","taps":2,"fields":0,"chars":0,"actions":2,"ms":326}
+{"pair":"1","variant":"rehearsal","task":"hawker search through save","taps":4,"fields":3,"chars":28,"actions":7,"ms":1301}
+{"pair":"1","variant":"rehearsal","task":"pull","taps":22,"fields":28,"chars":76,"actions":50,"ms":3127}
+{"pair":"1","variant":"rehearsal","task":"breakfast after lunch","taps":5,"fields":0,"chars":0,"actions":5,"ms":402}
+{"pair":"1","variant":"rehearsal","task":"open prior exercise","taps":2,"fields":0,"chars":0,"actions":2,"ms":494}
+{"pair":"1","variant":"rehearsal","task":"match prior set","taps":1,"fields":0,"chars":0,"actions":1,"ms":58}
+{"pair":"2","variant":"rehearsal","task":"setup","taps":13,"fields":2,"chars":5,"actions":15,"ms":3434}
+{"pair":"2","variant":"rehearsal","task":"first breakfast including setup","taps":18,"fields":4,"chars":21,"actions":22,"ms":4530}
+{"pair":"2","variant":"rehearsal","task":"latest breakfast","taps":2,"fields":0,"chars":0,"actions":2,"ms":206}
+{"pair":"2","variant":"rehearsal","task":"open tray","taps":2,"fields":0,"chars":0,"actions":2,"ms":187}
+{"pair":"2","variant":"rehearsal","task":"hawker search through save","taps":4,"fields":3,"chars":28,"actions":7,"ms":1199}
+{"pair":"2","variant":"rehearsal","task":"pull","taps":22,"fields":28,"chars":76,"actions":50,"ms":3480}
+{"pair":"2","variant":"rehearsal","task":"breakfast after lunch","taps":5,"fields":0,"chars":0,"actions":5,"ms":489}
+{"pair":"2","variant":"rehearsal","task":"open prior exercise","taps":2,"fields":0,"chars":0,"actions":2,"ms":469}
+{"pair":"2","variant":"rehearsal","task":"match prior set","taps":1,"fields":0,"chars":0,"actions":1,"ms":59}
+{"pair":"2","variant":"main","task":"setup","taps":16,"fields":2,"chars":5,"actions":18,"ms":2949}
+{"pair":"2","variant":"main","task":"first breakfast including setup","taps":21,"fields":4,"chars":21,"actions":25,"ms":4048}
+{"pair":"2","variant":"main","task":"latest breakfast","taps":2,"fields":0,"chars":0,"actions":2,"ms":348}
+{"pair":"2","variant":"main","task":"open tray","taps":2,"fields":0,"chars":0,"actions":2,"ms":191}
+{"pair":"2","variant":"main","task":"hawker search through save","taps":4,"fields":3,"chars":28,"actions":7,"ms":1248}
+{"pair":"2","variant":"main","task":"pull","taps":22,"fields":28,"chars":76,"actions":50,"ms":4298}
+{"pair":"2","variant":"main","task":"breakfast after lunch","taps":5,"fields":0,"chars":0,"actions":5,"ms":764}
+{"pair":"2","variant":"main","task":"open prior exercise","taps":2,"fields":0,"chars":0,"actions":2,"ms":277}
+{"pair":"2","variant":"main","task":"match prior set","taps":2,"fields":0,"chars":0,"actions":2,"ms":124}
+{"pair":"3","variant":"main","task":"setup","taps":16,"fields":2,"chars":5,"actions":18,"ms":3423}
+{"pair":"3","variant":"main","task":"first breakfast including setup","taps":21,"fields":4,"chars":21,"actions":25,"ms":4866}
+{"pair":"3","variant":"main","task":"latest breakfast","taps":2,"fields":0,"chars":0,"actions":2,"ms":253}
+{"pair":"3","variant":"main","task":"open tray","taps":2,"fields":0,"chars":0,"actions":2,"ms":226}
+{"pair":"3","variant":"main","task":"hawker search through save","taps":4,"fields":3,"chars":28,"actions":7,"ms":1161}
+{"pair":"3","variant":"main","task":"pull","taps":22,"fields":28,"chars":76,"actions":50,"ms":4414}
+{"pair":"3","variant":"main","task":"breakfast after lunch","taps":5,"fields":0,"chars":0,"actions":5,"ms":523}
+{"pair":"3","variant":"main","task":"open prior exercise","taps":2,"fields":0,"chars":0,"actions":2,"ms":260}
+{"pair":"3","variant":"main","task":"match prior set","taps":2,"fields":0,"chars":0,"actions":2,"ms":132}
+{"pair":"3","variant":"rehearsal","task":"setup","taps":13,"fields":2,"chars":5,"actions":15,"ms":3254}
+{"pair":"3","variant":"rehearsal","task":"first breakfast including setup","taps":18,"fields":4,"chars":21,"actions":22,"ms":4450}
+{"pair":"3","variant":"rehearsal","task":"latest breakfast","taps":2,"fields":0,"chars":0,"actions":2,"ms":205}
+{"pair":"3","variant":"rehearsal","task":"open tray","taps":2,"fields":0,"chars":0,"actions":2,"ms":230}
+{"pair":"3","variant":"rehearsal","task":"hawker search through save","taps":4,"fields":3,"chars":28,"actions":7,"ms":1243}
+{"pair":"3","variant":"rehearsal","task":"pull","taps":22,"fields":28,"chars":76,"actions":50,"ms":3687}
+{"pair":"3","variant":"rehearsal","task":"breakfast after lunch","taps":5,"fields":0,"chars":0,"actions":5,"ms":414}
+{"pair":"3","variant":"rehearsal","task":"open prior exercise","taps":2,"fields":0,"chars":0,"actions":2,"ms":534}
+{"pair":"3","variant":"rehearsal","task":"match prior set","taps":1,"fields":0,"chars":0,"actions":1,"ms":74}
+{"pair":"4","variant":"rehearsal","task":"setup","taps":13,"fields":2,"chars":5,"actions":15,"ms":3526}
+{"pair":"4","variant":"rehearsal","task":"first breakfast including setup","taps":18,"fields":4,"chars":21,"actions":22,"ms":4850}
+{"pair":"4","variant":"rehearsal","task":"latest breakfast","taps":2,"fields":0,"chars":0,"actions":2,"ms":269}
+{"pair":"4","variant":"rehearsal","task":"open tray","taps":2,"fields":0,"chars":0,"actions":2,"ms":245}
+{"pair":"4","variant":"rehearsal","task":"hawker search through save","taps":4,"fields":3,"chars":28,"actions":7,"ms":1766}
+{"pair":"4","variant":"rehearsal","task":"pull","taps":22,"fields":28,"chars":76,"actions":50,"ms":3492}
+{"pair":"4","variant":"rehearsal","task":"breakfast after lunch","taps":5,"fields":0,"chars":0,"actions":5,"ms":449}
+{"pair":"4","variant":"rehearsal","task":"open prior exercise","taps":2,"fields":0,"chars":0,"actions":2,"ms":562}
+{"pair":"4","variant":"rehearsal","task":"match prior set","taps":1,"fields":0,"chars":0,"actions":1,"ms":83}
+{"pair":"4","variant":"main","task":"setup","taps":16,"fields":2,"chars":5,"actions":18,"ms":3160}
+{"pair":"4","variant":"main","task":"first breakfast including setup","taps":21,"fields":4,"chars":21,"actions":25,"ms":4326}
+{"pair":"4","variant":"main","task":"latest breakfast","taps":2,"fields":0,"chars":0,"actions":2,"ms":263}
+{"pair":"4","variant":"main","task":"open tray","taps":2,"fields":0,"chars":0,"actions":2,"ms":237}
+{"pair":"4","variant":"main","task":"hawker search through save","taps":4,"fields":3,"chars":28,"actions":7,"ms":1103}
+{"pair":"4","variant":"main","task":"pull","taps":22,"fields":28,"chars":76,"actions":50,"ms":4214}
+{"pair":"4","variant":"main","task":"breakfast after lunch","taps":5,"fields":0,"chars":0,"actions":5,"ms":398}
+{"pair":"4","variant":"main","task":"open prior exercise","taps":2,"fields":0,"chars":0,"actions":2,"ms":361}
+{"pair":"4","variant":"main","task":"match prior set","taps":2,"fields":0,"chars":0,"actions":2,"ms":134}
