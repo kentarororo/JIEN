@@ -1,6 +1,78 @@
 # Welcome performance and installation
 
-## Signed-out startup and first click
+## 26 December · main 2ef5b56 → PR 6324e1e
+
+**Median welcome LCP fell from 3,115 to 2,349 ms.** The nearest-rank
+75th percentile fell from 3,297 to 2,464 ms. Eight of ten PR loads met
+2.5 seconds. Two took 2,542 and 2,989 ms. These are synthetic cold loads
+on Linux Chromium, with no claim about production field percentiles.
+
+The Google sign-in button appeared sooner in every pair (median 3,374 →
+2,544 ms). All 20 clicks reached the intercepted authorization request.
+The median click-to-request time was similar (120 → 124 ms). The first
+paint was slightly later (178 → 193 ms), so the improvement is in reaching
+the welcome content. Initial page scripts stayed constant across rounds.
+
+| Page JS | Main | PR | Reduction |
+| --- | ---: | ---: | ---: |
+| Gzip body bytes | 694,711 | 554,978 | 20.11% |
+| Decoded bytes | 2,616,580 | 2,097,804 | 19.83% |
+
+### Reproduction and distribution
+
+Follow the [measurement method](#method-and-original-comparison-main-vs-0e614cf)
+with a synthetic production export of each revision. Serve **both** with
+the PR's `scripts/serve-e2e-web.mjs` from their respective export parents
+(the directory containing `dist/`). Use `JIEN_GZIP=1` for both and
+`JIEN_E2E_PORT=4174` for main, default 4173 for the PR. Run
+`node scripts/measure-welcome.mjs --compare --check-click` from the PR.
+Use the click option only with synthetic configuration.
+
+A used the existing exports. B followed a clean `pnpm e2e:build` on the PR
+and a byte-for-byte comparison of both PR export directories. Run the
+same command for each batch. Every cell shows main → PR in milliseconds.
+Main went first in odd rounds. Each navigation began at `/` in a fresh
+browser context, with no concurrent build or browser tests.
+
+| Round | FCP | LCP | Button visible | Click to request | Last JS response | Long tasks |
+| --- | --- | --- | --- | --- | --- | --- |
+| A1 | 196 → 192 | 3155 → 2262 | 3399 → 2449 | 112 → 127 | 1643 → 1947 | 861 → 605 |
+| A2 | 182 → 187 | 3026 → 2464 | 3350 → 2701 | 144 → 122 | 1618 → 2019 | 736 → 744 |
+| A3 | 171 → 193 | 3331 → 2215 | 3585 → 2405 | 118 → 104 | 1623 → 1911 | 1079 → 627 |
+| A4 | 170 → 209 | 3297 → 2328 | 3543 → 2478 | 188 → 129 | 1624 → 2027 | 915 → 684 |
+| A5 | 193 → 250 | 3624 → 2989 | 3900 → 3157 | 138 → 128 | 1649 → 2560 | 1193 → 1141 |
+| B1 | 204 → 189 | 3105 → 2268 | 3332 → 2541 | 96 → 190 | 1651 → 1903 | 797 → 593 |
+| B2 | 171 → 198 | 3046 → 2453 | 3326 → 2557 | 131 → 118 | 1619 → 2181 | 763 → 803 |
+| B3 | 174 → 189 | 2926 → 2370 | 3269 → 2548 | 118 → 132 | 1624 → 2001 | 695 → 707 |
+| B4 | 176 → 222 | 3068 → 2542 | 3328 → 2741 | 123 → 114 | 1626 → 2046 | 748 → 710 |
+| B5 | 180 → 168 | 3125 → 2254 | 3403 → 2346 | 117 → 122 | 1631 → 1937 | 825 → 660 |
+
+The final script response includes the separately requested tab layout.
+Its median arrival moved from 1,625 to 2,010 ms, while summed long-task
+time through button observation fell from 811 to 696 ms. The slowest PR
+run also had the latest script response and most long-task time. Future
+profiling should check that layout request and shared module execution
+under load. Both batch medians were below the target, so this measurement
+does not change the runtime, worker or route warming.
+
+### Verification on the measured revision
+
+Typecheck, the production web export and all 564 unit tests passed.
+Playwright ran the welcome-startup, qa-sign-in, offline-pwa and
+offline-routes specs plus the isolated daily loop. Linux bundled Chromium
+substituted for Edge. The desktop profile passed 11/12, mobile Chromium
+12/12 and mobile WebKit 9/9. Both mobile daily loops completed deletion and
+fresh setup with the retired tab open. A separate local desktop check
+confirmed the synthetic deletion response, return to sign-in and fresh
+setup with that tab still displaced.
+
+The desktop daily loop stopped before deletion at the existing
+`training-history-390.png` mismatch. The [Windows run](https://github.com/kentarororo/JIEN/actions/runs/51714535710)
+also reported that mismatch (166 passed, 22 skipped, one failed).
+The snapshot and tolerances are unchanged. Physical home-screen installation
+and live sign-in remain unverified.
+
+## Earlier startup work (86ac18b)
 
 While profiling `14ef3f9`, the entry bundle finished at 1,364 ms in one
 instrumented load. Chromium then reported 458 and 261 ms main-thread
@@ -24,7 +96,7 @@ finalized. A deterministic unit test reproduced this ordering on `14ef3f9`.
 The fix marks the handle closed synchronously and sequences SQLite close
 behind the existing operation chain. Queued operations still reject.
 
-### Final paired cold runs
+### Paired cold runs at 86ac18b
 
 Use the method below with the unmodified `14ef3f9` synthetic export on 4174
 and the final export on 4173. Start the baseline with
@@ -52,8 +124,7 @@ control is actionable.
 
 LCP improved in all five pairs, with a median within-pair saving of 416 ms.
 Button visibility improved in four. All ten clicks started authorization,
-with mixed timings. **The 2.5 s target remains open.** Even the fastest
-final run took 2,521 ms. Initial page JS was 2,097,333 bytes, 555,484 gzip
+with mixed timings. The fastest run at that revision took 2,521 ms. Initial page JS was 2,097,333 bytes, 555,484 gzip
 vs 555,604 on the previous head and 694,711 on main (`2ef5b56`), a 20.04%
 reduction from main. Script delivery and execution still dominate startup.
 
