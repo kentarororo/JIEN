@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { collectPageErrors, completeOnboarding, fixJienClock, prepareIsolatedJienContext } from './helpers';
+import { collectPageErrors, completeOnboarding, fixJienClock, prepareIsolatedJienContext, reloadFoodRoute } from './helpers';
 
 /**
  * Persona 3 (competitive bodybuilder in prep) friction journey from docs/qa/personas.md (issue #27).
@@ -30,6 +30,18 @@ class Meter {
 
 const visible = (locator: Locator) => locator.filter({ visible: true });
 const status = (page: Page, label: string) => visible(page.getByLabel(`Food day status: ${label}`, { exact: true }));
+
+// Reload keeps /food selected. Wait for the new day to render, including the
+// restored log, before interacting with its tab or changing the fixture clock.
+async function reloadFoodDay(page: Page, expected: 'Partial' | 'Not logged') {
+  await reloadFoodRoute(page);
+  await expect(status(page, expected)).toBeVisible();
+}
+
+async function expectEditedPortions(page: Page) {
+  await expect(visible(page.getByRole('button', { name: 'Edit Chicken breast, cooked, 298 calories', exact: true }))).toHaveCount(1);
+  await expect(visible(page.getByRole('button', { name: 'Edit White rice, cooked, 325 calories', exact: true }))).toHaveCount(1);
+}
 
 async function openFoodDay(page: Page, daysAgo: number) {
   await page.getByRole('tab', { name: 'Food', exact: true }).click();
@@ -133,7 +145,7 @@ test('persona 3 bodybuilder in prep: six gram-weighed meals, copy days, then rev
 
   // Day 2: copy day 1 in one action, then change two portions.
   await page.clock.setFixedTime(new Date(Date.parse('2026-08-30T04:00:00.000Z')));
-  await page.reload();
+  await reloadFoodDay(page, 'Not logged');
   await openFoodDay(page, 0);
   m.start();
   await m.tap(visible(page.getByRole('button', { name: 'Copy yesterday', exact: true })));
@@ -148,14 +160,17 @@ test('persona 3 bodybuilder in prep: six gram-weighed meals, copy days, then rev
     await m.tap(page.getByRole('button', { name: 'Save portion', exact: true }));
     await expect(page.getByLabel('Portion', { exact: true })).toHaveCount(0);
   }
-  await page.waitForTimeout(800);
+  await expectEditedPortions(page);
   m.stop('Day 2: change two portions (first chicken row 200 → 180 g, first rice row 150 → 250 g)');
-  await page.reload(); await openFoodDay(page, 0); await expect(status(page, 'Partial')).toBeVisible();
+  await reloadFoodDay(page, 'Partial');
+  await openFoodDay(page, 0);
+  await expect(status(page, 'Partial')).toBeVisible();
+  await expectEditedPortions(page);
   m.notes.push(`day2 rows: ${JSON.stringify(await visible(page.getByRole('button', { name: /^Edit / })).evaluateAll((els) => els.map((e) => e.getAttribute('aria-label'))))}`);
 
   // Day 3: copy again and add a cheat item.
   await page.clock.setFixedTime(new Date(Date.parse('2026-08-31T04:00:00.000Z')));
-  await page.reload();
+  await reloadFoodDay(page, 'Not logged');
   await openFoodDay(page, 0);
   m.start();
   await m.tap(visible(page.getByRole('button', { name: 'Copy yesterday', exact: true })));

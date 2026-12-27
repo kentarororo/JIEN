@@ -123,6 +123,17 @@ export function collectPageErrors(page: Page): string[] {
   return errors;
 }
 
+// A document load can finish before SQLite opens. Account restore follows,
+// then the tab bar. Fast restores can go straight to the tab between polls.
+export async function reloadFoodRoute(page: Page) {
+  await expect(page).toHaveURL(/\/food$/);
+  await page.reload();
+  const tab = page.getByRole('tab', { name: 'Food', exact: true });
+  await expect(page.getByText('Restoring account', { exact: true }).or(tab)).toBeVisible();
+  await expect(tab).toBeVisible();
+  await expect(page).toHaveURL(/\/food$/);
+}
+
 export async function fixJienClock(page: Page, offsetMs = 0) {
   await page.clock.setFixedTime(new Date(FIXED_NOW.getTime() + offsetMs));
 }
