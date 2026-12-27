@@ -109,6 +109,8 @@ const newBlock = (exerciseId: string): DraftExercise => ({
   historyRequestId: null,
 });
 type UntickedPrompt = {
+  blocks: DraftExercise[];
+  unit: LoadUnit;
   untickedCount: number;
   offerMarkAll: boolean;
   /** Unticked rows that can't be saved, named so leaving them out is never silent. */
@@ -138,7 +140,7 @@ export default function NewWorkoutScreen() {
   // A set row that can't be ticked yet, shown under that exercise's Complete sets button.
   const [blockError, setBlockError] = useState<{ blockKey: string; message: string } | null>(null);
   // Filled-in rows nobody ticked: Save asks once instead of blocking (issue 78).
-  const [untickedPrompt, setUntickedPrompt] = useState<UntickedPrompt | null>(null);
+  const [pendingReview, setUntickedPrompt] = useState<UntickedPrompt | null>(null);
   // Save's own message sits beside the Save button, so a tap never looks like it did
   // nothing while the reason is thousands of pixels up the form (issue 236). It belongs
   // to the form as it was, so it clears as soon as a set changes.
@@ -244,6 +246,14 @@ export default function NewWorkoutScreen() {
     ...block,
     blankLoadIsBodyweight: blankLoadIsBodyweight(block.exerciseId),
   })), [blankLoadIsBodyweight]);
+  // Only offer to omit rows the user has just reviewed. History updates
+  // replace the block object but leave its immutable set list intact.
+  const untickedPrompt = pendingReview && pendingReview.unit === unit
+    && pendingReview.blocks.length === blocks.length
+    && pendingReview.blocks.every((previous, index) => {
+      const current = blocks[index];
+      return current && previous.key === current.key && previous.exerciseId === current.exerciseId && previous.sets === current.sets;
+    }) ? pendingReview : null;
   const draftSummary = useMemo(() => summarizeWorkoutDraft(withBodyweightLoads(blocks)), [blocks, withBodyweightLoads]);
   const draftMuscleCredits = useMemo(() => summarizeDraftMuscleCredits(blocks, catalog ?? []), [blocks, catalog]);
 
@@ -687,6 +697,8 @@ export default function NewWorkoutScreen() {
         setFormError(null);
         setSaveError(null);
         setUntickedPrompt({
+          blocks,
+          unit,
           untickedCount: pending.untickedSetCount,
           offerMarkAll: decision.offerMarkAll,
           unsaved: describeUnsavedUntickedRows(blocks),
