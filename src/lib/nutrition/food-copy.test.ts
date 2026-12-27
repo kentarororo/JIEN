@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { buildFoodAgainMeal, buildFoodCopyMeals, describePreviousFoodCopyMeal, foodCopyEmptyMessage, type FoodCopyRow } from './food-copy.ts';
+import { repeatChoices, foodTimeBand, buildFoodAgainMeal, buildFoodCopyMeals, describePreviousFoodCopyMeal, foodCopyEmptyMessage, type FoodCopyRow } from './food-copy.ts';
 
 const row = (overrides: Partial<FoodCopyRow> = {}): FoodCopyRow => ({
   mealId: 'lunch', mealName: 'Hawker lunch', mealType: 'lunch', eatenAt: '2026-10-20T04:30:00.000Z',
@@ -84,4 +84,25 @@ test('Log again refuses an empty or broken portion instead of logging zero (#142
   assert.throws(() => buildFoodAgainMeal({ ...barley, quantity: 0 }, '2026-11-28', now), /portion above 0/);
   assert.throws(() => buildFoodAgainMeal({ ...barley, caloriesKcal: Number.NaN }, '2026-11-28', now), /portion above 0/);
   assert.throws(() => buildFoodAgainMeal({ ...barley, fibreG: -1 }, '2026-11-28', now), /portion above 0/);
+});
+
+test('repeat choices use local time, honour meal labels and skip timing suggestions for backfills', () => {
+  const target = '2026-09-01';
+  const now = new Date(2026, 8, 1, 9, 59);
+  const meal = (id: string, hour: number, type: 'other' | 'snack' | 'breakfast' = 'other') => ({
+    id, name: 'Old title', itemCount: 1, type, eatenAt: new Date(2026, 7, 31, hour).toISOString(),
+  });
+  const meals = [meal('toast', 8), meal('coffee', 9, 'snack'), meal('rice', 12)];
+  const items = meals.map(({ id }) => ({ id, mealId: id, name: id, quantity: 1, unit: 'piece', caloriesKcal: 80 }));
+  const day = { date: '2026-08-31', meals, items };
+  const choices = repeatChoices([day], target, now);
+  assert.deepEqual(choices.map(choice => choice.id), ['toast', 'rice']);
+  assert.equal(choices[0]?.name, 'toast');
+  assert.equal(choices[0]?.caloriesKcal, 80);
+  assert.deepEqual(repeatChoices([day], target, new Date(2026, 8, 1, 10)).map(choice => choice.id), ['rice']);
+  assert.deepEqual(repeatChoices([day], day.date, now).map(choice => choice.id), ['rice']);
+  assert.deepEqual(repeatChoices([day], '2026-08-30', now), []);
+  assert.deepEqual(repeatChoices([], target, now), []);
+  assert.deepEqual([0, 9, 10, 14, 15, 20, 21, 23].map(foodTimeBand),
+    ['morning', 'morning', 'midday', 'midday', 'evening', 'evening', 'late', 'late']);
 });

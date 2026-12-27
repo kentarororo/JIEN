@@ -5,7 +5,7 @@ import { useCallback, useState } from 'react';
 import { Alert, Platform, Pressable, StyleSheet, View } from 'react-native';
 
 import { AnimatedNumber, ScreenSkeleton } from '@/components/motion';
-import { AppText, Button, Card, EmptyState, ProgressBar, Screen, ScreenHeading, SectionHeading, StatePanel } from '@/components/ui';
+import { AppText, pressedFeedback, Button, Card, EmptyState, ProgressBar, Screen, ScreenHeading, SectionHeading, StatePanel } from '@/components/ui';
 import { useScreenData } from '@/hooks/use-screen-data';
 import { DailyFoodEntry, DailyFoodQuickAdd, type FoodSelection } from '@/components/daily-food-entry';
 import { FoodCopyActions } from '@/components/food-copy-actions';
@@ -14,7 +14,7 @@ import { reconcileMealGapNotification } from '@/lib/notifications';
 import {
   discardQueuedMealPhoto,
   addFoodCatalogItemsToDay,
-  getDailyNutrition, getLatestFoodCopyMeal, copyFoodHistoryToDay,
+  getDailyNutrition, listRecentFoodCopyDays, copyFoodHistoryToDay,
   listDailyFoodItems,
   getMealPhotoQueueSummary,
   markFoodCatalogItemUsed,
@@ -36,7 +36,8 @@ import {
   isPlausibleCompleteDay,
   MIN_PLAUSIBLE_COMPLETE_DAY_KCAL,
 } from '@/lib/nutrition/adaptive-targets';
-import { radii, spacing, typography, useJienTheme } from '@/theme';
+import { repeatChoices } from '@/lib/nutrition/food-copy';
+import { controls, radii, spacing, typography, useJienTheme } from '@/theme';
 
 function confirmNearEmptyDay(caloriesKcal: number): Promise<boolean> {
   if (isPlausibleCompleteDay(caloriesKcal)) return Promise.resolve(true);
@@ -142,13 +143,13 @@ export default function FoodScreen() {
   const todayKey = toLocalDateKey();
   const selectedDate = historicalDateKey(date, todayKey);
   const loader = useCallback(async () => {
-    const [nutrition, photoQueue, items, latest] = await Promise.all([
+    const [nutrition, photoQueue, items, days] = await Promise.all([
       getDailyNutrition(db, selectedDate),
       getMealPhotoQueueSummary(db),
       listDailyFoodItems(db, selectedDate),
-      getLatestFoodCopyMeal(db, selectedDate),
+      listRecentFoodCopyDays(db, shiftLocalDateKey(selectedDate, 1)),
     ]);
-    return { nutrition, photoQueue, items, latest };
+    return { nutrition, photoQueue, items, choices: repeatChoices(days, selectedDate) };
   }, [db, selectedDate]);
   const { data, error, loading, reload } = useScreenData(loader);
   const [queueBusy, setQueueBusy] = useState(false);
@@ -362,19 +363,45 @@ export default function FoodScreen() {
           ) : null}
           {queueMessage ? <Card style={{ backgroundColor: colors.surfaceMuted }}><AppText>{queueMessage}</AppText></Card> : null}
 
-          {data.latest && !selection && !undo ? (
-            <Button variant="secondary" icon="repeat-outline" accessibilityLabel={`Repeat ${data.latest.name}`}
-              label={`Repeat ${data.latest.name} · ${Math.round(data.latest.caloriesKcal)} kcal`}
-              busy={repeating} onPress={async () => {
-                if (repeating || !data.latest) return;
-                setRepeating(true);
-                try {
-                  const copy = await copyFoodHistoryToDay(db, { mealId: data.latest.id, targetDate: selectedDate });
-                  showFoodMessage(`${data.latest.name} added.`, { kind: 'copy', mealIds: copy.mealIds });
-                  void reload();
-                } catch { showFoodMessage('Could not repeat this meal. Check the food log and try again.'); }
-                finally { setRepeating(false); }
-              }} />
+          {data.choices.length && !selection && !undo && !loading && !error ? (
+            <View style={[styles.group, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+              {data.choices.map((meal, index) => {
+                const day = meal.eatenOn === todayKey ? 'Today'
+                  : meal.eatenOn === shiftLocalDateKey(todayKey, -1) ? 'Yesterday' : formatFoodDate(meal.eatenOn);
+                const summary = `${day}, ${formatTime(meal.eatenAt)} · ${meal.items.length} food${meal.items.length === 1 ? '' : 's'} · ${Math.round(meal.caloriesKcal)} kcal`;
+                return (
+                  <View key={meal.id}>
+                    {index > 0 ? <View style={[styles.divider, { backgroundColor: colors.border }]} /> : null}
+                    <Pressable accessibilityRole="button" disabled={repeating}
+                      accessibilityLabel={`${meal.title === 'Repeat latest meal' ? 'Repeat ' + meal.name + ', latest meal' : meal.title + ', ' + meal.name}. ${summary}`}
+                      accessibilityState={{ disabled: repeating, busy: repeating }}
+                      style={({ pressed }) => [styles.repeatRow, (pressed || repeating) && pressedFeedback]}
+                      onPress={async () => {
+                        if (repeating) return;
+                        setRepeating(true);
+                        try {
+                          const copy = await copyFoodHistoryToDay(db, {
+                            mealId: meal.id, expectedItems: meal.items, targetDate: selectedDate,
+                          });
+                          showFoodMessage(`${meal.name} added.`, { kind: 'copy', mealIds: copy.mealIds });
+                        } catch {
+                          showFoodMessage('Could not repeat this meal. Check the food log and try again.');
+                        } finally {
+                          await reload();
+                          setRepeating(false);
+                        }
+                      }}>
+                      <Ionicons name="repeat-outline" size={22} color={colors.accent} />
+                      <View style={styles.repeatText}>
+                        <AppText style={[styles.repeatTitle, { color: colors.accent }]}>{meal.title}</AppText>
+                        <AppText>{meal.name}</AppText>
+                        <AppText style={[styles.repeatSummary, { color: colors.textMuted }]}>{summary}</AppText>
+                      </View>
+                    </Pressable>
+                  </View>
+                );
+              })}
+            </View>
           ) : null}
           <View style={[styles.group, styles.hero, { backgroundColor: colors.surface, borderColor: colors.border }]}>
             <View accessible role="group" accessibilityLabel={calorieLabel} style={styles.calorieBlock}>
@@ -509,6 +536,10 @@ export default function FoodScreen() {
 const styles = StyleSheet.create({
   dayButton: { minWidth: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center', borderRadius: radii.pill },
   dayButtonSpace: { width: 48 },
+  repeatRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, padding: spacing.md, minHeight: controls.minimumTouchTarget },
+  repeatText: { flex: 1, minWidth: 0 },
+  repeatTitle: { fontWeight: '600' },
+  repeatSummary: { ...typography.label, fontVariant: ['tabular-nums'] },
   dateNavigator: { gap: spacing.xs },
   dateNavigatorRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
   dateNavigatorLabel: { flex: 1, minWidth: 0, alignItems: 'center' },

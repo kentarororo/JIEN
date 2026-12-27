@@ -133,7 +133,12 @@ test('daily food items preserve meal history, isolate edits and atomically sync 
     assert.deepEqual(copyDays.map((day) => day.date), ['2026-01-02', '2026-01-01']);
     assert.equal(copyDays[0]?.items.length, 2);
     assert.equal((await getLatestFoodCopyMeal(db, '2026-01-02'))?.id, id, 'previous meal includes the selected day');
-    const mealCopy = await copyFoodHistoryToDay(db, { targetDate: '2026-01-03', mealId: id });
+    const preview = copyDays[0]!.items;
+    await assert.rejects(copyFoodHistoryToDay(db, {
+      targetDate: '2026-01-03', mealId: id, expectedItems: preview.slice(1),
+    }), /meal changed/);
+    assert.equal((await listDailyFoodItems(db, '2026-01-03')).length, 0);
+    const mealCopy = await copyFoodHistoryToDay(db, { targetDate: '2026-01-03', mealId: id, expectedItems: preview });
     assert.equal(mealCopy.count, 2);
     assert.equal(mealCopy.mealIds.length, 1, 'a one-meal copy creates one meal');
     assert.equal((await listDailyFoodItems(db, '2026-01-03')).length, 2);
@@ -1301,6 +1306,7 @@ test('main-thread database persists committed work and isolates delayed transact
     assert.ok((await database.getFirstAsync<{ count: number }>('SELECT COUNT(*) AS count FROM meal_photo_jobs'))!.count > 0);
     assert.ok((await database.getFirstAsync<{ count: number }>('SELECT COUNT(*) AS count FROM app_settings'))!.count > 0);
     await resetLocalAccountData(database, new Date('2026-09-02T09:00:00.000Z'));
+    assert.deepEqual(await listRecentFoodCopyDays(database, '2099-01-01'), [], 'no repeat history survives account reset');
     for (const table of [
       'workouts',
       'workout_sets',
