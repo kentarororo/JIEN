@@ -1,0 +1,27 @@
+import { defineConfig } from '@playwright/test';
+export default defineConfig({
+  testMatch: 'ricecheck.ts',
+  workers: 1,
+  timeout: 90000,
+  expect: { timeout: 12000 },
+  reporter: 'line',
+  outputDir: '.playwright-results',
+  use: {
+    baseURL: 'http://127.0.0.1:' + process.env.PORT,
+    viewport: { width: 390, height: 844 },
+    locale: 'en-SG',
+    timezoneId: 'Asia/Singapore',
+    serviceWorkers: 'block',
+    actionTimeout: 12000,
+  },
+  projects: [
+    {
+      name: 'chromium',
+      use: {
+        browserName: 'chromium',
+        launchOptions: { executablePath: '/usr/bin/chromium' },
+      },
+    },
+    { name: 'webkit', use: { browserName: 'webkit' } },
+  ],
+});
