@@ -583,11 +583,11 @@ export default function NewWorkoutScreen() {
     } : block));
   };
 
-  const addSet = (blockKey: string) => {
+  const addSet = (blockKey: string, kind: 'working' | 'drop' = 'working') => {
     setFormError(null);
     setBlocks((current) => current.map((block) => block.key === blockKey ? {
       ...block,
-      sets: [...block.sets, newSet(latestValidWorkoutLoad(block.sets) ?? '')],
+      sets: [...block.sets, kind === 'drop' ? { ...newSet(), kind } : newSet(latestValidWorkoutLoad(block.sets) ?? '')],
     } : block));
   };
 
@@ -1056,9 +1056,12 @@ export default function NewWorkoutScreen() {
 
             <View style={styles.setActions}>
               <Button label="Add set" onPress={() => addSet(block.key)} variant="secondary" />
+              {selected && startedSets.some((set) => set.kind !== 'warmup' && isSavableWorkoutSet(set, bodyweightLoad)) ? (
+                <Button label="Add drop set" onPress={() => addSet(block.key, 'drop')} variant="secondary" />
+              ) : null}
               {loadFill.filledCount > 0 ? <Button label={`Fill ${loadFill.filledCount} blank load${loadFill.filledCount === 1 ? '' : 's'}`} onPress={() => fillBlankLoads(block.key)} variant="quiet" /> : null}
               <AppText style={[styles.setActionNote, { color: colors.textMuted }]}>{latestLoad
-                ? `A new set reuses ${latestLoad} ${unit}; reps and RPE stay blank.`
+                ? `Add set reuses ${latestLoad} ${unit}. Drop sets start blank.`
                 : bodyweightLoad
                 ? 'Leave Load blank for bodyweight, or enter any weight you add.'
                 : 'Enter one load to unlock quick fill. Existing loads are never overwritten.'}</AppText>
