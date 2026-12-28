@@ -1,14 +1,22 @@
 import { expect, test } from '@playwright/test';
-import { completeOnboarding, expectNoHorizontalOverflow, fixJienClock, prepareIsolatedJienContext } from './helpers';
+import { completeOnboarding, expectNoHorizontalOverflow, fillOnboardingForm, fixJienClock, prepareIsolatedJienContext } from './helpers';
 
 test('privacy before sync, local setup, retry and withdrawal', async ({ context, page }, info) => {
   await fixJienClock(page);
   await page.route('**/sw.js', route => route.abort());
-  await prepareIsolatedJienContext(context, page);
   const evidence = async (name: string) => {
     await expectNoHorizontalOverflow(page);
     if (process.env.CAPTURE_PRIVACY) await page.screenshot({ path: `docs/qa/privacy-314/${info.project.name}-${name}.png` });
   };
+  // Read the public notice before injecting the session. Otherwise startup can
+  // see the session first and open the signed-in choices screen instead.
+  await prepareIsolatedJienContext(context, page, async () => {
+    await page.getByRole('button', { name: 'Privacy notice' }).click();
+    await expect(page.getByText('What stays on this device')).toBeVisible();
+    await evidence('notice');
+    await page.getByRole('button', { name: 'Back' }).click();
+    await expect(page.getByRole('button', { name: 'Continue with Google' })).toBeVisible();
+  });
   let remote: Record<string, unknown> | null = null;
   let fail = false;
   const calls: string[] = [];
@@ -29,10 +37,6 @@ test('privacy before sync, local setup, retry and withdrawal', async ({ context,
     if (request.method() === 'POST') calls.push(path);
     return route.fallback();
   });
-  await page.getByRole('button', { name: 'Privacy notice' }).click();
-  await expect(page.getByText('What stays on this device')).toBeVisible();
-  await evidence('notice');
-  await page.getByRole('button', { name: 'Back' }).click();
   await page.goto('/');
   const sync = page.getByRole('checkbox', { name: 'Sync health records' });
   const ai = page.getByRole('checkbox', { name: 'Allow AI guidance' });
@@ -42,9 +46,17 @@ test('privacy before sync, local setup, retry and withdrawal', async ({ context,
   await evidence('choices');
   expect(calls).toEqual([]);
   await page.getByRole('button', { name: 'Keep logs on this device' }).click();
-  await expect(page.getByText('What are you working toward?')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'What are you working toward?', exact: true })).toBeVisible();
   expect(receipts[0]).toMatchObject({ p_sync: false, p_ai: false, p_version: 1 });
-  await completeOnboarding(page);
+  // A second boot here used to replace the setup screen we had just reached.
+  let reloads = 0;
+  const countReload = () => { reloads += 1; };
+  page.on('domcontentloaded', countReload);
+  await fillOnboardingForm(page);
+  page.off('domcontentloaded', countReload);
+  expect(reloads).toBe(0);
+  expect(receipts).toHaveLength(1);
+  expect(calls).toEqual([]);
   await page.reload();
   await expect(page.getByRole('heading', { name: 'Today', exact: true })).toBeVisible();
   expect(calls).toEqual([]);

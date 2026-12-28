@@ -39,7 +39,7 @@ export function qaSession() {
   };
 }
 
-export async function prepareIsolatedJienContext(context: BrowserContext, page: Page) {
+export async function prepareIsolatedJienContext(context: BrowserContext, page: Page, beforeSession?: () => Promise<void>) {
   const session = qaSession();
   await context.route(`${SUPABASE_ORIGIN}/**`, async (route) => {
     const request = route.request();
@@ -107,6 +107,7 @@ export async function prepareIsolatedJienContext(context: BrowserContext, page: 
   });
 
   await page.goto('/');
+  await beforeSession?.();
   await page.evaluate(({ key, value }) => {
     window.localStorage.setItem(key, JSON.stringify(value));
   }, { key: AUTH_STORAGE_KEY, value: session });
@@ -274,6 +275,11 @@ export async function completeOnboarding(page: Page) {
     console.error(`Onboarding startup state: ${JSON.stringify(startupState)}`);
     throw error;
   }
+  await fillOnboardingForm(page);
+}
+
+// Continue an open setup journey without navigating, clearing storage or retrying restore.
+export async function fillOnboardingForm(page: Page) {
   await page.getByRole('radio', { name: /Change my body composition/ }).click();
   await page.getByRole('button', { name: 'Continue' }).click();
   await page.getByRole('radio', { name: /Consistent/ }).click();
