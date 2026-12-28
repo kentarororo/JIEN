@@ -117,7 +117,11 @@ function WebAccountPanel({ state, onRetry }: { state: Exclude<GateState, { kind:
             <WelcomeLinks />
           </View>
           <View style={[styles.preview,{backgroundColor:colors.accentSoft}]}>
-            <Image accessibilityLabel="Example Food log with three foods and remaining macros" source={{uri:'/food-preview.png'}} resizeMode="contain" style={styles.previewImage} />
+            <Text style={[styles.previewTitle, { color: colors.text }]}>Food</Text>
+            {/* Show the log below the captured 144px calendar and navigation header. */}
+            <View style={styles.previewWindow}>
+              <Image accessibilityLabel="Example Food log with remaining calories and macros" source={{ uri: '/food-preview.png' }} resizeMode="contain" style={styles.previewImage} />
+            </View>
           </View>
         </View>
       </ScrollView>
@@ -218,7 +222,9 @@ const styles = StyleSheet.create({
   headline: {...typography.display, fontWeight:'700'},
   note: {...typography.label,textAlign:'center'},
   preview: {width:'100%',maxWidth:320, padding:spacing.md, borderRadius:radii.sheet},
-  previewImage: {width:'100%',aspectRatio:390/844,borderRadius:radii.card},
+  previewTitle: { ...typography.section, fontWeight: '700', margin: spacing.sm },
+  previewWindow: { width: '100%', aspectRatio: 390 / (844 - 144), overflow: 'hidden', borderRadius: radii.card },
+  previewImage: { position: 'absolute', bottom: 0, width: '100%', aspectRatio: 390 / 844 },
   form: { gap: spacing.sm },
   label: { ...typography.label, fontWeight: '600' },
   input: { ...typography.body, minHeight: 48, borderWidth: StyleSheet.hairlineWidth, borderRadius: radii.control, paddingHorizontal: spacing.md },

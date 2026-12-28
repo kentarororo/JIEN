@@ -32,16 +32,16 @@ test('only the unlisted QA path opens tester sign-in', () => {
 });
 
 test('tester sign-in input is checked before any network call', () => {
-  assert.equal(qaSignInInputError('', 'secret'), 'Enter the tester email.');
+  assert.equal(qaSignInInputError('', 'secret'), 'Enter your email.');
   assert.equal(qaSignInInputError('not-an-email', 'secret'), 'That email doesn’t look right.');
-  assert.equal(qaSignInInputError('qa@jien.test', ''), 'Enter the tester password.');
+  assert.equal(qaSignInInputError('qa@jien.test', ''), 'Enter your password.');
   assert.equal(qaSignInInputError('  qa@jien.test ', 'secret'), null);
 });
 
 test('Supabase sign-in failures map to plain next steps', () => {
   assert.equal(qaSignInFailureMessage(new Error('Invalid login credentials')), 'Email or password is wrong.');
-  assert.match(qaSignInFailureMessage(new Error('Email not confirmed')), /Confirm it in Supabase Auth/);
-  assert.match(qaSignInFailureMessage(new Error('Email logins are disabled')), /Turn on the Email provider/);
+  assert.match(qaSignInFailureMessage(new Error('Email not confirmed')), /Confirm your email/);
+  assert.match(qaSignInFailureMessage(new Error('Email logins are disabled')), /Contact the account administrator/);
   assert.match(qaSignInFailureMessage(new TypeError('Failed to fetch')), /Check the connection/);
   assert.equal(qaSignInFailureMessage(undefined), 'Sign-in didn’t finish. Try again.');
 });

@@ -1,4 +1,5 @@
 import Head from 'expo-router/head';
+import { isQaSignInPath } from '@/lib/auth/web-auth-state';
 import { LaunchScreen } from '@/components/launch-screen';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Stack, useGlobalSearchParams, usePathname, useRouter } from 'expo-router';
@@ -140,9 +141,15 @@ function DatabaseRuntime() {
 }
 
 export default function RootLayout() {
+  const pathname = usePathname();
   return (
     <>
-      {Platform.OS === 'web' ? <Head><title>JIEN | Training and food</title></Head> : null}
+      {Platform.OS === 'web' ? (
+        <Head>
+          <title>JIEN</title>
+          {isQaSignInPath(pathname) ? <meta name="robots" content="noindex, nofollow" /> : null}
+        </Head>
+      ) : null}
       <Startup />
     </>
   );

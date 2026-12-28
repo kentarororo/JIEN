@@ -29,7 +29,7 @@ export function describeWebSQLiteStartupFailure(cause: unknown): WebSQLiteStartu
   ) {
     return {
       code: 'LOCAL_DATABASE_RECOVERY_REQUIRED',
-      message: 'An unreadable local snapshot was isolated. No local records were deleted. Restart once to rebuild it from your account.',
+      message: 'An unreadable local snapshot was isolated. No records were deleted. Retry to rebuild it from your account.',
       detail,
       retryWithReload: true,
     };
@@ -38,7 +38,7 @@ export function describeWebSQLiteStartupFailure(cause: unknown): WebSQLiteStartu
   if (cause instanceof WebSQLiteStartupTimeoutError) {
     return {
       code: 'SQLITE_INITIALIZATION_TIMEOUT',
-      message: 'Local storage took too long to respond. No local data was removed. Retry without clearing storage.',
+      message: 'Local storage took too long to respond. No records were deleted.',
       detail,
       retryWithReload: true,
     };
@@ -52,7 +52,7 @@ export function describeWebSQLiteStartupFailure(cause: unknown): WebSQLiteStartu
   ) {
     return {
       code: 'LOCAL_STORAGE_BUSY',
-      message: 'Another page still has local storage open. No local data was deleted. Wait a moment and retry.',
+      message: 'Another tab is using local storage. No records were deleted. Close that tab before retrying.',
       detail,
       retryWithReload: true,
     };
@@ -61,7 +61,7 @@ export function describeWebSQLiteStartupFailure(cause: unknown): WebSQLiteStartu
   if (normalized.includes('quota') || normalized.includes('not enough space')) {
     return {
       code: 'LOCAL_STORAGE_FULL',
-      message: 'This browser does not currently have enough private storage available for JIEN.',
+      message: 'This browser is out of storage. No records were deleted. Free up space without clearing site data.',
       detail,
       retryWithReload: false,
     };
@@ -75,7 +75,7 @@ export function describeWebSQLiteStartupFailure(cause: unknown): WebSQLiteStartu
   ) {
     return {
       code: 'SQLITE_ENGINE_LOAD_FAILED',
-      message: 'The local database engine did not finish loading. Check the connection and retry.',
+      message: 'Local storage could not load. No records were deleted. Check your connection.',
       detail,
       retryWithReload: true,
     };
@@ -83,7 +83,7 @@ export function describeWebSQLiteStartupFailure(cause: unknown): WebSQLiteStartu
 
   return {
     code: 'SQLITE_INITIALIZATION_FAILED',
-    message: 'The local database could not be opened. Existing local data was not removed.',
+    message: 'Local storage could not open. No records were deleted.',
     detail,
     retryWithReload: true,
   };

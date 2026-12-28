@@ -51,6 +51,15 @@
           "value": "public, max-age=3600"
         }
       ]
+    },
+    {
+      "source": "/qa-sign-in(\\.html|/)?",
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, nofollow"
+        }
+      ]
     }
   ]
 }

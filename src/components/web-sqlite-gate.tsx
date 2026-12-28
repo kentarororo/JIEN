@@ -161,7 +161,7 @@ function WebSQLiteGateContent({ children }: PropsWithChildren) {
   const handoffFailure = ownershipReadiness.state === 'displaced'
     ? {
         code: 'LOCAL_STORAGE_HANDED_OFF',
-        message: 'A newer tab is using local storage. No local data was deleted. Move control back to this tab to continue here.',
+        message: 'Use this tab to move control back here.',
       }
     : null;
   const failure = handoffFailure
@@ -169,7 +169,7 @@ function WebSQLiteGateContent({ children }: PropsWithChildren) {
 
   return (
     <WebSQLiteStartupPanel
-      actionLabel={handoffFailure ? 'Use this tab' : 'Try again'}
+      actionLabel={handoffFailure ? 'Use this tab' : 'Retry'}
       failure={failure}
       onRetry={retry}
     />
@@ -261,7 +261,7 @@ export class WebSQLiteProviderErrorBoundary extends Component<PropsWithChildren,
 }
 
 function WebSQLiteStartupPanel({
-  actionLabel = 'Try again',
+  actionLabel = 'Retry',
   failure,
   onRetry,
 }: {
@@ -276,16 +276,14 @@ function WebSQLiteStartupPanel({
   return (
     <View style={[styles.screen, { backgroundColor: colors.canvas }]}>
       <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-        <Text style={[styles.eyebrow, { color: colors.accent }]}>JIEN</Text>
         <Text accessibilityRole="header" style={[styles.title, { color: colors.text }]}>
-          JIEN could not start
+          {failure.code === 'LOCAL_STORAGE_HANDED_OFF' ? 'JIEN is open in another tab' : 'JIEN could not start'}
         </Text>
         <Text style={[styles.body, { color: colors.textMuted }]}>
           {failure.message}
         </Text>
-        <Text selectable style={[styles.code, { color: colors.warning }]}>Startup code: {failure.code}</Text>
-        {failure.detail ? (
-          <Text selectable style={[styles.detail, { color: colors.textMuted }]}>{failure.detail}</Text>
+        {failure.code === 'LOCAL_STORAGE_HANDED_OFF' ? (
+          <Text selectable style={[styles.code, { color: colors.textMuted }]}>Startup code: {failure.code}</Text>
         ) : null}
         <Pressable
           accessibilityRole="button"
@@ -314,11 +312,9 @@ const styles = StyleSheet.create({
     padding: spacing.xl,
     gap: spacing.sm,
   },
-  eyebrow: { ...typography.caption, fontWeight: '700', letterSpacing: 0.6 },
   title: { ...typography.title, fontWeight: '700' },
   body: { ...typography.body },
   code: { ...typography.caption },
-  detail: { ...typography.caption },
   button: {
     minHeight: 48,
     borderRadius: radii.control,

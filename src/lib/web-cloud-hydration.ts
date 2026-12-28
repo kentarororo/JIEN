@@ -23,7 +23,7 @@ export function hydrationCopy(result: AccountSyncResult | null): { title: string
   if (result.state === 'offline') return { title: 'Connection required', body: 'Connect to restore this account if it has not been cached on this browser yet.' };
   if (result.state === 'account_conflict') return { title: 'This account does not match', body: 'No local records were changed. Sign out, then use the Google account that owns this training record.' };
   if (result.state === 'signed_out') return { title: 'Your session ended', body: 'Sign in with Google again to restore your training record.' };
-  if (result.state === 'not_configured') return { title: 'Account service is unavailable', body: 'This tester build is missing its public Supabase configuration.' };
+  if (result.state === 'not_configured') return { title: 'Account service is unavailable', body: 'Your account could not be restored. No records were deleted.' };
   if ('error' in result) return { title: 'Cloud restore needs attention', body: result.error };
   return { title: 'Cloud restore needs attention', body: 'Your account could not be restored yet. Try again.' };
 }

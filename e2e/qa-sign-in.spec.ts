@@ -47,8 +47,9 @@ test.beforeEach(async ({ context, page }) => {
 test('normal visitors see Google sign-in only', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByRole('button', { name: 'Continue with Google' })).toBeVisible();
+  await expect(page.locator('a[href*="qa-sign-in" i], meta[name="robots"]')).toHaveCount(0);
   await expect(page.getByLabel('Password')).toHaveCount(0);
-  await expect(page).toHaveTitle('JIEN | Training and food');
+  await expect(page).toHaveTitle('JIEN');
   await expect(page.getByLabel(/Example Food log/)).toBeVisible();
   for (const name of ['Privacy', 'Terms', 'Not medical advice']) {
     const link = page.getByRole('link', { name });
@@ -65,13 +66,14 @@ test('normal visitors see Google sign-in only', async ({ page }) => {
 test('a tester signs in with email and password on the unlisted path', async ({ page }) => {
   const errors = collectPageErrors(page);
   await page.goto('/qa-sign-in');
-  await expect(page).toHaveTitle('JIEN | Training and food');
+  await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', /noindex/);
+  await expect(page).toHaveTitle('JIEN');
   await expect(page.getByText('Use your email and password.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Continue with Google' })).toHaveCount(0);
   await expectNoHorizontalOverflow(page);
 
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByRole('alert')).toHaveText('Enter the tester email.');
+  await expect(page.getByRole('alert')).toHaveText('Enter your email.');
 
   await page.getByLabel('Email').fill(TESTER_EMAIL);
   await page.getByLabel('Password').fill('wrong-password');
@@ -82,6 +84,8 @@ test('a tester signs in with email and password on the unlisted path', async ({ 
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByLabel('Password')).toHaveCount(0);
   await expect(page).not.toHaveURL(/qa-sign-in/);
+  await expect(page).toHaveTitle('JIEN');
+  await expect(page.locator('meta[name="robots"]')).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 
@@ -90,10 +94,35 @@ test('both entry routes have a branded first frame before JavaScript', async ({ 
   for (const path of ['/', '/qa-sign-in']) {
     await page.goto(path);
     await expect(page.locator('title')).toHaveCount(1);
-    await expect(page).toHaveTitle('JIEN | Training and food');
+    await expect(page).toHaveTitle('JIEN');
     const launch = page.getByRole('progressbar', { name: 'Opening JIEN' });
     await expect(launch).toHaveText('JIEN');
     await expect(launch.locator('img')).toHaveJSProperty('complete', true);
     await expect(page.locator('body')).not.toContainText(/Web tester startup|Preparing JIEN|Opening local storage/i);
   }
+});
+
+test('a storage failure offers one non-destructive retry and recovers', async ({ page }) => {
+  await page.goto('/');
+  await page.evaluate((session) => {
+    localStorage.setItem('sb-jien-e2e-auth-token', JSON.stringify(session));
+    sessionStorage.setItem('fail-next-open', '1');
+  }, qaSession());
+  await page.addInitScript(() => {
+    if (!sessionStorage.getItem('fail-next-open')) return;
+    sessionStorage.removeItem('fail-next-open');
+    const request = navigator.locks.request.bind(navigator.locks);
+    Object.defineProperty(navigator.locks, 'request', {
+      value: (name: string, ...args: unknown[]) => {
+        if (name === 'jien:sqlite:jien.db') throw new Error('Quota exceeded');
+        return Reflect.apply(request, navigator.locks, [name, ...args]);
+      },
+    });
+  });
+  await page.reload();
+  await expect(page.getByText(/No records were deleted/)).toBeVisible();
+  await expect(page.getByRole('button')).toHaveCount(1);
+  await page.getByRole('button', { name: 'Retry', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'What are you working toward?' })).toBeVisible({ timeout: 30_000 });
+  await expect(page).toHaveTitle('JIEN');
 });
