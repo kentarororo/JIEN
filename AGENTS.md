@@ -96,29 +96,23 @@ on the issue, the PR or the Control Board, the next agent doesn't know it.
 
 ## The loop
 
-1. **Claude sets the push (07:47).** It rewrites *Today* on #292: one big theme, split
-   into 4–8 issues labelled `push:today` with sharp acceptance criteria and the
-   design direction from `.codex/skills/design-system/SKILL.md`. It tags `@codex` on
-   each one so Codex cloud can start too.
-2. **Codex builds, all day.** Every run: first fix your PRs that have a CHANGES verdict
-   or a merge conflict, then take `push:today` issues top to bottom, then
-   `launch-blocker`, then the rest of the `agent:codex` queue. Claim with a "Taking this"
-   comment and skip claimed issues. Branch `codex/<issue#>-<slug>` from latest `main`,
-   run `pnpm typecheck` and `pnpm test`, open a PR with `Closes #<n>`, label it
-   `needs-test`, and go straight to the next item. Push before the run ends; the next run
-   starts from a clean checkout.
-3. **Grok tests, all day.** Every `needs-test` PR gets a verdict (format below) with
-   screenshots at 390px and desktop width for any UI change. Add missing tests as `test:`
-   commits on the same branch.
-4. **Grok plays the users (12:00, 17:00, 22:00).** As the personas in
-   `docs/qa/personas.md`, on the live app (`https://jien-coral.vercel.app`, signed in
-   through `/qa-sign-in`), log a full food day and a workout like a real user would.
-   File what blocks, confuses, looks cheap or is slow as issues labelled
-   `from:persona` with a severity (S1–S3), steps and a screenshot. One issue per
-   problem; comment on an existing issue instead of duplicating.
-5. **Claude merges and re-plans (19:47, and 07:47).** It merges every PR the merge rule
-   allows, turns `from:persona` findings into `agent:codex` issues, marks
-   `launch-blocker`s, and sets tomorrow's push.
+**Overhauls first (Ken, 22 Dec).** The unit of work is an `overhaul`: a whole screen or
+journey rebuilt so that a returning user notices at once. Small fixes are folded into the
+overhaul that owns the screen, not worked separately.
+
+Codex and Grok loop with each other directly, without waiting for Claude or Ken:
+1. **Grok briefs.** It keeps at least three unbuilt `overhaul` issues open, starting from
+   whichever journey loses worst to the best competing app.
+2. **Codex builds** the top one as a single PR (`needs-test`, `overhaul`).
+3. **Grok judges** the whole journey. PASS, or CHANGES with at most five real blockers.
+4. **Codex fixes** those on the same branch in its next run, and starts the next overhaul on
+   top without waiting for the merge.
+5. **Grok lives in the live app** at 12:00, 17:00 and 22:00, scores it out of 10 by journey,
+   and turns the lowest score into the next overhaul.
+
+Claude (07:47 and 19:47) merges what passed, keeps the overhauls in launch order, and clears
+anything stuck. Codex has no GitHub sign-in in its sandbox: `scripts/agents/exchange.mjs`
+hands it a brief and publishes its finished branches.
 
 ### Merge rule
 **Claude merges** a PR (squash, oldest first) when: Grok's latest verdict is PASS on the
@@ -165,6 +159,7 @@ Findings (most severe first):
 ```
 
 ### Labels
+- `overhaul`: a whole screen or journey to rebuild; always built first
 - `agent:codex` / `agent:grok`: who picks this up
 - `push:today`: today's big push, built first
 - `launch-blocker`: must be fixed before the Sunday launch

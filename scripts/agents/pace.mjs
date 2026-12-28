@@ -7,7 +7,7 @@
 //
 //   node scripts/agents/pace.mjs check  <codex|grok> [--fallback-hours N]
 //        exit 0 = run now, exit 10 = skip (reason printed)
-//   node scripts/agents/pace.mjs record <codex|grok> <ok|limit|fail> [--where pc|cloud]
+//   node scripts/agents/pace.mjs record <codex|grok> <ok|limit|fail|skip> [--where pc|cloud]
 //   node scripts/agents/pace.mjs show
 //
 // Needs the GitHub CLI (`gh`) signed in, or GH_TOKEN set.
@@ -136,8 +136,11 @@ if (command === 'check') {
 }
 
 // record
-s.runs += 1;
-s.lastRunAt = now;
+// A run that couldn't start (not signed in, crashed at once) used nothing.
+if (result !== 'skip') {
+  s.runs += 1;
+  s.lastRunAt = now;
+}
 s.lastRunWhere = flag(rest, '--where') ?? 'pc';
 s.lastResult = result ?? 'ok';
 if (result === 'limit') {
