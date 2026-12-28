@@ -251,6 +251,16 @@ test('AC1/AC4: a signed-out visitor can reopen the welcome screen offline and re
     await page.reload();
     await expect(signIn).toBeVisible();
     await expect(page.evaluate(() => fetch('/api/probe').then(() => true, () => false))).resolves.toBe(false);
+    // A visible sign-in button alone can hide a missing welcome image.
+    // A fresh URL bypasses the document's decoded image cache. The worker
+    // matches static assets ignoring the query string.
+    const preview = await page.evaluate(async () => {
+      const image = new Image();
+      image.src = '/food-preview.png?offline-check';
+      await image.decode();
+      return `${image.naturalWidth}x${image.naturalHeight}`;
+    });
+    expect(preview).toBe(pngSize(readFileSync(path.resolve('public/food-preview.png'))));
     disconnected = false;
     await expect(page.evaluate(() => fetch('/api/probe').then(response => response.ok))).resolves.toBe(true);
     expect(errors).toEqual([]);

@@ -36,6 +36,7 @@ function writeServiceWorker(distRoot, excludedFiles = []) {
     const url = webPath(distRoot, filePath);
     return url === '/index.html'
       || url === '/manifest.webmanifest'
+      || url === '/food-preview.png'
       || url.startsWith('/_expo/')
       || url.startsWith('/assets/')
       || url.startsWith('/icons/');

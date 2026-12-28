@@ -80,6 +80,8 @@ function fakeExport({ entryCode = 'console.log(1);', withServiceWorker = true } 
   write('foods.html', '<script src="/_expo/static/js/web/entry-original.js"></script>');
   write('manifest.webmanifest', '{"name":"JIEN"}');
   write('icons/icon-192.png', 'png');
+  write('food-preview.png', 'preview');
+  write('unrelated.png', 'other');
   write('favicon.ico', 'ico');
   if (withServiceWorker) write('sw.js', SW_TEMPLATE);
   return { root, dist, cleanup: () => rmSync(root, { recursive: true, force: true }) };
@@ -98,6 +100,8 @@ test('#18 finalize writes the service worker precache: shell assets only, no pla
     assert.ok(urls.includes('/index.html'));
     assert.ok(urls.includes('/manifest.webmanifest'));
     assert.ok(urls.includes('/icons/icon-192.png'));
+    assert.ok(urls.includes('/food-preview.png'));
+    assert.ok(!urls.includes('/unrelated.png'));
     assert.ok(urls.includes(path.posix.join('/_expo/static/js/web', path.basename(result.entryPath))));
     assert.ok(urls.includes(result.publicUrl));
     // The pre-patch entry and the hidden package-manager WASM are not precached; nor is the worker itself.
