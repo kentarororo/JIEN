@@ -108,8 +108,10 @@ export async function finalizeWebBuild(projectRoot = process.cwd()) {
   for (const htmlPath of listFiles(distRoot).filter((filePath) => filePath.endsWith('.html'))) {
     const html = readFileSync(htmlPath, 'utf8');
     const count = html.split(originalBundleName).length - 1;
-    if (count === 0) continue;
-    writeFileSync(htmlPath, html.replaceAll(originalBundleName, publicBundleName));
+    // Expo's sitemap and not-found pages render outside the root layout.
+    const page = html.replace(/(<title\b[^>]*>)\s*<\/title>/i, '$1JIEN</title>')
+      .replaceAll(originalBundleName, publicBundleName);
+    if (page !== html) writeFileSync(htmlPath, page);
     htmlReferenceCount += count;
   }
   if (htmlReferenceCount === 0) throw new Error('No exported HTML referenced the SQLite bundle.');

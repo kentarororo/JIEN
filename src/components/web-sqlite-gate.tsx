@@ -268,7 +268,7 @@ export class WebSQLiteProviderErrorBoundary extends Component<PropsWithChildren,
 }
 
 function WebSQLiteStartupPanel({
-  actionLabel = 'Try again',
+  actionLabel = 'Retry',
   failure,
   onRetry,
 }: {
@@ -283,17 +283,13 @@ function WebSQLiteStartupPanel({
   return (
     <View style={[styles.screen, { backgroundColor: colors.canvas }]}>
       <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-        <Text style={[styles.eyebrow, { color: colors.accent }]}>JIEN</Text>
         <Text accessibilityRole="header" style={[styles.title, { color: colors.text }]}>
-          JIEN could not start
+          {failure.code === 'LOCAL_STORAGE_HANDED_OFF' ? 'JIEN is open in another tab' : 'JIEN could not start'}
         </Text>
         <Text style={[styles.body, { color: colors.textMuted }]}>
           {failure.message}
         </Text>
         <Text selectable style={[styles.code, { color: colors.warning }]}>Startup code: {failure.code}</Text>
-        {failure.detail ? (
-          <Text selectable style={[styles.detail, { color: colors.textMuted }]}>{failure.detail}</Text>
-        ) : null}
         <Pressable
           accessibilityRole="button"
           onPress={onRetry}
@@ -321,11 +317,9 @@ const styles = StyleSheet.create({
     padding: spacing.xl,
     gap: spacing.sm,
   },
-  eyebrow: { ...typography.caption, fontWeight: '700', letterSpacing: 0.6 },
   title: { ...typography.title, fontWeight: '700' },
   body: { ...typography.body },
   code: { ...typography.caption },
-  detail: { ...typography.caption },
   button: {
     minHeight: 48,
     borderRadius: radii.control,
@@ -334,5 +328,5 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   buttonLabel: { ...typography.body, fontWeight: '700' },
-  pressed: { opacity: 0.72 },
+  pressed: { opacity: 0.7, transform: [{ scale: 0.98 }] },
 });

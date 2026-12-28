@@ -38,7 +38,7 @@ export class AppErrorBoundary extends Component<Props, State> {
         <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
           <Text style={[styles.title, { color: colors.text }]}>{startup ? 'JIEN couldn’t start' : 'This screen stopped'}</Text>
           <Text style={[styles.body, { color: colors.textMuted }]}>{startup
-            ? 'The app stopped before local records opened. No records were deleted. Close and reopen the app, then try again.'
+            ? 'The app stopped before local records opened. No records were deleted.'
             : 'Records already saved were not removed. Try the screen again. If the error returns, close and reopen the app.'}</Text>
           <Text selectable style={[styles.code, { color: colors.danger }]}>Recovery code: {code}</Text>
           <Pressable
@@ -46,7 +46,7 @@ export class AppErrorBoundary extends Component<Props, State> {
             onPress={() => this.setState({ error: null })}
             style={({ pressed }) => [styles.button, { backgroundColor: colors.accent }, pressed && styles.pressed]}
           >
-            <Text style={[styles.buttonLabel, { color: colors.textOnAccent }]}>Try again</Text>
+            <Text style={[styles.buttonLabel, { color: colors.textOnAccent }]}>{startup ? 'Retry' : 'Try again'}</Text>
           </Pressable>
           {__DEV__ ? <Text selectable style={[styles.detail, { color: colors.danger }]}>{this.state.error.message}</Text> : null}
         </View>

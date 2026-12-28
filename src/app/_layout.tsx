@@ -1,3 +1,4 @@
+import { isQaSignInPath } from '@/lib/auth/web-auth-state';
 import Head from 'expo-router/head';
 import { LaunchScreen } from '@/components/launch-screen';
 import Ionicons from '@expo/vector-icons/Ionicons';
@@ -142,9 +143,15 @@ function DatabaseRuntime() {
 }
 
 export default function RootLayout() {
+  const pathname = usePathname();
   return (
     <>
-      {Platform.OS === 'web' ? <Head><title>JIEN | Training and food</title></Head> : null}
+      {Platform.OS === 'web' ? (
+        <Head>
+          <title>JIEN</title>
+          {isQaSignInPath(pathname) ? <meta name="robots" content="noindex, nofollow" /> : null}
+        </Head>
+      ) : null}
       <Startup />
     </>
   );
@@ -166,7 +173,6 @@ function Startup() {
 
   useEffect(() => {
     if (Platform.OS === 'web') {
-      document.body.removeAttribute('data-jien-boot');
       setWebUrlReady(true);
     }
   }, []);

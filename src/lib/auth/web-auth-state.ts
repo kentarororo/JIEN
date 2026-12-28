@@ -26,9 +26,9 @@ export function isQaSignInPath(pathname: string | null | undefined): boolean {
 
 export function qaSignInInputError(email: string, password: string): string | null {
   const trimmed = email.trim();
-  if (!trimmed) return 'Enter the tester email.';
+  if (!trimmed) return 'Enter your email.';
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) return 'That email doesn’t look right.';
-  if (!password) return 'Enter the tester password.';
+  if (!password) return 'Enter your password.';
   return null;
 }
 
@@ -37,9 +37,9 @@ export function qaSignInFailureMessage(cause: unknown): string {
   const raw = cause instanceof Error ? cause.message : typeof cause === 'string' ? cause : '';
   const message = raw.toLowerCase();
   if (message.includes('invalid login credentials')) return 'Email or password is wrong.';
-  if (message.includes('email not confirmed')) return 'This tester account isn’t confirmed yet. Confirm it in Supabase Auth.';
+  if (message.includes('email not confirmed')) return 'Confirm your email before signing in.';
   if (message.includes('email logins are disabled') || message.includes('provider is not enabled')) {
-    return 'Email sign-in is switched off for this project. Turn on the Email provider in Supabase Auth.';
+    return 'Email sign-in is unavailable.';
   }
   if (message.includes('failed to fetch') || message.includes('network')) return 'Couldn’t reach the account service. Check the connection and try again.';
   return 'Sign-in didn’t finish. Try again.';
