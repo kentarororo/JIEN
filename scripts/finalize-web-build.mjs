@@ -91,38 +91,38 @@ export async function finalizeWebBuild(projectRoot = process.cwd()) {
   mkdirSync(publicDirectory, { recursive: true });
   writeFileSync(publicPath, bytes);
 
-  const patchedEntry = source.replace(assetPath, publicUrl);
-  if (patchedEntry === source || patchedEntry.includes(`"${assetPath}"`)) {
+  const patchedBundle = source.replace(assetPath, publicUrl);
+  if (patchedBundle === source || patchedBundle.includes(`"${assetPath}"`)) {
     throw new Error('Web SQLite bundle still references its hidden package-manager asset path.');
   }
-  const originalEntryName = path.basename(bundlePath);
-  if (!/^entry-.*\.js$/.test(originalEntryName)) {
-    throw new Error('The web SQLite WASM reference is not in the Expo entry bundle.');
+  const originalBundleName = path.basename(bundlePath);
+  if (!/^(?:entry|__common)-.*\.js$/.test(originalBundleName)) {
+    throw new Error('The web SQLite WASM reference is not in the Expo entry or shared bundle.');
   }
-  const publicEntryName = contentHashedName('entry', patchedEntry);
-  const publicEntryPath = path.join(bundleRoot, publicEntryName);
-  writeFileSync(bundlePath, patchedEntry);
-  writeFileSync(publicEntryPath, patchedEntry);
+  const publicBundleName = contentHashedName(originalBundleName.split('-')[0], patchedBundle);
+  const publicBundlePath = path.join(bundleRoot, publicBundleName);
+  writeFileSync(bundlePath, patchedBundle);
+  writeFileSync(publicBundlePath, patchedBundle);
 
   let htmlReferenceCount = 0;
   for (const htmlPath of listFiles(distRoot).filter((filePath) => filePath.endsWith('.html'))) {
     const html = readFileSync(htmlPath, 'utf8');
-    const count = html.split(originalEntryName).length - 1;
+    const count = html.split(originalBundleName).length - 1;
     if (count === 0) continue;
-    writeFileSync(htmlPath, html.replaceAll(originalEntryName, publicEntryName));
+    writeFileSync(htmlPath, html.replaceAll(originalBundleName, publicBundleName));
     htmlReferenceCount += count;
   }
-  if (htmlReferenceCount === 0) throw new Error('No exported HTML referenced the Expo entry bundle.');
+  if (htmlReferenceCount === 0) throw new Error('No exported HTML referenced the SQLite bundle.');
 
   if (statSync(publicPath).size !== bytes.length) throw new Error('Web SQLite WASM copy is incomplete.');
   await WebAssembly.compile(readFileSync(publicPath));
   const serviceWorker = writeServiceWorker(distRoot, [bundlePath, sourceWasm]);
-  return { entryPath: publicEntryPath, publicUrl, serviceWorker };
+  return { entryPath: publicBundlePath, publicUrl, serviceWorker };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   const result = await finalizeWebBuild();
-  console.log(`Web entry bundle: ${path.relative(process.cwd(), result.entryPath)}`);
+  console.log(`Web SQLite bundle: ${path.relative(process.cwd(), result.entryPath)}`);
   console.log(`Web SQLite WASM: ${result.publicUrl}`);
   console.log(`PWA shell: ${result.serviceWorker.cacheName} (${result.serviceWorker.precacheUrls.length} files)`);
 }

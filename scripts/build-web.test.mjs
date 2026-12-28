@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -125,6 +125,36 @@ test('#18 finalize fails the build when the service worker template is missing',
   const build = fakeExport({ withServiceWorker: false });
   try {
     await assert.rejects(finalizeWebBuild(build.root), /service worker source is missing/);
+  } finally {
+    build.cleanup();
+  }
+});
+
+test('#316 split export rewrites the shared SQLite chunk and precaches lazy routes', async () => {
+  const build = fakeExport();
+  try {
+    const bundles = path.join(build.dist, '_expo/static/js/web');
+    renameSync(path.join(bundles, 'entry-original.js'), path.join(bundles, '__common-original.js'));
+    writeFileSync(path.join(bundles, 'entry-original.js'), 'console.log("entry");');
+    writeFileSync(path.join(bundles, 'train-lazy.js'), 'console.log("train");');
+    for (const page of ['index.html', 'foods.html']) {
+      const html = path.join(build.dist, page);
+      writeFileSync(html, '<script src="/_expo/static/js/web/__common-original.js"></script>' + readFileSync(html, 'utf8'));
+    }
+    const { entryPath, publicUrl, serviceWorker } = await finalizeWebBuild(build.root);
+    const name = path.basename(entryPath);
+    assert.match(name, /^__common-[a-f0-9]{32}\.js$/);
+    assert.ok(readFileSync(entryPath, 'utf8').includes(publicUrl));
+    for (const page of ['index.html', 'foods.html']) {
+      const html = readFileSync(path.join(build.dist, page), 'utf8');
+      assert.ok(html.includes(name));
+      assert.ok(html.includes('entry-original.js'));
+      assert.ok(!html.includes('train-lazy.js'));
+    }
+    const urls = serviceWorker.precacheUrls;
+    assert.ok(urls.includes('/_expo/static/js/web/' + name));
+    assert.ok(urls.includes('/_expo/static/js/web/train-lazy.js'));
+    assert.ok(!urls.includes('/_expo/static/js/web/__common-original.js'));
   } finally {
     build.cleanup();
   }
