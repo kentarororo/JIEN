@@ -1,3 +1,6 @@
+import { aggregateWeeklyVolume, isoWeekKey, muscleGroupLabel } from '@/lib/progression';
+import { listVolumeHistory } from '@/lib/db';
+import { ProgressBar } from '@/components/ui';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSQLiteContext } from '@/lib/db/database-context';
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -34,7 +37,16 @@ export default function WorkoutDetailScreen() {
       getUserProfile(db),
       getLatestMainSetWorkoutStartedAt(db),
     ]);
+    const end = new Date((detail?.performedOn ?? '').slice(0,10) + 'T12:00:00');
+    const week = isoWeekKey(detail?.performedOn ?? new Date().toISOString());
+    const before = new Date(end);
+    before.setDate(end.getDate() - 7);
+    const volumes = detail && detail.status !== 'planned' && Number.isFinite(end.getTime())
+      ? aggregateWeeklyVolume(await listVolumeHistory(db, new Date(end.getTime() - 16 * 86400000))) : [];
+    const current = volumes.find(v => v.week === week);
+    const previous = volumes.find(v => v.week === isoWeekKey(before.toISOString()));
     return {
+      current, previous,
       detail: detail?.status === 'planned'
         ? {
             ...detail,
@@ -208,6 +220,18 @@ export default function WorkoutDetailScreen() {
         <View><AppText style={styles.metric}>{Math.round(detail.totalVolumeKg).toLocaleString()}</AppText><AppText style={{ color: colors.textMuted }}>kg·reps work</AppText></View>
       </Card>
 
+      {data?.current ? <Card>
+        <AppText style={styles.metric}>Muscle volume</AppText>
+        <AppText style={{color: colors.textMuted}}>Workout week · {data.previous ? 'vs previous week' : 'no previous week logged'} · kg × reps</AppText>
+        {Array.from(new Set([...Object.keys(data.current.muscleGroups), ...Object.keys(data.previous?.muscleGroups ?? {})])).map(group => {
+          const value = data.current!.muscleGroups[group] ?? 0;
+          const prior = data.previous?.muscleGroups[group] ?? 0;
+          return <View key={group} style={{gap: spacing.xxs}}>
+            <AppText style={{fontWeight:'600'}}>{muscleGroupLabel(group)} · {Math.round(value).toLocaleString()}{data.previous ? ` vs ${Math.round(prior).toLocaleString()}` : ''}</AppText>
+            <ProgressBar value={value / Math.max(1,...Object.values(data.current!.muscleGroups),...Object.values(data.previous?.muscleGroups ?? {}))} />
+          </View>;
+        })}
+      </Card> : <AppText>No working sets logged this week.</AppText>}
       {data?.progress ? (
         <Card style={[styles.progress, { backgroundColor: colors.accentSoft, borderColor: colors.accent }]}>
           <AppText style={[styles.kicker, { color: colors.accent }]}>PROGRESSION</AppText>
