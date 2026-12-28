@@ -103,26 +103,31 @@ test('both entry routes have a branded first frame before JavaScript', async ({ 
 });
 
 test('a storage failure offers one non-destructive retry and recovers', async ({ page }) => {
-  await page.goto('/');
-  await page.evaluate((session) => {
+  // Simulate a failed storage open both before and after the #322 auth gate.
+  const failure = await page.addInitScript((session) => {
     localStorage.setItem('sb-jien-e2e-auth-token', JSON.stringify(session));
-    sessionStorage.setItem('fail-next-open', '1');
-  }, qaSession());
-  await page.addInitScript(() => {
-    if (!sessionStorage.getItem('fail-next-open')) return;
-    sessionStorage.removeItem('fail-next-open');
     const request = navigator.locks.request.bind(navigator.locks);
-    Object.defineProperty(navigator.locks, 'request', {
-      value: (name: string, ...args: unknown[]) => {
-        if (name === 'jien:sqlite:jien.db') throw new Error('Quota exceeded');
-        return Reflect.apply(request, navigator.locks, [name, ...args]);
+    Object.defineProperty(navigator, 'locks', {
+      value: {
+        request(name: string, ...args: unknown[]) {
+          if (name === 'jien:sqlite:jien.db') throw new Error('Quota exceeded');
+          return Reflect.apply(request, navigator.locks, [name, ...args]);
+        },
       },
     });
-  });
-  await page.reload();
+  }, qaSession());
+  await page.goto('/');
   await expect(page.getByText(/No records were deleted/)).toBeVisible();
   await expect(page.getByRole('button')).toHaveCount(1);
+  await failure.dispose();
   await page.getByRole('button', { name: 'Retry', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'What are you working toward?' })).toBeVisible({ timeout: 30_000 });
   await expect(page).toHaveTitle('JIEN');
+});
+
+test('the route directory cannot expose a public password link', async ({ page }) => {
+  await page.goto('/_sitemap');
+  await expect(page).toHaveTitle('JIEN');
+  await expect(page.getByRole('button', { name: 'Continue with Google' })).toBeVisible();
+  await expect(page.locator('a[href*="qa-sign-in" i]')).toHaveCount(0);
 });

@@ -17,7 +17,7 @@
       "favicon": "./public/icons/icon-192.png"
     },
     "plugins": [
-      "expo-router",
+      ["expo-router", { "sitemap": false }],
       "expo-splash-screen",
       "expo-sqlite",
       "expo-notifications",
