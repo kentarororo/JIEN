@@ -481,12 +481,16 @@ export default function NewWorkoutScreen() {
     if (restTimerSeconds > 0) setRestEndsAt(Date.now() + restTimerSeconds * 1_000);
   }
 
-  // An untouched suggestion is never included in Finish or draft storage.
+  // Preserve the target marker when a tap copies history into the draft. Undo must
+  // skip that row again unless the user edited its numbers.
   function suggestedRow(block: DraftExercise, row: DraftSet) {
     if (editWorkoutId || row.kind !== 'working' || !isRowEmpty(row) || row.completed) return row;
     const index = block.sets.slice(0, block.sets.indexOf(row)).filter(s => countsTowardProgression(s.kind)).length;
     const source = block.sourceSets?.filter(s => countsTowardProgression(s.kind))[index];
-    return source ? { ...row, load: String(convertLoadValue(source.loadValue, source.loadUnit, unit)), reps: String(source.reps) } : row;
+    return source ? prefillWorkoutSetFromHistory({ ...row, prefilled: true }, {
+      load: String(convertLoadValue(source.loadValue, source.loadUnit, unit)),
+      reps: String(source.reps),
+    }) : row;
   }
 
   function toggleSetCompleted(blockKey: string, setKey: string) {
