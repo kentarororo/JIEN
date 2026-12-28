@@ -129,8 +129,8 @@ export async function reloadFoodRoute(page: Page) {
   await expect(page).toHaveURL(/\/food$/);
   await page.reload();
   const tab = page.getByRole('tab', { name: 'Food', exact: true });
-  await expect(page.getByText('Restoring account', { exact: true }).or(tab)).toBeVisible();
-  await expect(tab).toBeVisible();
+  // Match the Windows WebKit restore window in openFoodDay (#195).
+  await expect(tab).toBeVisible({ timeout: 30_000 });
   await expect(page).toHaveURL(/\/food$/);
 }
 
@@ -287,10 +287,7 @@ export async function completeOnboarding(page: Page) {
   await page.getByRole('button', { name: 'Continue' }).click();
   await page.getByRole('radio', { name: 'Machines' }).click();
   await page.getByRole('button', { name: 'Continue' }).click();
-  await page.getByRole('button', { name: 'Continue' }).click();
   await page.getByRole('radio', { name: /Flexible and varied/ }).click();
-  await page.getByRole('button', { name: 'Continue' }).click();
-  await page.getByRole('radio', { name: /Kilograms/ }).click();
   await page.getByRole('button', { name: 'Continue' }).click();
   await page.getByRole('radio', { name: /Keep AI context off/ }).click();
   await page.getByRole('button', { name: 'Continue' }).click();
