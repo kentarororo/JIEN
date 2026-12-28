@@ -14,7 +14,7 @@ import { reconcileMealGapNotification } from '@/lib/notifications';
 import {
   discardQueuedMealPhoto,
   addFoodCatalogItemsToDay,
-  getDailyNutrition,
+  getDailyNutrition, getLatestFoodCopyMeal, copyFoodHistoryToDay,
   listDailyFoodItems,
   getMealPhotoQueueSummary,
   markFoodCatalogItemUsed,
@@ -142,12 +142,13 @@ export default function FoodScreen() {
   const todayKey = toLocalDateKey();
   const selectedDate = historicalDateKey(date, todayKey);
   const loader = useCallback(async () => {
-    const [nutrition, photoQueue, items] = await Promise.all([
+    const [nutrition, photoQueue, items, latest] = await Promise.all([
       getDailyNutrition(db, selectedDate),
       getMealPhotoQueueSummary(db),
       listDailyFoodItems(db, selectedDate),
+      getLatestFoodCopyMeal(db, selectedDate),
     ]);
-    return { nutrition, photoQueue, items };
+    return { nutrition, photoQueue, items, latest };
   }, [db, selectedDate]);
   const { data, error, loading, reload } = useScreenData(loader);
   const [queueBusy, setQueueBusy] = useState(false);
@@ -159,6 +160,7 @@ export default function FoodScreen() {
   // reverses that one action: the meals a copy or Quick add created (issues 129, 69), or the
   // food just removed (issue 85), or the food just moved to another day (issue 87).
   const [undo, setUndo] = useState<FoodUndo | null>(null);
+  const [repeating, setRepeating] = useState(false);
   const [undoBusy, setUndoBusy] = useState(false);
   const showFoodMessage = (message: string | null, nextUndo: FoodUndo | null = null) => {
     setFoodMessage(message);
@@ -360,6 +362,20 @@ export default function FoodScreen() {
           ) : null}
           {queueMessage ? <Card style={{ backgroundColor: colors.surfaceMuted }}><AppText>{queueMessage}</AppText></Card> : null}
 
+          {data.latest && !selection && !undo ? (
+            <Button variant="secondary" icon="repeat-outline" accessibilityLabel={`Repeat ${data.latest.name}`}
+              label={`Repeat ${data.latest.name} · ${Math.round(data.latest.caloriesKcal)} kcal`}
+              busy={repeating} onPress={async () => {
+                if (repeating || !data.latest) return;
+                setRepeating(true);
+                try {
+                  const copy = await copyFoodHistoryToDay(db, { mealId: data.latest.id, targetDate: selectedDate });
+                  showFoodMessage(`${data.latest.name} added.`, { kind: 'copy', mealIds: copy.mealIds });
+                  void reload();
+                } catch { showFoodMessage('Could not repeat this meal. Check the food log and try again.'); }
+                finally { setRepeating(false); }
+              }} />
+          ) : null}
           <View style={[styles.group, styles.hero, { backgroundColor: colors.surface, borderColor: colors.border }]}>
             <View accessible role="group" accessibilityLabel={calorieLabel} style={styles.calorieBlock}>
               <View style={styles.calorieLine}>
