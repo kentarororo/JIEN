@@ -32,7 +32,12 @@ const visible = (locator: Locator) => locator.filter({ visible: true });
 const status = (page: Page, label: string) => visible(page.getByLabel(`Food day status: ${label}`, { exact: true }));
 
 async function openFoodDay(page: Page, daysAgo: number) {
-  await page.getByRole('tab', { name: 'Food', exact: true }).click();
+  const foodTab = page.getByRole('tab', { name: 'Food', exact: true });
+  // After a reload the web app shows "Restoring account" with no tab bar until the
+  // account restore finishes. On the Windows WebKit CI runner that sometimes takes
+  // longer than the 10 s action timeout (#195), so wait for the tab bar first.
+  await expect(foodTab).toBeVisible({ timeout: 30_000 });
+  await foodTab.click();
   const back = visible(page.getByRole('button', { name: 'Back to today', exact: true }));
   if (await back.count()) await back.click();
   for (let day = 0; day < daysAgo; day += 1) await visible(page.getByRole('button', { name: 'Previous day', exact: true })).click();

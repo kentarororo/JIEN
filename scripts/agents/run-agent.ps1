@@ -10,6 +10,8 @@ param(
 # Continue, not Stop: in Windows PowerShell 5.1, git and node writing to stderr would
 # otherwise abort the run.
 $ErrorActionPreference = 'Continue'
+# git show output is UTF-8; PowerShell 5.1 would otherwise garble it.
+[Console]::OutputEncoding = New-Object Text.UTF8Encoding $false
 $agent = $Mode.Split('-')[0]
 $work = Join-Path $Root $Mode
 $logs = Join-Path $Root 'logs'
@@ -27,20 +29,32 @@ if (Test-Path $lock) {
 Set-Content -Path $lock -Value $PID
 
 try {
-  # Fresh checkout of main. Agents push their work before a run ends.
   Push-Location $work
+  # Run the helper scripts from a copy the agent's sandbox can't edit.
+  $base = Join-Path $Root 'base'
+  $bin = Join-Path $Root 'bin'
+  New-Item -ItemType Directory -Force -Path $bin | Out-Null
+  git fetch --quiet origin 2>&1 | Out-Null
+  foreach ($h in @('pace.mjs', 'exchange.mjs')) {
+    $src = (& git show "origin/main:scripts/agents/$h" 2>$null) -join "`n"
+    if ($src) { [IO.File]::WriteAllText((Join-Path $bin $h), $src, (New-Object Text.UTF8Encoding $false)) }
+  }
+  $paceScript = Join-Path $bin 'pace.mjs'
+  $exchange = Join-Path $bin 'exchange.mjs'
+
+  # Pacing: skip this run if the agent is ahead of its weekly pace.
+  $pace = & node $paceScript check $agent 2>&1
+  Log ($pace | Out-String).Trim()
+  if ($LASTEXITCODE -eq 10) { return }
+  if ($LASTEXITCODE -ne 0) { Log 'pacing check failed; running anyway' }
+
+  # Fresh checkout of main. Agents push their work before a run ends.
   git fetch --quiet origin 2>&1 | Out-Null
   git checkout --quiet --detach origin/main 2>&1 | Out-Null
   git reset --quiet --hard origin/main 2>&1 | Out-Null
   git clean -fdq 2>&1 | Out-Null
   # Keep the runner itself up to date for the next run.
   Copy-Item -Force (Join-Path $work 'scripts\agents\run-agent.ps1') (Join-Path $Root 'run-agent.ps1') -ErrorAction SilentlyContinue
-
-  # Pacing: skip this run if the agent is ahead of its weekly pace.
-  $pace = & node scripts/agents/pace.mjs check $agent 2>&1
-  Log ($pace | Out-String).Trim()
-  if ($LASTEXITCODE -eq 10) { return }
-  if ($LASTEXITCODE -ne 0) { Log 'pacing check failed; running anyway' }
 
   $instruction = "Read docs/agents/runs/$Mode.md and follow it exactly. AGENTS.md is the rulebook."
   if ($agent -eq 'codex') {
@@ -70,27 +84,45 @@ try {
     throw "Can't find $agent. Run the setup again."
   }
 
+  # Codex's sandbox has no GitHub sign-in, by design. It gets a written brief, and
+  # exchange.mjs publishes what it leaves in .agent/outbox after the run.
+  if ($agent -eq 'codex') { Log ((& node $exchange brief $work $base 2>&1 | Out-String).Trim()) }
+
   $out = "$runLog.out"
   $err = "$runLog.err"
   Log "starting $agent ($Mode) via $file, time limit $limitMinutes min"
+  $started = Get-Date
   $proc = Start-Process -FilePath $file -ArgumentList $launchArgs -WorkingDirectory $work -NoNewWindow -PassThru `
     -RedirectStandardOutput $out -RedirectStandardError $err
+  $null = $proc.Handle  # PowerShell 5.1 loses the exit code without this
   if (-not $proc.WaitForExit($limitMinutes * 60 * 1000)) {
     Log 'time limit reached; stopping the run'
     & taskkill /T /F /PID $proc.Id 2>&1 | Out-Null
   }
 
-  # Did it hit a usage limit?
+  if ($agent -eq 'codex') { Log ((& node $exchange publish $work $base 2>&1 | Out-String).Trim()) }
+
+  # Only a failed run whose closing lines name a limit counts as one: the run prompts
+  # and rulebook mention "usage limit" themselves.
+  $minutes = ((Get-Date) - $started).TotalMinutes
+  $failed = $proc.HasExited -and $proc.ExitCode -ne 0
+  $tail = ''
+  foreach ($f in @($out, $err)) {
+    if (Test-Path $f) { $t = "$(Get-Content $f -Raw)"; $tail += $t.Substring([Math]::Max(0, $t.Length - 1500)) }
+  }
   $result = 'ok'
-  $text = ''
-  foreach ($f in @($out, $err)) { if (Test-Path $f) { $text += (Get-Content $f -Raw) } }
-  if ($text -match '(?i)usage limit|rate limit|hit your limit|limit reached|quota|insufficient credits') { $result = 'limit' }
-  elseif ($proc.HasExited -and $proc.ExitCode -ne 0) { $result = 'fail' }
-  $rec = & node scripts/agents/pace.mjs record $agent $result --where pc 2>&1
+  if ($failed) {
+    if ($tail -match '(?i)not signed in|not logged in') { $result = 'skip'; Log "$agent is not signed in on this PC. Run: $agent login" }
+    elseif ($tail -match '(?i)usage limit|rate limit|insufficient credits') { $result = 'limit' }
+    elseif ($minutes -lt 3) { $result = 'skip' }
+    else { $result = 'fail' }
+  }
+  Log ('finished in {0:N0} min: {1}' -f $minutes, $result)
+  $rec = & node $paceScript record $agent $result --where pc 2>&1
   Log ($rec | Out-String).Trim()
 } catch {
   Log "error: $($_.Exception.Message)"
-  & node scripts/agents/pace.mjs record $agent fail --where pc 2>&1 | Out-Null
+  & node $paceScript record $agent skip --where pc 2>&1 | Out-Null
 } finally {
   Pop-Location -ErrorAction SilentlyContinue
   Remove-Item -Force $lock -ErrorAction SilentlyContinue
