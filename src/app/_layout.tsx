@@ -8,6 +8,8 @@ import { ActivityIndicator, Platform, Pressable, StyleSheet, View } from 'react-
 import { AppErrorBoundary } from '@/components/app-error-boundary';
 import { AppRuntime } from '@/components/app-runtime';
 import { GlobalTabBar } from '@/components/global-tab-bar';
+import { WebScreenTransition } from '@/components/motion';
+import { pressedFeedback } from '@/components/ui';
 import { OAuthCallbackCompletion } from '@/components/oauth-callback-completion';
 import { WebAuthGate } from '@/components/web-auth-gate';
 import { WebCloudHydrationGate } from '@/components/web-cloud-hydration-gate';
@@ -27,6 +29,7 @@ import {
 import { migrateDatabase, recordRuntimeDiagnostic } from '@/lib/db';
 import { configureNotificationHandling } from '@/lib/notifications';
 import { prepareDailyRoutes, registerOfflineAppShell } from '@/lib/pwa';
+import { syncWebChrome } from '@/lib/ui/app-shell';
 import { JienThemeProvider, themes, useJienTheme } from '@/theme';
 
 configureNotificationHandling();
@@ -34,9 +37,23 @@ configureNotificationHandling();
 function AppNavigator() {
   const router = useRouter();
   const { colors, isDark } = useJienTheme();
+  useEffect(() => {
+    // The status bar and overscroll area follow the app's own light/dark choice.
+    if (Platform.OS === 'web' && typeof document !== 'undefined') syncWebChrome(document, colors.canvas);
+  }, [colors.canvas]);
   return (
     <View style={[styles.app, { backgroundColor: colors.canvas }]}>
       <Stack
+        // Native stacks already use the platform's own push and sheet
+        // transitions; the web stack swaps instantly, so it gets the same
+        // movement here (issue 206).
+        screenLayout={Platform.OS === 'web'
+          ? ({ children, navigation, options }) => (
+            <WebScreenTransition navigation={navigation} presentation={options.presentation === 'modal' ? 'modal' : 'card'}>
+              {children}
+            </WebScreenTransition>
+          )
+          : undefined}
         screenOptions={{
           contentStyle: { backgroundColor: colors.canvas },
           headerStyle: { backgroundColor: colors.canvas },
@@ -48,7 +65,7 @@ function AppNavigator() {
               accessibilityRole="button"
               accessibilityLabel="Go back"
               onPress={() => router.back()}
-              style={({ pressed }) => [styles.headerBack, pressed && styles.headerBackPressed]}
+              style={({ pressed }) => [styles.headerBack, pressed && pressedFeedback]}
             >
               <Ionicons name="chevron-back" size={24} color={colors.text} />
             </Pressable>
@@ -69,6 +86,7 @@ function AppNavigator() {
         <Stack.Screen name="foods/index" options={{ title: 'My foods', presentation: 'modal' }} />
         <Stack.Screen name="meals/new" options={{ title: 'Add food', presentation: 'modal' }} />
         <Stack.Screen name="meals/[id]" options={{ title: 'Meal' }} />
+        <Stack.Screen name="wellness/progress" options={{ title: 'Weekly review' }} />
         <Stack.Screen name="wellness/body" options={{ title: 'Body measurements', presentation: 'modal' }} />
         <Stack.Screen name="settings/macros" options={{ title: 'Macro targets', presentation: 'modal' }} />
         <Stack.Screen name="settings/import-workouts" options={{ title: 'Import workouts', presentation: 'modal' }} />
@@ -147,7 +165,8 @@ export default function RootLayout() {
   }, []);
 
   if (!webUrlReady) {
-    return <View style={styles.boot}><ActivityIndicator color={themes.light.colors.accent} /></View>;
+    // On web the page canvas behind this already matches light or dark mode.
+    return <View style={[styles.boot, Platform.OS !== 'web' && { backgroundColor: themes.light.colors.canvas }]}><ActivityIndicator color={themes.light.colors.accent} /></View>;
   }
 
   let callbackRequest: OAuthCallbackRequest | null = null;
@@ -177,7 +196,6 @@ export default function RootLayout() {
 
 const styles = StyleSheet.create({
   app: { flex: 1 },
-  boot: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: themes.light.colors.canvas },
+  boot: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   headerBack: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-  headerBackPressed: { opacity: 0.62 },
 });

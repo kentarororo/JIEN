@@ -107,6 +107,7 @@ test('persona 2 recreational lifter: patchy food week, a missed session, then co
   await openFoodDay(page, 4);
   m.start();
   await m.tap(visible(page.getByRole('button', { name: 'Add food', exact: true })).first());
+  await m.tap(page.getByRole('button', { name: 'Type barcode', exact: true }));
   await m.type(page.getByLabel('Barcode number', { exact: true }), YOGURT_BARCODE);
   await m.tap(page.getByRole('button', { name: 'Look up barcode', exact: true }));
   await expect(page.getByRole('textbox', { name: 'Food', exact: true }).first()).toHaveValue(YOGURT);
@@ -192,7 +193,9 @@ test('persona 2 recreational lifter: patchy food week, a missed session, then co
   await expect(page.getByRole('heading', { name: 'Log workout', exact: true })).toHaveCount(0);
   m.stop('(d) Full body from the missed-session prompt: 5 exercises, 15 sets');
   await page.getByRole('tab', { name: 'Today', exact: true }).click();
-  await expect(visible(page.getByText('No missed sessions', { exact: true }))).toBeVisible();
+  await expect(visible(page.getByLabel('Next workout', { exact: true }))).toBeVisible();
+  await expect(visible(page.getByRole('heading', { name: 'Missed session', exact: true }))).toHaveCount(0);
+  await expect(visible(page.getByLabel(/^Missed workout:/))).toHaveCount(0);
 
   if (process.env.PERSONA_REPORT) console.log(JSON.stringify(m.rows, null, 2));
   await testInfo.attach('persona-recreational-measurements.json', { body: JSON.stringify(m.rows, null, 2), contentType: 'application/json' });

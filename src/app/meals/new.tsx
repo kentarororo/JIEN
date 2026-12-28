@@ -1,3 +1,8 @@
+import { AnimatedNumber } from '@/components/motion';
+import { useScreenData } from '@/hooks/use-screen-data';
+import { favouriteKey, readFavourites, writeFavourites } from '@/lib/db/food-catalog';
+import { getWorkoutDraftOwnerId, getDailyNutrition } from '@/lib/db';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { EconomyRiceBuilder } from '@/components/economy-rice-builder';
 import * as Crypto from 'expo-crypto';
 import { CameraView, type BarcodeScanningResult } from 'expo-camera';
@@ -73,6 +78,7 @@ import { buildRepeatMealDraft } from '@/lib/nutrition/meal-template';
 import { photoReviewLabel } from '@/lib/nutrition/photo-review';
 import { barcodeLookupFailure, foodSearchFailure } from '@/lib/nutrition/lookup-failure';
 import { seededFoodName } from '@/lib/nutrition/food-name';
+import { createFoodSearchGate, foodSearchStatusFor, type FoodSearchStatus } from '@/lib/nutrition/food-search-request';
 
 type DraftFood = MealDraftFood;
 
@@ -128,8 +134,13 @@ export default function NewMealScreen() {
   const [foods, setFoods] = useState<DraftFood[]>([emptyFood()]);
   const [query, setQuery] = useState(initialQuery ?? '');
   const [results, setResults] = useState<FoodCatalogItem[]>([]);
+  const [showBarcodeEntry, setShowBarcodeEntry] = useState(false);
+  const [photoFocus, setPhotoFocus] = useState<'take' | 'choose' | null>(null);
   const [searching, setSearching] = useState(false);
   const [noMatchQuery, setNoMatchQuery] = useState<string | null>(null);
+  const [searchStatus, setSearchStatus] = useState<FoodSearchStatus | null>(null);
+  // Only the newest search may change the list: a slow answer for an older query is dropped, issue 220.
+  const searchGateRef = useRef(createFoodSearchGate());
   const [savingPrivateFoodKey, setSavingPrivateFoodKey] = useState<string | null>(null);
   const [cameraMode, setCameraMode] = useState<CameraMode>(null);
   const [cameraReady, setCameraReady] = useState(false);
@@ -168,6 +179,36 @@ export default function NewMealScreen() {
   // today in the small hours onto yesterday. Null keeps the day the screen opened with.
   const [dayChoice, setDayChoice] = useState<{ date?: string } | null>(null);
   const logDate = dayChoice ? dayChoice.date : date;
+  const day = logDate ?? todayKeyRef.current;
+  const [editing, setEditing] = useState<string | null>(null);
+  const [starring, setStarring] = useState(false);
+  const menu = useScreenData(useCallback(async () => {
+    const owner = await getWorkoutDraftOwnerId(db);
+    const [stars, nutrition, choices] = await Promise.all([
+      readFavourites(db, owner), getDailyNutrition(db, day), searchLocalFoodCatalog(db, '', Number.MAX_SAFE_INTEGER),
+    ]);
+    return { owner, stars, nutrition, choices, day };
+  }, [db, day]));
+  const stars = menu.data?.stars ?? [];
+  const toggleStar = async (item: FoodCatalogItem) => {
+    if (!menu.data || starring) return;
+    setStarring(true);
+    try {
+      const key = favouriteKey(item);
+      await writeFavourites(db, menu.data.owner, stars.includes(key) ? stars.filter(x => x !== key) : [...stars, key]);
+      await menu.reload();
+    } catch { setToolMessage('Could not update favourites. Try again.'); }
+    finally { setStarring(false); }
+  };
+  const choices = menu.data?.choices ?? [];
+  const favourites = choices.filter(item => stars.includes(favouriteKey(item)));
+  const likely = choices.filter(item => item.timeOfDayUsageCount && !favourites.includes(item)).slice(0, 3);
+  const recent = choices.filter(item => item.lastUsedAt && !likely.includes(item) && !favourites.includes(item))
+    .sort((a,b) => b.lastUsedAt!.localeCompare(a.lastUsedAt!)).slice(0, 4);
+  const rows = query.trim() ? results : [...favourites, ...likely, ...recent,
+    ...results.filter(item => ![...favourites,...likely,...recent].some(food => food.id === item.id))];
+  const budget = menu.data?.day === day ? menu.data.nutrition : null;
+  const activeFood = foods.find(food => food.key === editing);
   const otherDayLabel = loggingDayLabel(logDate, todayKeyRef.current);
   // The Food tab opens Add food with today's date in the route, so today counts as today.
   const lastNightOfferKey = dayChoice ? null : lastNightOfferDate(logDate, todayKeyRef.current, lastNightKeyRef.current);
@@ -300,12 +341,21 @@ export default function NewMealScreen() {
   }, [appliedPhotoRequestIds, draftContext, draftOwnerUserId, draftReady, foods, name, photoAnalyses, type]);
 
   useEffect(() => {
+    // A new query makes any lookup still running for the old one stale.
+    searchGateRef.current.invalidate();
+    setSearching(false);
+    let active = true;
     const timer = setTimeout(() => {
-      void searchLocalFoodCatalog(db, query).then(setResults).catch((cause) => {
-        setToolMessage(cause instanceof Error ? cause.message : 'Could not search saved foods.');
+      void searchLocalFoodCatalog(db, query).then((items) => {
+        if (active) setResults(items);
+      }).catch((cause) => {
+        if (active) setToolMessage(cause instanceof Error ? cause.message : 'Could not search saved foods.');
       });
     }, 160);
-    return () => clearTimeout(timer);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
   }, [db, query]);
 
   useFocusEffect(useCallback(() => {
@@ -431,6 +481,7 @@ export default function NewMealScreen() {
       return false;
     }
     const draft = toDraftFood(item);
+    setEditing(draft.key);
     setFoods((current) => current.length === 1 && isBlankFood(current[0]!) ? [draft] : [...current, draft]);
     if (draft.brand?.trim() || draft.barcode?.trim()) {
       setExpandedFoodDetails((current) => current.includes(draft.key) ? current : [...current, draft.key]);
@@ -454,25 +505,34 @@ export default function NewMealScreen() {
       setToolMessage('Enter at least two characters to search the online database.');
       return;
     }
+    const ticket = searchGateRef.current.begin();
+    const isCurrent = () => searchGateRef.current.isCurrent(ticket);
     setSearching(true);
     setToolMessage(null);
+    setSearchStatus(null);
     setRepeatFood(null);
     clearLookupNotice('search');
     const localItems = await searchLocalFoodCatalog(db, cleanQuery, 12).catch(() => []);
     try {
       const onlineItems = await searchFoodDatabase(cleanQuery);
-      const items = dedupeFoodSearchResults([...localItems, ...onlineItems]);
-      setResults(items);
-      setNoMatchQuery(items.length ? null : cleanQuery);
-      setToolMessage(items.length
-        ? `Found ${items.length} ${items.length === 1 ? 'match' : 'matches'}. Your history and saved foods are ranked first.`
-        : 'No database matches found.');
+      if (isCurrent()) {
+        const items = dedupeFoodSearchResults([...localItems, ...onlineItems]);
+        setResults(items);
+        setNoMatchQuery(items.length ? null : cleanQuery);
+        setSearchStatus({
+          query: cleanQuery,
+          message: items.length
+            ? `Found ${items.length} ${items.length === 1 ? 'match' : 'matches'}. Your history and saved foods are ranked first.`
+            : 'No database matches found.',
+        });
+      }
       try {
         await cacheFoodCatalogItems(db, onlineItems);
       } catch {
         // Search results remain usable if the optional local cache write fails.
       }
     } catch (cause) {
+      if (!isCurrent()) return;
       const failure = foodSearchFailure(cause, {
         online: deviceOnline(),
         retriesWhenOnline: RETRIES_WHEN_ONLINE,
@@ -486,10 +546,10 @@ export default function NewMealScreen() {
         retryWhenOnlineRef.current = RETRIES_WHEN_ONLINE ? { kind: 'search', run: () => void runDatabaseSearch() } : null;
       } else {
         setNoMatchQuery(localItems.length ? null : cleanQuery);
-        setToolMessage(failure.message);
+        setSearchStatus({ query: cleanQuery, message: failure.message });
       }
     } finally {
-      setSearching(false);
+      if (isCurrent()) setSearching(false);
     }
   };
 
@@ -615,6 +675,7 @@ export default function NewMealScreen() {
   };
 
   const openCamera = async (mode: Exclude<CameraMode, null>) => {
+    if (mode === 'barcode') setShowBarcodeEntry(true);
     setToolMessage(null);
     setBarcodeCaptured(false);
     setBarcodeStatus(null);
@@ -997,11 +1058,38 @@ export default function NewMealScreen() {
     return <Screen><StatePanel title="Copying saved meal" body="Loading its editable portions and macros from this device." loading /></Screen>;
   }
 
+  const shownSearchStatus = foodSearchStatusFor(searchStatus, query);
+
   return (
     <Screen
       scrollViewRef={screenRef}
       contentContainerStyle={styles.screenContent}
       footer={draftSummary.completedFoodCount > 0 ? (
+        <View style={{ gap: spacing.xxs }}>
+          <ScrollView horizontal keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: spacing.xs }}>
+            {foods.filter(food => !isBlankFood(food)).map(food => (
+              <Pill key={food.key} label={`${food.name || 'Food'} · ${food.quantity} ${food.unit}`}
+                active={editing === food.key} onPress={() => setEditing(editing === food.key ? null : food.key)} />
+            ))}
+          </ScrollView>
+          {activeFood ? <View style={styles.toolActions}>
+            <Field accessibilityLabel={`Amount of ${activeFood.name}`} keyboardType="decimal-pad" value={activeFood.quantity}
+              containerStyle={styles.flex} onChangeText={v => updateQuantity(activeFood.key, v)} />
+            <Button compact variant="quiet" label={activeFood.unit || 'Unit'} onPress={() => scrollToFoodRow(activeFood.key)} />
+            <Button compact variant="secondary" label="Details" onPress={() => scrollToFoodRow(activeFood.key)} />
+            <Button compact variant="quiet" label="Remove" onPress={() => {
+              setFoods(current => current.length === 1 ? [emptyFood()] : current.filter(f => f.key !== activeFood.key));
+              setEditing(null);
+            }} />
+          </View> : null}
+          {foods.some(f => f.source === 'ai_photo') ? <AppText>AI estimate. Not medical advice.</AppText> : null}
+          {budget?.target ? <View style={styles.typeWrap}>
+            {(['caloriesKcal','proteinG','carbohydrateG','fatG'] as const).map((key, i) => {
+              const left = Math.round(budget.target![key] - budget.totals[key] - draftSummary.totals[key]);
+              return <AnimatedNumber key={key} value={left} style={styles.stickySubmitTitle}
+                format={n => `${i ? ['','P','C','F'][i] + ' ' : ''}${Math.abs(n)}${i ? 'g' : ' kcal'} ${n < 0 ? 'over' : 'left'}`} />;
+            })}
+          </View> : <AppText>{budget ? 'No daily targets' : menu.error ? 'Daily totals unavailable' : 'Reading totals…'}</AppText>}
         <View style={styles.stickySubmitRow}>
           <View style={styles.stickySubmitCopy}>
             <AppText style={styles.stickySubmitTitle}>
@@ -1012,7 +1100,7 @@ export default function NewMealScreen() {
               : <AppText style={{ color: otherDayLabel ? colors.warning : colors.textMuted }}>{otherDayLabel ? `Ready to add to ${otherDayLabel}` : 'Ready to add to this day'}</AppText>}
           </View>
           <Button label="Add to day" onPress={() => void submit()} busy={saving} />
-        </View>
+        </View></View>
       ) : undefined}
     >
       {otherDayLabel ? (
@@ -1020,7 +1108,7 @@ export default function NewMealScreen() {
           <AppText>Logging for <AppText style={{ fontWeight: '700' }}>{otherDayLabel}</AppText>, not today.</AppText>
           <Button label="Log for today instead" onPress={switchToToday} variant="secondary" />
         </Card>
-      ) : logDate ? <Card style={{ backgroundColor: colors.surfaceMuted }}><AppText>Logging for <AppText style={{ fontWeight: '700' }}>{formatShortDate(`${logDate}T12:00:00`)}</AppText></AppText></Card> : null}
+      ) : logDate && logDate !== todayKeyRef.current ? <Card style={{ backgroundColor: colors.surfaceMuted }}><AppText>Logging for <AppText style={{ fontWeight: '700' }}>{formatShortDate(`${logDate}T12:00:00`)}</AppText></AppText></Card> : null}
       {lastNightOffer?.label ? (
         <View style={[styles.lastNightRow, { borderColor: colors.border }]}>
           <AppText style={[styles.flex, { color: colors.textMuted }]}>Eaten last night?</AppText>
@@ -1037,18 +1125,18 @@ export default function NewMealScreen() {
       {templateError ? <View accessibilityRole="alert" style={[styles.message, { backgroundColor: colors.warningSoft }]}><AppText style={{ color: colors.warning }}>{templateError}</AppText></View> : null}
       {draftWarning ? <View accessibilityRole="alert" style={[styles.message, { backgroundColor: colors.warningSoft }]}><AppText style={{ color: colors.warning }}>{draftWarning}</AppText></View> : null}
       <Card style={styles.discoveryCard}>
-        <View style={styles.discoveryHeader}><View style={styles.flex}><AppText style={styles.sectionTitle}>Add food</AppText><AppText style={{ color: colors.textMuted }}>Search, scan or take a photo. No meal name needed.</AppText></View></View>
-        <Field label="Food search" value={query} onChangeText={(value) => { setQuery(value); setNoMatchQuery(null); clearLookupNotice('search'); }} placeholder="Try chicken, rice, yogurt…" returnKeyType="search" onSubmitEditing={() => void runDatabaseSearch()} />
+        <Field autoFocus label="Food search" value={query} onChangeText={(value) => { searchGateRef.current.invalidate(); setEditing(null); setResults([]); setQuery(value); setNoMatchQuery(null); clearLookupNotice('search'); }} placeholder="Try chicken, rice, yogurt…" returnKeyType="search" onSubmitEditing={() => void runDatabaseSearch()} />
         <View style={styles.toolActions}>
-          <Button label="Search food database" onPress={() => void runDatabaseSearch()} busy={searching} variant="secondary" />
-          <Button label="Scan barcode" onPress={() => void openCamera('barcode')} variant="secondary" />
-          <Button label="Enter food manually" onPress={() => beginPrivateFood()} variant="quiet" />
+          <Button compact label="Scan" accessibilityLabel="Scan barcode" icon="barcode-outline" onPress={() => void openCamera('barcode')} variant="quiet" />
           {Platform.OS === 'web' ? (
             <>
-              <View style={[styles.webPhotoButton, { backgroundColor: colors.accentSoft, borderColor: colors.accentSoft }]}>
-                <AppText style={[styles.webPhotoLabel, { color: colors.accent }]}>{cameraBusy ? 'Preparing photo...' : 'Take photo'}</AppText>
+              <View style={[styles.webPhotoButton, { borderColor: photoFocus === 'take' ? colors.accent : colors.border }]}>
+                <Ionicons name="camera-outline" size={18} color={colors.accent} />
+                <AppText style={[styles.webPhotoLabel, { color: colors.accent }]}>{cameraBusy ? 'Preparing...' : 'Photo'}</AppText>
                 {createElement('input', {
                   'aria-label': 'Take a meal photo',
+                  onFocus: () => setPhotoFocus('take'),
+                  onBlur: () => setPhotoFocus(null),
                   accept: 'image/jpeg,image/png,image/webp',
                   capture: 'environment',
                   disabled: cameraBusy,
@@ -1057,10 +1145,13 @@ export default function NewMealScreen() {
                   type: 'file',
                 })}
               </View>
-              <View style={[styles.webPhotoButton, { backgroundColor: colors.accentSoft, borderColor: colors.accentSoft }]}>
-                <AppText style={[styles.webPhotoLabel, { color: colors.accent }]}>{cameraBusy ? 'Preparing photo...' : 'Choose photo'}</AppText>
+              <View style={[styles.webPhotoButton, { borderColor: photoFocus === 'choose' ? colors.accent : colors.border }]}>
+                <Ionicons name="images-outline" size={18} color={colors.accent} />
+                <AppText style={[styles.webPhotoLabel, { color: colors.accent }]}>{cameraBusy ? 'Preparing...' : 'Library'}</AppText>
                 {createElement('input', {
                   'aria-label': 'Choose a meal photo from this device',
+                  onFocus: () => setPhotoFocus('choose'),
+                  onBlur: () => setPhotoFocus(null),
                   accept: 'image/jpeg,image/png,image/webp',
                   disabled: cameraBusy,
                   onChange: (event) => void handleWebPhoto(event),
@@ -1071,31 +1162,52 @@ export default function NewMealScreen() {
             </>
           ) : (
             <>
-              <Button label="Take photo" onPress={() => void openCamera('photo')} disabled={cameraBusy} variant="secondary" />
-              <Button label="Choose photo" onPress={() => void chooseNativePhoto()} busy={cameraBusy} variant="secondary" />
+              <Button compact label="Photo" accessibilityLabel="Take photo" icon="camera-outline" onPress={() => void openCamera('photo')} disabled={cameraBusy} variant="quiet" />
+              <Button compact label="Library" accessibilityLabel="Choose photo" icon="images-outline" onPress={() => void chooseNativePhoto()} busy={cameraBusy} variant="quiet" />
             </>
           )}
         </View>
-        <View style={styles.barcodeRow}>
-          <Field label="Barcode number" value={barcodeValue} onChangeText={(value) => { setBarcodeValue(value); clearLookupNotice('barcode'); }} placeholder="Enter if camera scanning is unavailable" keyboardType="number-pad" returnKeyType="search" onSubmitEditing={() => void lookupBarcode()} containerStyle={styles.flex} />
-          <Button label="Look up barcode" onPress={() => void lookupBarcode()} busy={cameraBusy} variant="secondary" />
+        <View style={styles.toolActions}>
+          <Button compact label="Manual" accessibilityLabel="Enter food manually" onPress={() => beginPrivateFood()} variant="quiet" />
+          <Button compact label={showBarcodeEntry ? 'Hide barcode' : 'Type barcode'} expanded={showBarcodeEntry} onPress={() => setShowBarcodeEntry((value) => !value)} variant="quiet" />
+          <Button compact label="Online" accessibilityLabel="Search food database" onPress={() => void runDatabaseSearch()} busy={searching} variant="quiet" />
         </View>
+        {showBarcodeEntry ? <View style={styles.barcodeRow}>
+          <Field label="Barcode number" value={barcodeValue} onChangeText={(value) => { setBarcodeValue(value); clearLookupNotice('barcode'); }} placeholder="Barcode digits" keyboardType="number-pad" returnKeyType="search" onSubmitEditing={() => void lookupBarcode()} />
+          <Button label="Look up barcode" onPress={() => void lookupBarcode()} busy={cameraBusy} variant="secondary" />
+        </View> : null}
         {lookupNotice ? <View accessibilityRole="alert" style={[styles.message, { backgroundColor: colors.warningSoft }]}><AppText style={{ color: colors.warning }}>{lookupNotice.message}</AppText></View> : null}
         {barcodeValue.trim() ? <Button label="Create food with this barcode" variant="quiet" onPress={() => beginPrivateFood(barcodeValue)} /> : null}
 
-        {results.length ? (
+        {menu.error ? <Button variant="quiet" label="Reload favourites and totals" onPress={() => void menu.reload()} /> : null}
+        {menu.loading && !menu.data ? <AppText>Reading recent foods…</AppText> : null}
+        {!query.trim() && !stars.length ? <AppText style={{ color: colors.textMuted }}>Tap ☆ to save favourites on this device.</AppText> : null}
+        {!rows.length && query.trim() && !searching ? <AppText style={{ color: colors.textMuted }}>
+          {query.trim().length < 2 ? 'Type another letter.' : 'No local matches. Search online or enter manually.'}
+        </AppText> : null}
+        {rows.length ? (
           <View style={styles.results}>
             <View style={styles.resultHeading}>
-              <AppText style={styles.resultHeadingTitle}>{query.trim() ? 'Matching foods' : 'Recent & frequent'}</AppText>
-              <AppText style={{ color: colors.textMuted }}>{query.trim() ? 'Your history and saved foods rank first.' : 'Foods used around this time of day appear first.'}</AppText>
+              <AppText style={styles.resultHeadingTitle}>{query.trim() ? 'Matching foods' : 'Recent & frequent · this time of day'}</AppText>
             </View>
-            {results.map((item) => (
+            {rows.map((item) => (
+              <View key={item.id} style={{flexDirection: 'row', alignItems: 'center'}}>
+              <View style={styles.flex}>
+              {!query.trim() && favourites[0] === item ? <AppText style={styles.resultHeadingTitle}>Favourites</AppText> : null}
+              {!query.trim() && likely[0] === item ? <AppText style={styles.resultHeadingTitle}>Usual now</AppText> : null}
+              {!query.trim() && recent[0] === item ? <AppText style={styles.resultHeadingTitle}>Recent</AppText> : null}
               <Pressable key={item.id} accessibilityRole="button" onPress={() => void addCatalogFood(item)} style={({ pressed }) => pressed && styles.pressed}>
                 <View style={[styles.resultRow, { borderColor: colors.border }]}>
-                  <View style={styles.flex}><AppText style={styles.resultName}>{item.name}</AppText><AppText style={{ color: colors.textMuted }}>{item.brand ? `${item.brand} · ` : ''}{item.servingQuantity} {item.servingUnit} · {item.isFromHistory ? 'Your history · last logged portion' : sourceName(item.source)}</AppText></View>
+                  <View style={styles.flex}><AppText style={styles.resultName}>{item.name}</AppText><AppText style={{ color: colors.textMuted }}>{item.brand ? `${item.brand} · ` : ''}{item.servingQuantity} {item.servingUnit} · {item.source === 'ai_photo' ? 'AI estimate. Not medical advice.' : item.isFromHistory ? 'Your history · last logged portion' : sourceName(item.source)}</AppText></View>
                   <View><AppText style={styles.resultCalories}>{Math.round(item.caloriesKcal)} kcal</AppText><AppText style={{ color: colors.textMuted }}>P {roundMacro(item.proteinG)} · C {roundMacro(item.carbohydrateG)} · F {roundMacro(item.fatG)}</AppText></View>
                 </View>
               </Pressable>
+              </View>
+              <Button variant="quiet" disabled={starring || !menu.data}
+                label={stars.includes(favouriteKey(item)) ? '★' : '☆'}
+                accessibilityLabel={`${stars.includes(favouriteKey(item)) ? 'Unfavourite' : 'Favourite'} ${item.name}`}
+                onPress={() => void toggleStar(item)} />
+              </View>
             ))}
           </View>
         ) : null}
@@ -1157,6 +1269,7 @@ export default function NewMealScreen() {
             {cameraMode === 'photo' ? <Button label="Take photo" onPress={() => void analyzePhoto()} busy={cameraBusy} disabled={!cameraReady} /> : null}
             {cameraMode === 'barcode' ? (
               <View style={styles.scannerStatus}>
+                <Button label="Type barcode" onPress={() => { closeCamera(); setShowBarcodeEntry(true); }} variant="quiet" />
                 {barcodeCaptured ? <AppText style={styles.detectedBarcode}>Detected: {barcodeValue}</AppText> : null}
                 {barcodeStatus ? <View accessibilityLiveRegion="polite" style={[styles.message, { backgroundColor: cameraBusy ? colors.accentSoft : colors.warningSoft }]}><AppText>{barcodeStatus}</AppText></View> : null}
                 {barcodeCaptured && !cameraBusy ? <View style={styles.photoReviewActions}><Button label="Retry lookup" onPress={() => void retryScannedBarcode()} variant="secondary" /><Button label="Scan another" onPress={scanAnotherBarcode} variant="quiet" /></View> : null}
@@ -1216,7 +1329,7 @@ export default function NewMealScreen() {
               </View>
             ) : null}
             <AppText style={[styles.attribution, { color: colors.textMuted }]}>For a better estimate, include the dish name, cooked weight if known, sauces and how much you ate. A photo cannot reliably show hidden oil or serving weight. For packaged food, use a barcode or a clear nutrition label.</AppText>
-            <AppText style={[styles.attribution, { color: colors.textMuted }]}>AI estimates can be wrong. You will review and edit every portion and macro before saving.</AppText>
+            <AppText style={[styles.attribution, { color: colors.textMuted }]}>AI estimates can be wrong. Not medical advice. You will review and edit every portion and macro before saving.</AppText>
             {photoFlow.phase === 'analyzing' ? (
               <View accessibilityLiveRegion="assertive" style={[styles.message, { backgroundColor: colors.accentSoft }]}>
                 <AppText style={{ fontWeight: '700' }}>Analyzing the visible food…</AppText>
@@ -1300,6 +1413,7 @@ export default function NewMealScreen() {
       </Modal>
 
       {toolMessage ? <View accessibilityLiveRegion="polite" style={[styles.message, { backgroundColor: colors.accentSoft }]}><AppText>{toolMessage}</AppText></View> : null}
+      {shownSearchStatus ? <View accessibilityLiveRegion="polite" style={[styles.message, { backgroundColor: colors.accentSoft }]}><AppText>{shownSearchStatus}</AppText></View> : null}
       {repeatNotice ? (
         <View accessibilityLiveRegion="polite" style={[styles.message, styles.repeatNotice, { backgroundColor: colors.accentSoft }]}>
           <AppText>{repeatNotice.item.name} is already in this meal as Food {repeatNotice.position}, so it wasn't added twice. To log more, change its quantity or add it again.</AppText>
@@ -1598,9 +1712,9 @@ const styles = StyleSheet.create({
   discoveryHeader: { flexDirection: 'row', gap: spacing.sm },
   sectionTitle: { ...typography.section, fontWeight: '700' },
   toolActions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs },
-  webPhotoButton: { minHeight: 48, paddingHorizontal: spacing.lg, borderRadius: radii.control, borderWidth: StyleSheet.hairlineWidth, alignItems: 'center', justifyContent: 'center', position: 'relative', overflow: 'hidden' },
+  webPhotoButton: { minHeight: 48, flexDirection: 'row', gap: spacing.xxs, paddingHorizontal: spacing.xs, borderRadius: radii.control, borderWidth: StyleSheet.hairlineWidth, alignItems: 'center', justifyContent: 'center', position: 'relative', overflow: 'hidden' },
   webPhotoLabel: { fontWeight: '700' },
-  barcodeRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-end', gap: spacing.sm },
+  barcodeRow: { gap: spacing.sm },
   results: { gap: 0 },
   resultHeading: { gap: spacing.xs, paddingTop: spacing.sm, paddingBottom: spacing.xs },
   resultHeadingTitle: { ...typography.label, fontWeight: '700' },

@@ -1,16 +1,19 @@
 import { expect, test } from '@playwright/test';
 import { completeOnboarding, expectNoHorizontalOverflow, prepareIsolatedJienContext } from './helpers';
 
-test('cardio is a main training action in both views; private branded foods persist and resolve barcodes offline', async ({ context, page }, testInfo) => {
+test('cardio is reachable from Overview and via Overview from History; private branded foods persist and resolve barcodes offline', async ({ context, page }, testInfo) => {
   await prepareIsolatedJienContext(context, page);
   await completeOnboarding(page);
   await page.getByRole('tab', { name: 'Train', exact: true }).click();
-  const cardio = page.getByRole('button', { name: 'Log cardio', exact: true });
+  const actions = page.getByLabel('Log training', { exact: true });
+  const cardio = actions.getByRole('button', { name: 'Log cardio', exact: true });
+  const workout = actions.getByRole('button', { name: 'Log workout', exact: true });
+  await expect(workout).toBeInViewport();
   await expect(cardio).toBeInViewport();
-  const workout = page.getByRole('button', { name: 'Log workout', exact: true }).first();
-  const cardioBox = await cardio.boundingBox(); const workoutBox = await workout.boundingBox();
-  expect(cardioBox!.y).toBeCloseTo(workoutBox!.y, 0);
+  expect((await cardio.boundingBox())!.y).toBeGreaterThan((await workout.boundingBox())!.y);
   await page.getByRole('button', { name: 'History', exact: true }).click();
+  await expect(actions).toBeHidden();
+  await page.getByRole('button', { name: 'Overview', exact: true }).click();
   await expect(cardio).toBeInViewport();
   await expectNoHorizontalOverflow(page);
   await page.screenshot({ path: testInfo.outputPath('training-main-actions.png') });
@@ -38,6 +41,7 @@ test('cardio is a main training action in both views; private branded foods pers
   await page.getByLabel('Food search', { exact: true }).fill('SG Test Brand');
   await expect(page.getByRole('button', { name: /Local soy drink QA.*SG Test Brand/ })).toBeVisible();
   await context.setOffline(true);
+  await page.getByRole('button', { name: 'Type barcode', exact: true }).click();
   await page.getByLabel('Barcode number', { exact: true }).fill('0012345678905');
   await page.getByRole('button', { name: 'Look up barcode', exact: true }).click();
   // The restored draft already holds this food, so the lookup asks before adding it twice (#72).
@@ -80,6 +84,7 @@ test('community publication is explicit and revocable; another contributor food 
   });
   await completeOnboarding(page);
   await page.goto('/meals/new');
+  await page.getByRole('button', { name: 'Type barcode', exact: true }).click();
   await page.getByLabel('Barcode number', { exact: true }).fill('0012345678905');
   await page.getByRole('button', { name: 'Create food with this barcode', exact: true }).click();
   // The prefilled barcode must be visible without opening More details by hand.

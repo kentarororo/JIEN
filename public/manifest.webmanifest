@@ -8,8 +8,9 @@
   "lang": "en",
   "categories": ["health", "fitness"],
   "display": "standalone",
+  "orientation": "portrait",
   "background_color": "#F7F1E7",
-  "theme_color": "#71452F",
+  "theme_color": "#F7F1E7",
   "icons": [
     {
       "src": "/icons/apple-touch-icon.png",
