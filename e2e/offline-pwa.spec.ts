@@ -251,6 +251,20 @@ test('AC1/AC4: a signed-out visitor can reopen the welcome screen offline and re
     await page.reload();
     await expect(signIn).toBeVisible();
     await expect(page.evaluate(() => fetch('/api/probe').then(() => true, () => false))).resolves.toBe(false);
+    // The food example is rendered in the app. Check its contents and the
+    // remaining welcome image independently after a disconnected reload.
+    const preview = page.getByRole('img', { name: 'Example Food log with three foods and remaining macros' });
+    await expect(preview).toBeVisible();
+    await expect(preview).toContainText('786 kcal left');
+    await expect(preview).toContainText('Kaya toast with two eggs');
+    // A fresh URL bypasses the document's decoded image cache.
+    const mark = await page.evaluate(async () => {
+      const image = new Image();
+      image.src = '/icons/icon-192.png?offline-check';
+      await image.decode();
+      return [image.naturalWidth, image.naturalHeight];
+    });
+    expect(mark).toEqual([192, 192]);
     disconnected = false;
     await expect(page.evaluate(() => fetch('/api/probe').then(response => response.ok))).resolves.toBe(true);
     expect(errors).toEqual([]);
