@@ -45,13 +45,21 @@ test('AC1/AC4: production build serves an installable manifest, icons and Home S
   await expect(head.locator('link[rel="apple-touch-icon"]')).toHaveAttribute('href', '/icons/apple-touch-icon.png');
   await expect(head.locator('meta[name="apple-mobile-web-app-capable"]')).toHaveAttribute('content', 'yes');
   await expect(head.locator('meta[name="apple-mobile-web-app-title"]')).toHaveAttribute('content', 'JIEN');
-  await expect(head.locator('meta[name="theme-color"]')).toHaveAttribute('content', '#71452F');
+  // The status bar matches the canvas in light and dark, not the accent (#207).
+  await expect(head.locator('meta[name="theme-color"][media="(prefers-color-scheme: light)"]')).toHaveAttribute('content', '#F7F1E7');
+  // At runtime both follow the app's own theme; the served page carries the dark default for the first paint.
+  const servedHtml = await (await page.request.get('/')).text();
+  expect(servedHtml).toContain('name="theme-color" media="(prefers-color-scheme: dark)" content="#17120F"');
+  await expect(head.locator('link[rel="apple-touch-startup-image"]')).toHaveCount(20);
+  const splash = await page.request.get('/splash/splash-1179x2556-light.png');
+  expect(splash.ok()).toBe(true);
+  expect(pngSize(await splash.body())).toBe('1179x2556');
 
   const manifestResponse = await page.request.get('/manifest.webmanifest');
   expect(manifestResponse.ok()).toBe(true);
   expect(manifestResponse.headers()['content-type']).toContain('application/manifest+json');
   const manifest = await manifestResponse.json();
-  expect(manifest).toMatchObject({ name: 'JIEN', short_name: 'JIEN', start_url: '/', scope: '/', display: 'standalone', theme_color: '#71452F' });
+  expect(manifest).toMatchObject({ name: 'JIEN', short_name: 'JIEN', start_url: '/', scope: '/', display: 'standalone', theme_color: '#F7F1E7', background_color: '#F7F1E7' });
   const icons = manifest.icons as Array<{ src: string; sizes: string; type: string; purpose: string }>;
   expect(icons.map((icon) => `${icon.sizes} ${icon.purpose}`)).toEqual(expect.arrayContaining(['192x192 any', '512x512 any', '512x512 maskable']));
   for (const icon of [...icons, { src: '/icons/apple-touch-icon.png', sizes: '180x180', type: 'image/png' }]) {
@@ -76,6 +84,7 @@ test('AC1/AC4: production build serves an installable manifest, icons and Home S
 
 async function logWorkoutAndFood(page: Page) {
   await page.getByRole('button', { name: /Log workout/ }).first().click();
+  await page.getByRole('button', { name: 'Workout options', exact: true }).click();
   await page.getByLabel('Session name').fill('Offline PWA strength');
   await page.getByLabel('Find exercise for exercise 1').fill('Goblet Squat');
   await page.getByRole('button', { name: /^Goblet Squat .*Choose$/ }).click();
