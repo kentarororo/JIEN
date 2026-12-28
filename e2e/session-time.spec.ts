@@ -109,6 +109,7 @@ test('time-aware plans stay editable, persist estimates and start without perfor
   await page.reload();
   await expect(visibleText('Unfinished workout restored')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Undo completed set', exact: true })).toHaveCount(1);
+  await page.getByRole('button', { name: 'Set 1 type and details', exact: true }).first().click();
   await expect(page.getByRole('textbox', { name: 'RPE', exact: true }).first()).toHaveValue('');
   await expectNoHorizontalOverflow(page);
   expect(errors).toEqual([]);
