@@ -6,8 +6,10 @@ test.use({ actionTimeout: 10_000 });
 
 async function logGobletSquat(page: Page) {
   await page.getByRole('tab', { name: 'Train', exact: true }).click();
-  await page.getByRole('button', { name: 'Log workout', exact: true }).last().click();
+  await page.getByLabel('Log training', { exact: true }).getByRole('button', { name: 'Log workout', exact: true }).click();
+  await page.getByRole('button', { name: 'Workout options', exact: true }).click();
   await page.getByLabel('Session name').fill('Content QA legs');
+  await page.getByRole('button', { name: 'Hide workout options', exact: true }).click();
   await page.getByLabel('Find exercise for exercise 1').fill('Goblet Squat');
   await page.getByRole('button', { name: /^Goblet Squat .*(Choose|Selected)$/ }).click();
   const loads = page.getByRole('textbox', { name: 'Load (kg)', exact: true });
@@ -21,7 +23,7 @@ async function logGobletSquat(page: Page) {
     await marks.first().click();
     await page.waitForTimeout(25);
   }
-  await page.getByRole('button', { name: 'Save completed workout', exact: true }).click();
+  await page.getByRole('button', { name: 'Finish workout', exact: true }).click();
 }
 
 const visible = (locator: ReturnType<Page['locator']>) => locator.filter({ visible: true });
@@ -65,7 +67,7 @@ test('Train leads with content before setup buttons; exercise history leads with
   await recent.click();
   await page.getByRole('button', { name: 'Log from these values', exact: true }).click();
   await page.getByRole('button', { name: /Complete sets for Goblet Squat/ }).click();
-  await page.getByRole('button', { name: 'Save completed workout', exact: true }).click();
+  await page.getByRole('button', { name: 'Finish workout', exact: true }).click();
   await page.getByRole('button', { name: 'View exercise history', exact: true }).click();
 
   // AC3: key number and change are inside the first 200px of the hero card.

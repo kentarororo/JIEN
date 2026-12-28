@@ -88,14 +88,14 @@ export default function TrainScreen() {
 
   return (
     <Screen>
-      <ScreenHeading title="Training" />
+      <ScreenHeading title="Training" action={<Button label="Progress" accessibilityLabel="Progress" icon="stats-chart-outline" variant="quiet" onPress={() => router.push('/wellness/progress' as never)} />} />
       <View accessibilityRole="tablist" style={[styles.viewSwitcher, { backgroundColor: colors.surfaceMuted }]}>
         <Pill label="Overview" active={trainingView === 'overview'} onPress={() => setTrainingView('overview')} />
         <Pill label={data?.workouts.length ? `History ${data.workouts.length}` : 'History'} active={trainingView === 'history'} onPress={() => setTrainingView('history')} />
       </View>
       {loading && !data ? <ScreenSkeleton layout="train" label="Loading workouts" /> : null}
       {error ? <StatePanel title="Workouts are unavailable" body={error} actionLabel="Try again" onAction={() => void reload()} /> : null}
-      {!loading && !error && data?.workouts.length === 0 && data.planned.length === 0 ? <EmptyState message="No workouts yet" actionLabel="Log workout" onAction={() => router.push('/workouts/new')} /> : null}
+      {!loading && !error && data?.workouts.length === 0 && data.planned.length === 0 ? <EmptyState message="No workouts yet" /> : null}
       {trainingView === 'overview' ? <>
       {data ? <Card accessibilityLabel="Next workout summary">
         <AppText style={styles.title}>Next workout</AppText>

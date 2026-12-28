@@ -4,7 +4,7 @@ import { collectPageErrors, completeOnboarding, expectNoHorizontalOverflow, prep
 test.use({ actionTimeout: 10_000 });
 
 // #63: Today leads with calories and protein against target; empty sections stay hidden.
-test('Today shows Not logged, then calories and protein vs target matching the Food day (#63)', async ({ context, page }) => {
+test('Today shows Not logged, then calories and protein vs target matching the Food day (#63)', async ({ context, page, browserName }) => {
   const errors = collectPageErrors(page);
   await prepareIsolatedJienContext(context, page);
   await completeOnboarding(page);
@@ -59,9 +59,25 @@ test('Today shows Not logged, then calories and protein vs target matching the F
   await expectNoHorizontalOverflow(page);
 
   // Offline-first: values persist across an offline reload.
-  await context.setOffline(true);
+  if (browserName === 'webkit') {
+    // WebKit blocks service workers in this project so it can intercept Supabase.
+    // Load only the local static shell. No cloud data can supply the saved totals.
+    const origin = new URL(page.url()).origin;
+    await page.route('**/*', (route) => {
+      const request = route.request();
+      const url = new URL(request.url());
+      if (request.method() === 'GET' && url.origin === origin && !/^\/(api|auth|rest|functions)\//.test(url.pathname)) {
+        return route.continue();
+      }
+      return route.abort('internetdisconnected');
+    });
+    await page.addInitScript(() => Object.defineProperty(navigator, 'onLine', { get: () => false }));
+  } else {
+    await context.setOffline(true);
+  }
   await page.reload();
   await expect(calories.getByText('600', { exact: true })).toBeVisible();
-  await context.setOffline(false);
+  await expect.poll(() => page.evaluate(() => navigator.onLine)).toBe(false);
+  if (browserName !== 'webkit') await context.setOffline(false);
   expect(errors).toEqual([]);
 });

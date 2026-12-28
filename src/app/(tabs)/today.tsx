@@ -125,7 +125,7 @@ export default function TodayScreen() {
   };
   return (
     <Screen contentContainerStyle={compactRecords ? styles.screenCompact : undefined}>
-      <ScreenHeading title="Today" />
+      <ScreenHeading title="Today" action={<Button label="Progress" accessibilityLabel="Progress" icon="stats-chart-outline" variant="quiet" onPress={() => router.push('/wellness/progress' as never)} />} />
       <View accessibilityLabel="Today nutrition" style={styles.nutritionSummary}>
         <AppText style={{ color: colors.textMuted }}>{new Intl.DateTimeFormat(undefined, { weekday: 'long', month: 'short', day: 'numeric' }).format(new Date())}</AppText>
         <View accessibilityLabel="Today calories" style={styles.nutrient}>

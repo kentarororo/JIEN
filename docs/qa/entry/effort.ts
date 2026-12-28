@@ -113,7 +113,7 @@ test('effort', async ({ page: p, context: c }) => {
     }
   }
   await expect(loads).toHaveCount(19);
-  await tap(b('Save completed workout'));
+  await tap(b(candidate ? 'Finish workout' : 'Save completed workout'));
 
   await expect(role('heading', 'Workout').first()).toBeVisible();
   await expect(p.getByText(volume.toLocaleString('en-SG'), { exact: true }).first()).toBeVisible();

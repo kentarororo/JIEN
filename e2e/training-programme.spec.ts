@@ -97,7 +97,7 @@ test('weekly targets survive reload and guide an editable flexible plan without 
   await expect(page.getByText('Build muscle · 0 of 3 sessions logged', { exact: true }).filter({ visible: true })).toBeVisible();
   // Let mocked background sync settle before replacing the WebKit document.
   await waitForMockSyncIdle();
-  await page.getByRole('button', { name: /Log workout/ }).click();
+  await page.getByLabel('Log training', { exact: true }).getByRole('button', { name: 'Log workout', exact: true }).click();
   await page.getByRole('button', { name: 'Workout options', exact: true }).click();
   await page.getByLabel('Session name').filter({ visible: true }).fill('Programme credit QA');
   await page.getByLabel('Find exercise for exercise 1').filter({ visible: true }).fill('Machine Chest Press');
@@ -111,7 +111,7 @@ test('weekly targets survive reload and guide an editable flexible plan without 
   await page.getByRole('radio', { name: 'Drop', exact: true }).nth(1).click();
   await page.getByRole('radio', { name: 'Warm-up', exact: true }).nth(2).click();
   await page.getByRole('button', { name: /Complete sets for Machine Chest Press/ }).click();
-  await page.getByRole('button', { name: 'Save completed workout', exact: true }).click();
+  await page.getByRole('button', { name: 'Finish workout', exact: true }).click();
   await expect(page.getByText('To failure · RPE —', { exact: true }).filter({ visible: true })).toBeVisible();
   // Let mocked background sync settle before replacing the WebKit document.
   await waitForMockSyncIdle();

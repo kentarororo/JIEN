@@ -298,6 +298,8 @@ test('persona 1 founder-type lifter: hawker food first, then a push day', async 
     const offset = await loads.count() - 3;
     if (blockIndex > 0) {
       await m.tap(page.getByRole('button', { name: 'Add another exercise', exact: true }));
+      // A new block starts with the first unused exercise selected.
+      await m.tap(page.getByRole('button', { name: 'Change exercise', exact: true }).last());
     }
     const first = blockIndex === 0 ? 0 : offset + 3;
     // A blank workout starts on the exercise search since #159, so every block picks its exercise.
@@ -316,13 +318,14 @@ test('persona 1 founder-type lifter: hawker food first, then a push day', async 
     await m.type(reps.nth(first + 2), exercise.reps[2]);
     if (exercise.name === 'Rope Pressdown') {
       await m.tap(page.getByRole('button', { name: 'Add set', exact: true }).last());
+      await m.tap(page.getByRole('button', { name: 'Set 4 type and details', exact: true }));
       await m.tap(page.getByRole('radio', { name: 'Drop', exact: true }).last());
       await m.type(loads.last(), '15');
       await m.type(reps.last(), '10');
     }
     await m.tap(page.getByRole('button', { name: new RegExp(`Complete sets for ${exercise.name}`) }));
   }
-  await m.tap(page.getByRole('button', { name: 'Save completed workout', exact: true }));
+  await m.tap(page.getByRole('button', { name: 'Finish workout', exact: true }));
   await expect(page.getByRole('heading', { name: 'Log workout', exact: true })).toHaveCount(0);
   m.stop('(d) Push day: 5 machine/cable exercises, 16 sets incl. 1 drop set');
 

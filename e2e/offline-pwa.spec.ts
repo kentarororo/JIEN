@@ -95,7 +95,7 @@ async function logWorkoutAndFood(page: Page) {
     await reps.nth(index).fill('10');
   }
   await page.getByRole('button', { name: /Complete sets for Goblet Squat/ }).click();
-  await page.getByRole('button', { name: 'Save completed workout' }).click();
+  await page.getByRole('button', { name: 'Finish workout' }).click();
   await expect(page.getByRole('heading', { name: 'Workout', exact: true })).toBeVisible();
   await page.getByRole('tab', { name: 'Food', exact: true }).click();
   await page.getByRole('button', { name: 'Add food', exact: true }).click();
