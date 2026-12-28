@@ -95,7 +95,7 @@ export default function TrainScreen() {
       </View>
       {loading && !data ? <ScreenSkeleton layout="train" label="Loading workouts" /> : null}
       {error ? <StatePanel title="Workouts are unavailable" body={error} actionLabel="Try again" onAction={() => void reload()} /> : null}
-      {!loading && !error && data?.workouts.length === 0 && data.planned.length === 0 ? <EmptyState message="No workouts yet" actionLabel="Log workout" onAction={() => router.push('/workouts/new')} /> : null}
+      {!loading && !error && data?.workouts.length === 0 && data.planned.length === 0 ? <EmptyState message="No workouts yet" /> : null}
       {trainingView === 'overview' ? <>
       {data ? <Card accessibilityLabel="Next workout summary">
         <AppText style={styles.title}>Next workout</AppText>

@@ -77,6 +77,7 @@ type DraftSet = {
   rpe: string;
   kind: SetKind;
   completed: boolean;
+  prefilled?: boolean;
 };
 type DraftExercise = {
   key: string;
@@ -97,7 +98,8 @@ const newSet = (
   id?: string,
   kind: SetKind = 'working',
   completed = false,
-): DraftSet => ({ key: Crypto.randomUUID(), id, load, reps, rpe, kind, completed });
+  prefilled = false,
+): DraftSet => ({ key: Crypto.randomUUID(), id, load, reps, rpe, kind, completed, prefilled });
 const newBlock = (exerciseId: string): DraftExercise => ({
   key: Crypto.randomUUID(),
   exerciseId,
@@ -244,7 +246,17 @@ export default function NewWorkoutScreen() {
     ...block,
     blankLoadIsBodyweight: blankLoadIsBodyweight(block.exerciseId),
   })), [blankLoadIsBodyweight]);
-  const draftSummary = useMemo(() => summarizeWorkoutDraft(withBodyweightLoads(blocks)), [blocks, withBodyweightLoads]);
+  // Keep row numbers stable for validation and leave the live draft intact on save failure.
+  const finishBlocks = useMemo(() => blocks.map((block) => ({
+    ...block,
+    sets: block.sets.map((set) => set.prefilled && !set.completed
+      ? { ...set, load: '', reps: '', rpe: '' }
+      : set),
+  })), [blocks]);
+  const draftSummary = useMemo(() => summarizeWorkoutDraft(withBodyweightLoads(finishBlocks)), [finishBlocks, withBodyweightLoads]);
+  const readySummary = useMemo(() => summarizeWorkoutDraft(
+    resolveUntickedSets(withBodyweightLoads(finishBlocks), 'all'),
+  ), [finishBlocks, withBodyweightLoads]);
   const draftMuscleCredits = useMemo(() => summarizeDraftMuscleCredits(blocks, catalog ?? []), [blocks, catalog]);
 
   useEffect(() => {
@@ -283,7 +295,9 @@ export default function NewWorkoutScreen() {
         setBlocks(recovered.blocks.map((block) => ({
           key: Crypto.randomUUID(),
           exerciseId: block.exerciseId,
-          sets: block.sets.map((set) => newSet(set.load, set.reps, set.rpe, set.id, set.kind, set.completed)),
+          sets: block.sets.map((set) => ({
+            ...set, key: Crypto.randomUUID(),
+          })),
           progression: null,
           sourceSets: null,
           baselineSessions: null,
@@ -314,7 +328,7 @@ export default function NewWorkoutScreen() {
       restEndsAt,
       blocks: blocks.map((block) => ({
         exerciseId: block.exerciseId,
-        sets: block.sets.map(({ id, load, reps, rpe, kind, completed }) => ({ id, load, reps, rpe, kind, completed })),
+        sets: block.sets.map(({ id, load, reps, rpe, kind, completed, prefilled }) => ({ id, load, reps, rpe, kind, completed, prefilled })),
       })),
     };
     if (!draftPersistenceActiveRef.current) return;
@@ -563,7 +577,7 @@ export default function NewWorkoutScreen() {
           const existing = block.sets[index] ?? newSet();
           const source = block.sourceSets?.[index];
           if (!source || !isRowEmpty(existing)) return existing;
-          return prefillWorkoutSetFromHistory(existing, {
+          return prefillWorkoutSetFromHistory({ ...existing, prefilled: true }, {
             load: String(convertLoadValue(source.loadValue, source.loadUnit, unit)),
             reps: String(source.reps),
             kind: source.kind,
@@ -579,7 +593,7 @@ export default function NewWorkoutScreen() {
     setBlocks((current) => current.map((block) => block.key === blockKey ? {
       ...block,
       // Correcting a ticked set keeps it ticked; Save still checks the numbers (issue 140).
-      sets: block.sets.map((set) => set.key === setKey ? { ...(field === 'rpe' ? set : suggestedRow(block, set)), [field]: value } : set),
+      sets: block.sets.map((set) => set.key === setKey ? { ...(field === 'rpe' ? set : suggestedRow(block, set)), [field]: value, prefilled: false } : set),
     } : block));
   };
 
@@ -608,7 +622,7 @@ export default function NewWorkoutScreen() {
         allowIncrease: !editWorkoutId && !planIncreaseHold && !editedCountIds.includes(block.exerciseId), jointHold: jointProgressionHold });
       if (!target) return block;
       return { ...block, sets: block.sets.map((set, index) => index === rowIndex ? {
-        ...set, load: String(target.loadValue), reps: String(target.targetReps), rpe: '', completed: false,
+        ...set, load: String(target.loadValue), reps: String(target.targetReps), rpe: '', completed: false, prefilled: false,
       } : set) };
     }));
   };
@@ -679,9 +693,12 @@ export default function NewWorkoutScreen() {
   const submit = async (untickedChoice?: 'all' | 'ticked') => {
     if (!catalog || submitLockRef.current) return;
     if (!untickedChoice) {
-      const pending = summarizeWorkoutDraft(withBodyweightLoads(blocks));
+      const pending = draftSummary;
       const decision = finishWorkoutDecision(pending);
-      if (decision.kind === 'prompt' && !pending.needsAttentionCount && !templateWorkoutId && !planWorkoutId) {
+      // Pre-331 plan drafts have no target marker. Keep their original review step.
+      const legacyTargets = (planWorkoutId || templateWorkoutId) && blocks.some((block) =>
+        block.sets.some((set) => set.prefilled == null && !set.completed && !isRowEmpty(set)));
+      if (decision.kind === 'prompt' && !pending.needsAttentionCount && !legacyTargets) {
         untickedChoice = 'all';
       } else if (decision.kind === 'prompt') {
         setFormError(null);
@@ -689,17 +706,15 @@ export default function NewWorkoutScreen() {
         setUntickedPrompt({
           untickedCount: pending.untickedSetCount,
           offerMarkAll: decision.offerMarkAll,
-          unsaved: describeUnsavedUntickedRows(blocks),
+          unsaved: describeUnsavedUntickedRows(finishBlocks),
         });
         return;
       }
     }
     setUntickedPrompt(null);
     const sourceBlocks = untickedChoice
-      ? resolveUntickedSets(withBodyweightLoads(blocks), untickedChoice).map(({ blankLoadIsBodyweight: _, ...block }) => block)
-      : blocks;
-    if (untickedChoice === 'all') setBlocks(sourceBlocks);
-    const blocksAtSave = untickedChoice === 'all' ? sourceBlocks : blocks;
+      ? resolveUntickedSets(withBodyweightLoads(finishBlocks), untickedChoice).map(({ blankLoadIsBodyweight: _, ...block }) => block)
+      : finishBlocks;
     submitLockRef.current = true;
     let saved = false;
     setSaving(true);
@@ -744,7 +759,7 @@ export default function NewWorkoutScreen() {
         });
         return [{ exercise, sets }];
       });
-      if (exercises.length === 0) throw new Error('Complete at least one set before saving.');
+      if (exercises.length === 0) throw new Error('Enter a set or mark a suggested set complete before saving.');
       if (exercises.some((entry) => entry.sets.some((set) =>
         !Number.isFinite(set.loadValue)
         || set.loadValue < 0
@@ -775,7 +790,7 @@ export default function NewWorkoutScreen() {
     } catch (cause) {
       draftPersistenceActiveRef.current = true;
       const message = cause instanceof Error ? cause.message : 'Please check the sets and try again.';
-      setSaveError({ message, blocks: blocksAtSave });
+      setSaveError({ message, blocks });
       if (process.env.EXPO_OS !== 'web') Alert.alert('Workout not saved', message);
     } finally {
       if (!saved) submitLockRef.current = false;
@@ -794,9 +809,9 @@ export default function NewWorkoutScreen() {
       header={<View style={[styles.activeBar, { backgroundColor: colors.surface, borderBottomColor: colors.border }]}>
         <AppText style={styles.timerDigits}>{editWorkoutId ? 'Edit workout' : formatRestTime(Math.max(0, Math.floor((timerNow - (editStartedAt ? Date.parse(editStartedAt) : openedAt.current)) / 1_000)))}</AppText>
         {restEndsAt != null ? <AppText accessibilityLiveRegion="polite">Rest {formatRestTime(Math.max(0, Math.ceil((restEndsAt - timerNow) / 1_000)))}</AppText> : null}
-        <Button label="Finish" accessibilityLabel="Finish workout" onPress={() => void submit()} busy={saving} />
+        <Button label={editWorkoutId ? 'Save' : 'Finish'} accessibilityLabel={editWorkoutId ? 'Save workout changes' : 'Finish workout'} onPress={() => void submit()} busy={saving} />
       </View>}
-      footer={(
+      footer={draftError || untickedPrompt || saveError?.blocks === blocks ? (
         <View style={styles.footerStack}>
           {draftError ? <AppText accessibilityRole="alert">Draft could not be saved. Keep this screen open and check device storage.</AppText> : null}
           {untickedPrompt != null ? (
@@ -823,9 +838,8 @@ export default function NewWorkoutScreen() {
               <AppText style={{ color: colors.danger }}>{saveError.message}</AppText>
             </View>
           ) : null}
-          <Button label={editWorkoutId ? 'Save workout changes' : planWorkoutId ? 'Complete planned workout' : 'Save completed workout'} onPress={() => void submit()} busy={saving} />
         </View>
-      )}
+      ) : undefined}
     >
       {date ? <Card style={{ backgroundColor: colors.surfaceMuted }}><AppText>Logging for <AppText style={{ fontWeight: '700' }}>{formatShortDate(`${date}T12:00:00`)}</AppText></AppText></Card> : null}
       {todayPlan && !blocks.some((block) => block.sets.some((set) => !isRowEmpty(set))) ? (
@@ -848,7 +862,7 @@ export default function NewWorkoutScreen() {
       {templateWorkoutId || planWorkoutId || editWorkoutId ? (
         <View style={[styles.templateBanner, { backgroundColor: colors.successSoft }]}>
           <AppText style={styles.suggestionTitle}>{editWorkoutId ? 'Editing completed workout' : planWorkoutId ? 'Planned workout loaded' : 'Previous workout loaded'}</AppText>
-          <AppText style={{ color: colors.textMuted }}>{editWorkoutId ? 'Changes update this calendar entry and its progression totals.' : 'Set values were copied from the selected workout. Green suggestions are optional and do not change the fields.'}</AppText>
+          <AppText style={{ color: colors.textMuted }}>{editWorkoutId ? 'Changes update this calendar entry and its progression totals.' : 'Edit a set or mark it complete to log it. Untouched targets are skipped.'}</AppText>
         </View>
       ) : null}
 
@@ -1172,19 +1186,15 @@ export default function NewWorkoutScreen() {
           <View style={styles.flex}>
             <AppText style={styles.suggestionTitle}>{draftSummary.needsAttentionCount
               ? `${draftSummary.needsAttentionCount} set row${draftSummary.needsAttentionCount === 1 ? ' needs' : 's need'} attention`
-              : draftSummary.untickedSetCount
-                ? `${draftSummary.untickedSetCount} set${draftSummary.untickedSetCount === 1 ? '' : 's'} filled in, not ticked`
-                : draftSummary.completedSetCount ? 'Workout ready to save' : 'No completed sets'}</AppText>
+              : readySummary.completedSetCount ? 'Workout ready to save' : 'No completed sets'}</AppText>
             <AppText style={{ color: colors.textMuted }}>{draftSummary.needsAttentionCount
               ? 'A started row is missing its load or reps, or has a number that can\'t be read. RPE is optional, from 1 to 10.'
-              : draftSummary.untickedSetCount
-                ? 'Finish includes valid entries. Blank rows are skipped.'
-                : `${draftSummary.blankSetCount} blank row${draftSummary.blankSetCount === 1 ? '' : 's'} will be ignored.`}</AppText>
+              : 'Finish saves entered sets and skips blank rows and untouched targets.'}</AppText>
           </View>
         </View>
         <View style={styles.draftSummaryMetrics}>
-          <View style={styles.draftSummaryMetric}><AppText style={styles.draftSummaryValue}>{draftSummary.completedSetCount}</AppText><AppText style={{ color: colors.textMuted }}>sets ready</AppText></View>
-          <View style={styles.draftSummaryMetric}><AppText style={styles.draftSummaryValue}>{formatDraftWork(draftSummary.work)}</AppText><AppText style={{ color: colors.textMuted }}>{unit}·reps work</AppText></View>
+          <View style={styles.draftSummaryMetric}><AppText style={styles.draftSummaryValue}>{readySummary.completedSetCount}</AppText><AppText style={{ color: colors.textMuted }}>sets ready</AppText></View>
+          <View style={styles.draftSummaryMetric}><AppText style={styles.draftSummaryValue}>{formatDraftWork(readySummary.work)}</AppText><AppText style={{ color: colors.textMuted }}>{unit}·reps work</AppText></View>
           <View style={styles.draftSummaryMetric}><AppText style={styles.draftSummaryValue}>{completedBlockCount}/{blocks.length}</AppText><AppText style={{ color: colors.textMuted }}>exercises checked</AppText></View>
         </View>
       </Card>
@@ -1200,8 +1210,8 @@ const styles = StyleSheet.create({
   rowDetails: { gap: spacing.xs, padding: spacing.xs },
   setBadge: { width: 44, minHeight: 48, alignItems: 'center', justifyContent: 'center' },
   setBadgeLabel: { width: 44, textAlign: 'center', ...typography.caption },
-  previousLabel: { width: 48, textAlign: 'center', ...typography.caption },
-  previousValue: { width: 48, textAlign: 'center', ...typography.caption },
+  previousLabel: { width: spacing.jumbo + spacing.sm, textAlign: 'center', ...typography.caption },
+  previousValue: { width: spacing.jumbo + spacing.sm, textAlign: 'center', ...typography.caption },
   screenContent: { width: '100%', maxWidth: 980, alignSelf: 'center' },
   sessionFields: { gap: spacing.md },
   sessionFieldsWide: { flexDirection: 'row', alignItems: 'flex-end' },
@@ -1378,7 +1388,7 @@ function blocksFromTemplate(template: WorkoutDetail, approach?: string): DraftEx
       historyStatus: 'idle',
       historyRequestId: null,
     };
-    block.sets.push(newSet(String(set.loadValue), String(set.reps), '', undefined, targetSetKind(set.kind), false));
+    block.sets.push(newSet(String(set.loadValue), String(set.reps), '', undefined, targetSetKind(set.kind), false, true));
     if (countsTowardProgression(set.kind)) {
       block.sourceSets?.push({
         loadValue: set.loadValue,
@@ -1432,6 +1442,7 @@ function blocksFromPlan(template: WorkoutDetail): DraftExercise[] {
     sets: exercise.sets.map((set) => newSet(
       set.loadValue == null ? '' : String(set.loadValue),
       set.reps == null ? '' : String(set.reps),
+      '', undefined, 'working', false, true,
     )),
     progression: exercise.progression,
     sourceSets: exercise.sets.flatMap((set) => set.loadValue == null || set.reps == null ? [] : [{

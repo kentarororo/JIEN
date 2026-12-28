@@ -23,7 +23,7 @@ async function logFirstGobletSquat(page: Page) {
     await marks.first().click();
     await page.waitForTimeout(25);
   }
-  await page.getByRole('button', { name: 'Save completed workout', exact: true }).click();
+  await page.getByRole('button', { name: 'Finish workout', exact: true }).click();
 }
 
 const trendEmpty = (page: Page) => page.getByText('Log 2 sessions to see a trend', { exact: true });
@@ -52,7 +52,7 @@ test('one session shows the two-session empty state; a second unlocks exercise a
   });
   await page.getByRole('button', { name: 'Log from these values', exact: true }).click();
   await page.getByRole('button', { name: /Complete sets for Goblet Squat/ }).click();
-  await page.getByRole('button', { name: 'Save completed workout', exact: true }).click();
+  await page.getByRole('button', { name: 'Finish workout', exact: true }).click();
 
   await page.getByRole('button', { name: 'View exercise history', exact: true }).click();
   await expect(page.getByText('Exercise trends', { exact: true })).toBeVisible();
