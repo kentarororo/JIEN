@@ -482,7 +482,7 @@ export default function NewWorkoutScreen() {
   }
 
   // Preserve the target marker when a tap copies history into the draft. Undo must
-  // skip that row again unless the user edited its numbers.
+  // skip that row again unless the user edited the set.
   function suggestedRow(block: DraftExercise, row: DraftSet) {
     if (editWorkoutId || row.kind !== 'working' || !isRowEmpty(row) || row.completed) return row;
     const index = block.sets.slice(0, block.sets.indexOf(row)).filter(s => countsTowardProgression(s.kind)).length;
@@ -524,7 +524,9 @@ export default function NewWorkoutScreen() {
   function setSetKind(blockKey: string, setKey: string, kind: SetKind) {
     setBlocks((current) => current.map((block) => block.key === blockKey ? {
       ...block,
-      sets: block.sets.map((set) => set.key === setKey ? { ...set, kind } : set),
+      sets: block.sets.map((set) => set.key === setKey && set.kind !== kind
+        ? { ...set, kind, prefilled: false }
+        : set),
     } : block));
   }
 
