@@ -99,3 +99,11 @@ test('both entry routes have a branded first frame before JavaScript', async ({ 
     await expect(page.locator('body')).not.toContainText(/tester|Preparing JIEN|may retry once automatically|Opening local storage/i);
   }
 });
+
+test('the hydrated route directory does not advertise password sign-in', async ({ page }) => {
+  await page.goto('/_sitemap');
+  // Wait for routing to finish. The static shell alone never contained the link.
+  await expect(page.getByTestId('expo-router-unmatched')
+    .or(page.getByRole('button', { name: 'Continue with Google' }))).toBeVisible();
+  await expect(page.locator('a[href*="qa-sign-in" i]')).toHaveCount(0);
+});

@@ -19,7 +19,7 @@
     "plugins": [
       [
         "expo-router",
-        { "asyncRoutes": { "web": "production" } }
+        { "sitemap": false, "asyncRoutes": { "web": "production" } }
       ],
       "expo-splash-screen",
       "expo-sqlite",
