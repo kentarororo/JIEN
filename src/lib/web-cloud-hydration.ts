@@ -9,6 +9,9 @@ export function canOpenCachedWebDatabase(input: {
 }): boolean {
   if (input.result.state === 'synced') return true;
   if (input.requiresCloudRebuild) return false;
+  if (input.result.state === 'action_required' && input.result.code === 'PRIVACY') {
+    return Boolean(input.authenticatedUserId && input.authenticatedUserId === input.localOwnerUserId);
+  }
   if (input.result.state !== 'offline' && input.result.state !== 'partial') return false;
   return Boolean(
     input.authenticatedUserId

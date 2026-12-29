@@ -1,3 +1,5 @@
+import { permitsSync } from '../consent';
+import { readDecision } from './consent';
 import type { SQLiteDatabase } from 'expo-sqlite';
 
 import { hasAccountConflict, needsFullReconciliation, preserveLocalAiMetadata, serializeCloudValue } from './cloud-sync-mappers';
@@ -112,7 +114,9 @@ async function restoreProfile(db: SQLiteDatabase, userId: string): Promise<boole
     .eq('id', userId)
     .maybeSingle<RemoteProfile>();
   if (error) throw error;
-  return applyRemoteProfile(db, data);
+  const choice = await readDecision(db, userId);
+  if (!permitsSync(choice) || !data) return false;
+  return applyRemoteProfile(db, { ...data, ai_data_consent: choice.ai, ai_data_consented_at: choice.ai ? choice.time : null });
 }
 
 /** The same guarded restore path is used for initial hydration and reconciliation. */
@@ -224,6 +228,7 @@ async function pullTable(
   }
 
   while (true) {
+    if (!permitsSync(await readDecision(db, userId))) break;
     let query = supabase
       .from(table)
       .select('*')
@@ -294,10 +299,20 @@ async function runAccountSync(
   }
   if (!ownerId) await setSetting(db, ACCOUNT_OWNER_KEY, userId);
 
+  const local = await readDecision(db, userId);
+  if (!local || (!local.sync && !local.pending)) {
+    return { state: 'action_required', code: 'PRIVACY', error: 'Sync is off. Review privacy choices in Settings.', pushed: 0, pulled: 0, profileRestored: false };
+  }
   const pushResult = await syncPendingChanges(db, options);
+  if (pushResult.state === 'offline' && local.pending) {
+    return { state: 'action_required', code: 'PRIVACY', error: 'Reconnect to confirm privacy choices.', pushed: 0, pulled: 0, profileRestored: false };
+  }
   if (pushResult.state !== 'synced') return mapPushFailure(pushResult);
 
   try {
+    if (!permitsSync(await readDecision(db, userId))) {
+      return { state: 'action_required', code: 'PRIVACY', error: 'Sync is off.', pushed: pushResult.processed, pulled: 0, profileRestored: false };
+    }
     const profileRestored = await restoreProfile(db, userId);
     const lastFullReconcile = await getSetting(db, LAST_FULL_RECONCILE_KEY);
     const fullReconcile = needsFullReconciliation(

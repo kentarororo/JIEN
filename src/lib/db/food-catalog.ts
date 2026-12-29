@@ -321,6 +321,7 @@ export async function searchCommunityFoods(query: string, barcode: string | null
 }
 
 export async function analyzeMealPhoto(
+  db: SQLiteDatabase,
   base64: string,
   description: string,
   mediaType = 'image/jpeg',
@@ -330,17 +331,17 @@ export async function analyzeMealPhoto(
     imageBase64: base64,
     mediaType,
     description: description.trim().slice(0, 500),
-  }, 30_000);
+  }, { db, timeoutMs: 30_000 });
   const parsed = parseMealPhotoAnalysisData(response.data);
   return { ...parsed, requestId: response.requestId };
 }
 
-export async function getMealPhotoAnalysisCapability(): Promise<MealPhotoCapability> {
+export async function getMealPhotoAnalysisCapability(db: SQLiteDatabase): Promise<MealPhotoCapability> {
   try {
     const response = await invokeEdgeFunctionEnvelope<unknown>(
       'analyze-food-photo',
       { action: 'capability' },
-      8_000,
+      { db, timeoutMs: 8_000 },
     );
     const capability = parseMealPhotoCapabilityData(response.data);
     const providerLabel = capability.provider === 'gemini' ? 'Gemini' : 'Anthropic';

@@ -21,3 +21,7 @@ config.resolver.resolveRequest = (context, moduleName, platform) => {
 };
 
 module.exports = config;
+
+// Bundle the reviewed Markdown verbatim so the notice also works offline.
+config.resolver.sourceExts.push('md');
+config.transformer.babelTransformerPath = require.resolve('./scripts/notice-transformer.cjs');

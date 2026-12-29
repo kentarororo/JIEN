@@ -13,6 +13,7 @@
     "e2e:serve": "node scripts/serve-e2e-web.mjs",
     "e2e:web": "pnpm e2e:build && playwright test",
     "e2e:web:update": "pnpm e2e:build && playwright test --update-snapshots",
+    "posttest": "node --experimental-strip-types --import ./scripts/web-sqlite-test-register.mjs --test src/lib/db/consent.test.ts",
     "pretypecheck": "node scripts/check-design-system.mjs",
     "typecheck": "tsc --noEmit",
     "pretest": "node --experimental-strip-types --import ./scripts/web-sqlite-test-register.mjs --test src/lib/db/sync-health.test.ts src/lib/db/runtime-diagnostics.test.ts src/lib/db/account-deletion-api.test.ts && node --experimental-strip-types --test src/lib/db/web-database-recovery.test.ts src/lib/import/workout-csv.test.ts supabase/functions/_shared/account-deletion.test.ts supabase/functions/_shared/fatsecret-food.test.ts supabase/functions/_shared/open-food-facts-search.test.ts && node --test scripts/roadmap-ui-integration.test.mjs scripts/food-wellness-ui.test.mjs scripts/ui-copy-quality.test.mjs",

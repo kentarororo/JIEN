@@ -39,7 +39,7 @@ export function qaSession() {
   };
 }
 
-export async function prepareIsolatedJienContext(context: BrowserContext, page: Page) {
+export async function prepareIsolatedJienContext(context: BrowserContext, page: Page, beforeSession?: () => Promise<void>) {
   const session = qaSession();
   await context.route(`${SUPABASE_ORIGIN}/**`, async (route) => {
     const request = route.request();
@@ -55,6 +55,13 @@ export async function prepareIsolatedJienContext(context: BrowserContext, page: 
         contentType: 'application/json',
         body: JSON.stringify(session),
       });
+      return;
+    }
+    if (url.pathname === '/rest/v1/privacy_choices') {
+      await route.fulfill({ json: [{
+        revision: '90000000-0000-4000-8000-000000000314', notice_version: 1,
+        sync_allowed: true, ai_allowed: true, decided_at: FIXED_NOW.toISOString(),
+      }], headers: { 'Access-Control-Allow-Origin': '*' } });
       return;
     }
     if (url.pathname.startsWith('/rest/v1/')) {
@@ -100,6 +107,7 @@ export async function prepareIsolatedJienContext(context: BrowserContext, page: 
   });
 
   await page.goto('/');
+  await beforeSession?.();
   await page.evaluate(({ key, value }) => {
     window.localStorage.setItem(key, JSON.stringify(value));
   }, { key: AUTH_STORAGE_KEY, value: session });
@@ -267,6 +275,11 @@ export async function completeOnboarding(page: Page) {
     console.error(`Onboarding startup state: ${JSON.stringify(startupState)}`);
     throw error;
   }
+  await fillOnboardingForm(page);
+}
+
+// Continue an open setup journey without navigating, clearing storage or retrying restore.
+export async function fillOnboardingForm(page: Page) {
   await page.getByRole('radio', { name: /Change my body composition/ }).click();
   await page.getByRole('button', { name: 'Continue' }).click();
   await page.getByRole('radio', { name: /Consistent/ }).click();
@@ -277,8 +290,6 @@ export async function completeOnboarding(page: Page) {
   await page.getByRole('radio', { name: 'Machines' }).click();
   await page.getByRole('button', { name: 'Continue' }).click();
   await page.getByRole('radio', { name: /Flexible and varied/ }).click();
-  await page.getByRole('button', { name: 'Continue' }).click();
-  await page.getByRole('radio', { name: /Keep AI context off/ }).click();
   await page.getByRole('button', { name: 'Continue' }).click();
   await page.getByRole('button', { name: 'Finish setup' }).click();
   await expect(page.getByRole('heading', { name: 'Today', exact: true })).toBeVisible();

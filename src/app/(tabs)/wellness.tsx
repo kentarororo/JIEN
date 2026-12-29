@@ -279,7 +279,7 @@ export default function WellnessScreen() {
       {showGuidance ? (
         <>
           {!data.profile?.aiDataConsent ? (
-            <StatePanel title="AI guidance is off" body="Check-ins remain local-first. Enable AI consent in your profile to use cross-context guidance." actionLabel="Review profile" onAction={() => router.push({ pathname: '/onboarding', params: { edit: '1' } })} />
+            <StatePanel title="AI guidance is off" body="You can still log check-ins. Review sync and AI permissions in Settings." actionLabel="Privacy choices" onAction={() => router.push('/settings/privacy')} />
           ) : !data.profile.medicalDisclaimerAcknowledgedAt ? (
             <Card style={[styles.disclaimer, { backgroundColor: colors.warningSoft, borderColor: colors.warning }]}>
               <AppText style={styles.cardTitle}>Health guidance, not medical care</AppText>

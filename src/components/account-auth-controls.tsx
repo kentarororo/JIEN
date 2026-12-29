@@ -1,3 +1,4 @@
+import { useRouter } from 'expo-router';
 import { useSQLiteContext } from '@/lib/db/database-context';
 import { useState } from 'react';
 import { View } from 'react-native';
@@ -18,6 +19,7 @@ export function AccountAuthControls({
   allowSignUp?: boolean;
   onAuthenticated: (result: AccountSyncResult) => void | Promise<void>;
 }) {
+  const router = useRouter();
   const db = useSQLiteContext();
   const { colors } = useJienTheme();
   const [email, setEmail] = useState('');
@@ -88,6 +90,7 @@ export function AccountAuthControls({
           <AppText style={{ color: colors.success }}>{notice}</AppText>
         </Card>
       ) : null}
+      <Button label="Privacy notice" variant="quiet" onPress={() => router.push('/privacy')} />
       <Button label="Continue with Google" onPress={() => void continueWithGoogle()} busy={busy === 'google'} disabled={busy !== null} />
       <AppText style={{ color: colors.textMuted, textAlign: 'center' }}>or use email</AppText>
       <Field label="Email" value={email} onChangeText={setEmail} autoCapitalize="none" autoComplete="email" keyboardType="email-address" />

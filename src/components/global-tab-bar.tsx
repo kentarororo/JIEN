@@ -33,7 +33,7 @@ export function GlobalTabBar() {
   const [focusedHref, setFocusedHref] = useState<string | null>(null);
   // Like a native tab bar, it stays behind the keyboard rather than riding up on top of it.
   const keyboardVisible = useSoftKeyboardVisible();
-  if (pathname === '/' || pathname === '/onboarding' || pathname.startsWith('/auth/')) return null;
+  if (pathname === '/' || pathname === '/privacy' || pathname === '/onboarding' || pathname.startsWith('/auth/')) return null;
   if (keyboardVisible) return null;
 
   return (

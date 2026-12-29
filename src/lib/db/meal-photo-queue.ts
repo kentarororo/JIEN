@@ -1,3 +1,4 @@
+import { localAiAllowed } from './consent';
 import * as Crypto from 'expo-crypto';
 import type { SQLiteDatabase } from 'expo-sqlite';
 
@@ -223,6 +224,7 @@ export async function processPendingMealPhotoJobs(
     [now.toISOString()],
   );
   if (!job) return { processed: 0, state: 'idle' };
+  if (!await localAiAllowed(db)) return { processed: 0, state: 'waiting' };
 
   const claimed = await db.runAsync(
     `UPDATE meal_photo_jobs SET status = 'processing', updated_at = ?
@@ -253,7 +255,7 @@ export async function processPendingMealPhotoJobs(
     return { processed: 0, state: 'action_required' };
   }
 
-  const capability = await getMealPhotoAnalysisCapability();
+  const capability = await getMealPhotoAnalysisCapability(db);
   if (!capability.available) {
     await storeFailure(db, job, {
       code: capability.status.toUpperCase(),
@@ -265,7 +267,7 @@ export async function processPendingMealPhotoJobs(
   }
 
   try {
-    const analysis = await analyzeMealPhoto(imageBase64, job.description, job.media_type);
+    const analysis = await analyzeMealPhoto(db, imageBase64, job.description, job.media_type);
     await storeSuccess(db, job.id, analysis, new Date().toISOString());
     await removeMealPhotoPayload(job.image_base64).catch(() => undefined);
     return { processed: 1, state: 'completed' };

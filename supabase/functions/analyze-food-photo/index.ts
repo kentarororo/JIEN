@@ -1,4 +1,5 @@
 // @ts-nocheck
+import { allowsAi } from '../_shared/privacy.ts';
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
 import { parseProviderPhotoItems } from '../_shared/photo-contract.ts';
@@ -61,7 +62,7 @@ Deno.serve(async (request) => {
     if (profileError) {
       return failure(requestId, 'PROFILE_UNAVAILABLE', 'Your AI preferences could not be checked.', true, 503);
     }
-    if (!profile?.ai_data_consent) {
+    if (!profile?.ai_data_consent || !await allowsAi(supabase, userData.user.id)) {
       return failure(
         requestId,
         'AI_CONSENT_REQUIRED',

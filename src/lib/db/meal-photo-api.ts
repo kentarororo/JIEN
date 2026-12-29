@@ -105,7 +105,7 @@ export function classifyMealPhotoAnalysisError(cause: unknown): MealPhotoAnalysi
       retryable: false,
       requestId,
       provider: null,
-      message: 'Review and allow contextual AI in your profile before sending this photo. The photo remains on this device until then.',
+      message: 'Review privacy choices in Settings before sending this photo. The photo remains on this device until then.',
     };
   }
   if (code === 'PHOTO_AI_NOT_CONFIGURED') {

@@ -1,3 +1,4 @@
+import { useSQLiteContext } from '@/lib/db/database-context';
 import { useEffect, useState } from 'react';
 import { useRouter } from 'expo-router';
 import { Linking, StyleSheet, Switch, View } from 'react-native';
@@ -19,6 +20,7 @@ const GEMINI_SPEND_URL = 'https://aistudio.google.com/app/billing/spend';
 export default function AiSettingsScreen() {
   const { colors } = useJienTheme();
   const router = useRouter();
+  const db = useSQLiteContext();
   const [status, setStatus] = useState<AiConnectionStatus | null>(null);
   const [apiKey, setApiKey] = useState('');
   const [acknowledgesFreeTierDataUse, setAcknowledgesFreeTierDataUse] = useState(false);
@@ -69,7 +71,7 @@ export default function AiSettingsScreen() {
     }
     setBusy(true);
     try {
-      const next = await savePersonalGeminiKey(apiKey);
+      const next = await savePersonalGeminiKey(db, apiKey);
       setStatus(next);
       setApiKey('');
       setAcknowledgesBillingControl(false);

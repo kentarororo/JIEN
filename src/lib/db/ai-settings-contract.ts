@@ -41,6 +41,8 @@ export function describeAiConnectionIssue(cause: unknown): AiConnectionIssue {
     retryable: edge?.retryable === true,
   };
   switch (code) {
+    case 'AI_CONSENT_REQUIRED':
+      return { ...issue, title: 'AI is off', message: 'Review privacy choices in Settings to use AI.' };
     case 'AI_MANAGED_BY_APP':
       return { ...issue, title: 'AI is supplied by JIEN', message: 'A personal key is not needed. Refresh this page to see the current connection.' };
     case 'AI_KEY_INVALID':

@@ -1,3 +1,5 @@
+import { permitsSync } from '../consent';
+import { readDecision, reconcileDecision } from './consent';
 import * as Crypto from 'expo-crypto';
 import * as Network from 'expo-network';
 import type { SQLiteDatabase } from 'expo-sqlite';
@@ -140,6 +142,22 @@ export async function syncPendingChanges(
     return { state: 'account_conflict', processed: 0 };
   }
 
+  const pausedForPrivacy = (processed: number): SyncResult => ({
+    state: 'action_required', processed, code: 'PRIVACY',
+    error: 'Sync is off. Review privacy choices in Settings to sync this device.',
+  });
+  let decision;
+  try {
+    decision = await reconcileDecision(db, supabase, userId);
+  } catch {
+    const local = await readDecision(db, userId);
+    if (local?.pending) return pausedForPrivacy(0);
+    return { state: 'partial', processed: 0, error: 'Privacy choices could not be verified. Retry sync when online.',
+      retryAt: new Date(Date.now() + 60_000).toISOString() };
+  }
+  if (!permitsSync(decision)) return pausedForPrivacy(0);
+
+  const eligible = decision.ai ? '1' : "table_name NOT IN ('ai_messages','ai_conversations')";
   if (shouldResetPausedSyncFailures(options.trigger ?? 'background')) {
     await db.runAsync(
       `UPDATE sync_queue
@@ -165,7 +183,7 @@ export async function syncPendingChanges(
        SUM(CASE WHEN retry_paused = 0 AND next_attempt_at > ? THEN 1 ELSE 0 END) AS delayed_count,
        MIN(CASE WHEN retry_paused = 0 AND next_attempt_at > ? THEN next_attempt_at END) AS retry_at,
        MAX(CASE WHEN retry_paused = 0 AND next_attempt_at > ? THEN last_error END) AS delayed_error
-     FROM sync_queue`,
+     FROM sync_queue WHERE ${eligible}`,
     [new Date(nowMs).toISOString(), new Date(nowMs).toISOString(), new Date(nowMs).toISOString()],
   );
   if ((blockedBeforePush?.paused_count ?? 0) > 0) {
@@ -199,6 +217,13 @@ export async function syncPendingChanges(
   for (const row of rows) {
     try {
       const payload = JSON.parse(row.payload_json) as Record<string, unknown>;
+      const current = await readDecision(db, userId);
+      if (!permitsSync(current) || current.revision !== decision.revision) return pausedForPrivacy(processed);
+      if (!current.ai && (row.table_name === 'ai_messages' || row.table_name === 'ai_conversations')) continue;
+      if (row.table_name === 'users') {
+        payload.ai_data_consent = current.ai;
+        payload.ai_data_consented_at = current.ai ? current.time : null;
+      }
       const ownedPayload = { ...payload, user_id: userId };
       const { error } = row.table_name === 'users'
         ? await supabase.from('users').upsert({ ...payload, id: userId })
@@ -248,7 +273,7 @@ export async function syncPendingChanges(
 
   const paused = await db.getFirstAsync<{ count: number; last_error: string | null; failure_code: string | null }>(
     `SELECT COUNT(*) AS count, MAX(last_error) AS last_error, MAX(failure_code) AS failure_code
-     FROM sync_queue WHERE retry_paused = 1`,
+     FROM sync_queue WHERE ${eligible} AND retry_paused = 1`,
   );
   if ((paused?.count ?? 0) > 0) {
     return {
@@ -261,7 +286,7 @@ export async function syncPendingChanges(
 
   const delayed = await db.getFirstAsync<{ count: number; retry_at: string | null; last_error: string | null }>(
     `SELECT COUNT(*) AS count, MIN(next_attempt_at) AS retry_at, MAX(last_error) AS last_error
-     FROM sync_queue WHERE retry_paused = 0 AND next_attempt_at > ?`,
+     FROM sync_queue WHERE ${eligible} AND retry_paused = 0 AND next_attempt_at > ?`,
     [new Date(nowMs).toISOString()],
   );
   if ((delayed?.count ?? 0) > 0) {
@@ -273,7 +298,7 @@ export async function syncPendingChanges(
     };
   }
 
-  const remaining = await db.getFirstAsync<{ count: number }>('SELECT COUNT(*) AS count FROM sync_queue');
+  const remaining = await db.getFirstAsync<{ count: number }>(`SELECT COUNT(*) AS count FROM sync_queue WHERE ${eligible}`);
   if ((remaining?.count ?? 0) > 0) {
     return { state: 'partial', processed, error: 'Newer changes are waiting to sync.', retryAt: new Date(nowMs + 1_000).toISOString() };
   }
