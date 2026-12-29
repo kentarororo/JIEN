@@ -189,7 +189,7 @@ test('persona 2 recreational lifter: patchy food week, a missed session, then co
     await m.type(reps.nth(first + 2), r[2]);
     await m.tap(page.getByRole('button', { name: /^Complete sets for / }).first());
   }
-  await m.tap(page.getByRole('button', { name: /^(Save completed workout|Complete planned workout)$/ }));
+  await m.tap(page.getByRole('button', { name: 'Finish workout', exact: true }));
   await expect(page.getByRole('heading', { name: 'Log workout', exact: true })).toHaveCount(0);
   m.stop('(d) Full body from the missed-session prompt: 5 exercises, 15 sets');
   await page.getByRole('tab', { name: 'Today', exact: true }).click();

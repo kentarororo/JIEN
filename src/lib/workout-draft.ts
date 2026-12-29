@@ -23,6 +23,7 @@ export type RecoverableWorkoutDraft = {
       rpe: string;
       kind: SetKind;
       completed: boolean;
+      prefilled?: boolean;
     }>;
   }>;
 };
@@ -339,6 +340,7 @@ export function parseWorkoutDraft(
             id: typeof set.id === 'string' ? set.id : undefined,
             load: set.load.slice(0, 20), reps: set.reps.slice(0, 20), rpe: set.rpe.slice(0, 20),
             kind: isSetKind(set.kind) ? set.kind : 'working',
+            ...(typeof set.prefilled === 'boolean' ? { prefilled: set.prefilled } : {}),
             completed: draft.version === 1 ? false : set.completed === true,
           };
         }),
