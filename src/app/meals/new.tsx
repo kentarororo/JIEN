@@ -52,7 +52,7 @@ import {
 } from '@/lib/nutrition/serving';
 import { checkPortion } from '@/lib/nutrition/portion-check';
 import { checkCaloriesAgainstMacros } from '@/lib/nutrition/calorie-check';
-import { radii, spacing, typography, useJienTheme } from '@/theme';
+import { controls, radii, spacing, typography, useJienTheme } from '@/theme';
 import { dayRouteParams, formatShortDate, lastNightDateKey, lastNightOfferDate, loggingDayLabel, mealTimestampForDate, toLocalDateKey, weekdayDateLabel } from '@/lib/time';
 import { MAX_WEB_MEAL_PHOTO_BASE64_LENGTH, resolveMealPhotoPickerResult } from '@/lib/media/image-picker';
 import { useJienCameraPermissions } from '@/lib/media/camera-permission';
@@ -1191,22 +1191,26 @@ export default function NewMealScreen() {
               <AppText style={styles.resultHeadingTitle}>{query.trim() ? 'Matching foods' : 'Recent & frequent · this time of day'}</AppText>
             </View>
             {rows.map((item) => (
-              <View key={item.id} style={{flexDirection: 'row', alignItems: 'center'}}>
-              <View style={styles.flex}>
-              {!query.trim() && favourites[0] === item ? <AppText style={styles.resultHeadingTitle}>Favourites</AppText> : null}
-              {!query.trim() && likely[0] === item ? <AppText style={styles.resultHeadingTitle}>Usual now</AppText> : null}
-              {!query.trim() && recent[0] === item ? <AppText style={styles.resultHeadingTitle}>Recent</AppText> : null}
-              <Pressable key={item.id} accessibilityRole="button" onPress={() => void addCatalogFood(item)} style={({ pressed }) => pressed && styles.pressed}>
+              <View key={item.id}>
+                {!query.trim() && favourites[0] === item ? <AppText style={styles.resultHeadingTitle}>Favourites</AppText> : null}
+                {!query.trim() && likely[0] === item ? <AppText style={styles.resultHeadingTitle}>Usual now</AppText> : null}
+                {!query.trim() && recent[0] === item ? <AppText style={styles.resultHeadingTitle}>Recent</AppText> : null}
                 <View style={[styles.resultRow, { borderColor: colors.border }]}>
-                  <View style={styles.flex}><AppText style={styles.resultName}>{item.name}</AppText><AppText style={{ color: colors.textMuted }}>{item.brand ? `${item.brand} · ` : ''}{item.servingQuantity} {item.servingUnit} · {item.source === 'ai_photo' ? 'AI estimate. Not medical advice.' : item.isFromHistory ? 'Your history · last logged portion' : sourceName(item.source)}</AppText></View>
-                  <View><AppText style={styles.resultCalories}>{Math.round(item.caloriesKcal)} kcal</AppText><AppText style={{ color: colors.textMuted }}>P {roundMacro(item.proteinG)} · C {roundMacro(item.carbohydrateG)} · F {roundMacro(item.fatG)}</AppText></View>
+                  <Pressable accessibilityRole="button" onPress={() => void addCatalogFood(item)} style={({ pressed }) => [styles.flex, pressed && styles.pressed]}>
+                    <View style={styles.resultTitle}>
+                      <AppText style={[styles.flex, styles.resultName]}>{item.name}</AppText>
+                      <AppText style={styles.resultCalories}>{Math.round(item.caloriesKcal)} kcal</AppText>
+                    </View>
+                    <AppText style={[typography.label, { color: colors.textMuted }]}>{item.brand ? `${item.brand} · ` : ''}{item.servingQuantity} {item.servingUnit} · {item.source === 'ai_photo' ? 'AI estimate. Not medical advice.' : item.isFromHistory ? 'Your history · last logged portion' : sourceName(item.source)}</AppText>
+                    <AppText style={[typography.label, { color: colors.textMuted }]}>P {roundMacro(item.proteinG)} · C {roundMacro(item.carbohydrateG)} · F {roundMacro(item.fatG)}</AppText>
+                  </Pressable>
+                  <View style={{ width: controls.iconTouchTarget }}>
+                    <Button compact variant="quiet" disabled={starring || !menu.data}
+                      label={stars.includes(favouriteKey(item)) ? '★' : '☆'}
+                      accessibilityLabel={`${stars.includes(favouriteKey(item)) ? 'Unfavourite' : 'Favourite'} ${item.name}`}
+                      onPress={() => void toggleStar(item)} />
+                  </View>
                 </View>
-              </Pressable>
-              </View>
-              <Button variant="quiet" disabled={starring || !menu.data}
-                label={stars.includes(favouriteKey(item)) ? '★' : '☆'}
-                accessibilityLabel={`${stars.includes(favouriteKey(item)) ? 'Unfavourite' : 'Favourite'} ${item.name}`}
-                onPress={() => void toggleStar(item)} />
               </View>
             ))}
           </View>
@@ -1718,7 +1722,8 @@ const styles = StyleSheet.create({
   results: { gap: 0 },
   resultHeading: { gap: spacing.xs, paddingTop: spacing.sm, paddingBottom: spacing.xs },
   resultHeadingTitle: { ...typography.label, fontWeight: '700' },
-  resultRow: { minHeight: 68, flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingVertical: spacing.sm, borderBottomWidth: StyleSheet.hairlineWidth },
+  resultTitle: { flexDirection: 'row', gap: spacing.sm },
+  resultRow: { minHeight: 68, flexDirection: 'row', alignItems: 'flex-start', gap: spacing.xs, paddingVertical: spacing.xs, borderBottomWidth: StyleSheet.hairlineWidth },
   resultName: { fontWeight: '700' },
   resultCalories: { fontWeight: '700', textAlign: 'right' },
   attribution: { ...typography.caption },
