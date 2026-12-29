@@ -1,5 +1,41 @@
 # Welcome performance and installation
 
+## 29 December · welcome after integrating main 69ecc1a
+
+**All five cold loads on #334 met the 2.5 s target.** Median largest
+contentful paint (LCP) fell by 1,170 ms and initial gzip JavaScript fell
+by 20.9%. First contentful paint (FCP) took 27 ms longer. The Google
+button was visible within 2.5 s on all five loads.
+
+The earlier stack through #322 met the LCP target on four of five loads.
+Both branches include #323. Each had its own alternating comparison with
+main, so compare each candidate with its paired baseline. These lab
+results do not establish field performance or physical installation.
+
+| Build | Median FCP (ms) | Median LCP (ms) | Median Google button visible (ms) | Initial JS (gzip bytes) | Initial JS (decoded bytes) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Main 69ecc1a in #334 comparison | 173 | 3,449 | 3,874 | 713,298 | 2,672,585 |
+| #334 6d536dd including #322 | 200 | 2,279 | 2,309 | 564,463 | 2,126,193 |
+| Main 69ecc1a in #322 comparison | 183 | 3,296 | 3,722 | 713,298 | 2,672,585 |
+| #322 0330671 | 222 | 2,434 | 2,298 | 563,634 | 2,124,131 |
+
+| Cold LCP (ms), main → candidate | Pair 1 | Pair 2 | Pair 3 | Pair 4 | Pair 5 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| #334 | 3517 → 2379 | 3287 → 2279 | 3449 → 2439 | 3498 → 2271 | 3184 → 2066 |
+| #322 | 3392 → 2423 | 3296 → 2591 | 3255 → 2295 | 3126 → 2434 | 3352 → 2477 |
+
+Use Windows Chromium 151.0.7922.34 at 390 × 844, DPR 2, 4× CPU slowdown,
+4 Mbps down, 1 Mbps up and 80 ms latency. Run `pnpm e2e:build` on each
+revision. From each export parent, serve with 6d536dd's
+`scripts/serve-e2e-web.mjs` and `JIEN_GZIP=1`. Set `JIEN_E2E_PORT=4174`
+for main and 4173 for the candidate. From 6d536dd run
+`node scripts/measure-welcome.mjs --compare --check-click` once per
+candidate, with #334 first. The script opens a fresh context per load
+and visits main first in odd pairs. All 20 clicks reached an intercepted
+Google authorization request using synthetic configuration. Initial JS
+excludes background worker downloads. See [What moved](#what-moved)
+for the route split.
+
 ## 26 December · main 2ef5b56 → PR 6324e1e
 
 **Median welcome LCP fell from 3,115 to 2,349 ms.** The nearest-rank
