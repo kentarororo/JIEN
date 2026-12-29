@@ -156,7 +156,7 @@ test('direct next workouts use live history targets and keep repeat drafts separ
     await loads.nth(index).fill('20'); await reps.nth(index).fill('10'); await effort.nth(index).fill('8');
   }
   await page.getByRole('button', { name: /Complete sets for Goblet Squat/ }).click();
-  await page.getByRole('button', { name: 'Save completed workout', exact: true }).click();
+  await page.getByRole('button', { name: 'Finish workout', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Workout', exact: true })).toBeVisible();
   const completedUrl = page.url();
   await page.getByRole('radio', { name: /^Progress\./ }).click();

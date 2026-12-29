@@ -40,7 +40,7 @@ test('#303 saving with filled but unmarked sets saves every entered set without 
   // Valid rows must not be described as invalid (soft, so the run still reaches the save check).
   await expect.soft(page.getByText(/needs a valid load and whole-number reps/)).toHaveCount(0);
 
-  await page.getByRole('button', { name: 'Save completed workout', exact: true }).click();
+  await page.getByRole('button', { name: 'Finish workout', exact: true }).click();
 
   // Saved straight away with all three sets: 16×12 + 16×10 + 16×10 = 512.
   await expect(page.getByRole('heading', { name: 'Log workout', exact: true })).toHaveCount(0);
@@ -55,7 +55,7 @@ test('#303 ticking one set does not drop the other entered sets, and blank rows 
   await reps.nth(2).fill('');
   await page.getByRole('button', { name: 'Mark set complete', exact: true }).first().click();
 
-  await page.getByRole('button', { name: 'Save completed workout', exact: true }).click();
+  await page.getByRole('button', { name: 'Finish workout', exact: true }).click();
 
   // The ticked set and the entered one are saved: 16×12 + 16×10 = 352.
   await expect(page.getByRole('heading', { name: 'Log workout', exact: true })).toHaveCount(0);
