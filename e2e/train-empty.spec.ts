@@ -14,7 +14,7 @@ for (const width of [390, 1366]) {
     const logActions = page.getByRole('button', { name: /^Log workout\b/ });
     await expect(logActions).toHaveCount(1);
     await expect(button('Log workout')).toBeEnabled();
-    await testInfo.attach('Train before first workout', { body: await page.screenshot(), contentType: 'image/png' });
+    await testInfo.attach('Train before first workout', { body: await page.screenshot({ path: testInfo.outputPath('train.png') }), contentType: 'image/png' });
 
     await button('Plan workout').click();
     await button('Use Push routine starter').click();
@@ -23,7 +23,7 @@ for (const width of [390, 1366]) {
     await button('Save workout plan').click();
     await expect(button('Start workout')).toBeVisible();
     await train.click();
-    const start = button("Start today's workout · Push session");
+    const start = page.getByRole('button', { name: /Start today's workout · Push session$/ });
     await expect(start).toBeVisible();
     await expect(logActions).toHaveCount(1);
     await start.click();
