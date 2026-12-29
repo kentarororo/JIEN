@@ -24,7 +24,7 @@ test('failure and drop work survives save and plans start with fresh effort', as
   await page.getByRole('radio', { name: 'Drop', exact: true }).nth(1).click();
   await page.getByRole('radio', { name: 'Warm-up', exact: true }).nth(2).click();
   await page.getByRole('button', { name: /Complete sets for Goblet Squat/ }).click();
-  await page.getByRole('button', { name: 'Save completed workout' }).click();
+  await page.getByRole('button', { name: 'Finish workout' }).click();
   await expect(page.getByText('400', { exact: true })).toBeVisible();
   await expect(page.getByText('To failure · RPE —', { exact: true })).toBeVisible();
   await expect(page.getByText('Drop · RPE —', { exact: true })).toBeVisible();
@@ -211,7 +211,7 @@ test('completed workout choice builds an inspectable editable next plan', async 
     await reps.nth(index).fill('10');
   }
   await page.getByRole('button', { name: /Complete sets for Goblet Squat/ }).click();
-  await page.getByRole('button', { name: 'Save completed workout' }).click();
+  await page.getByRole('button', { name: 'Finish workout' }).click();
 
   const buildPlan = page.getByRole('button', { name: 'Build next workout plan', exact: true });
   await expect(buildPlan).toBeDisabled();
@@ -351,7 +351,7 @@ test('isolated daily loop persists records and hands SQLite to a newer tab', asy
   await page.getByRole('button', { name: /Complete sets for Goblet Squat/ }).click();
   await expect(page.getByText('This session’s muscle coverage')).toBeVisible();
   await expect(page.getByText('Quadriceps · 3 set credits')).toBeVisible();
-  await page.getByRole('button', { name: 'Save completed workout' }).click();
+  await page.getByRole('button', { name: 'Finish workout' }).click();
   await expect(page.getByRole('heading', { name: 'Workout', exact: true })).toBeVisible();
 
   await page.getByRole('tab', { name: 'Today' }).click();
