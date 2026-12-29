@@ -1,4 +1,5 @@
-import { formatShortDate, formatTime, localTimestampForDate, shiftLocalDateKey } from '../time.ts';
+import type { FoodCopyDay } from '../db/daily-food.ts';
+import { formatShortDate, formatTime, localTimestampForDate, shiftLocalDateKey, toLocalDateKey } from '../time.ts';
 import type { MealType, SaveMealInput } from '../db/types.ts';
 
 export type FoodCopyRow = {
@@ -135,4 +136,42 @@ export function foodCopyEmptyMessage(hasEarlierDays: boolean, hasPreviousMeal: b
   return hasPreviousMeal
     ? 'No earlier days to copy yet. Copy previous meal works with meals from this day.'
     : 'No earlier food is available to copy.';
+}
+
+
+export function foodTimeBand(hour: number): 'morning' | 'midday' | 'evening' | 'late' {
+  if (hour < 10) return 'morning';
+  if (hour < 15) return 'midday';
+  if (hour < 21) return 'evening';
+  return 'late';
+}
+
+const mealByBand = { morning: 'breakfast', midday: 'lunch', evening: 'dinner', late: 'snack' } as const;
+
+export function repeatChoices(days: FoodCopyDay[], target: string, now = new Date()) {
+  const band = foodTimeBand(now.getHours());
+  const slot = mealByBand[band];
+  // Copy history is newest day first, oldest meal first within each day.
+  const meals = days.filter(day => day.date <= target).flatMap(day =>
+    day.meals.slice().reverse().map(meal => {
+      const items = day.items.filter(item => item.mealId === meal.id);
+      return {
+        ...meal, eatenOn: day.date, items,
+        name: items.map(item => item.name).join(', '),
+        caloriesKcal: items.reduce((sum, item) => sum + item.caloriesKcal, 0),
+      };
+    }),
+  ).filter(meal => meal.items.length && Date.parse(meal.eatenAt) <= now.getTime());
+  const latest = meals[0];
+  if (!latest) return [];
+  const recent = { ...latest, title: 'Repeat latest meal' };
+  // Backfilling has no meaningful current time. Never infer a different slot for a tagged meal.
+  if (target !== toLocalDateKey(now)) return [recent];
+  const match = meals.find(meal => {
+    if (meal.type && meal.type !== 'other') return meal.type === slot;
+    return foodTimeBand(new Date(meal.eatenAt).getHours()) === band;
+  });
+  if (!match || match.id === latest.id) return [recent];
+  const label = band === 'late' ? 'late meal' : slot;
+  return [{ ...match, title: `Repeat last ${label}` }, recent];
 }

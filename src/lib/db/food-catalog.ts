@@ -1,3 +1,4 @@
+import { foodTimeBand } from '../nutrition/food-copy';
 import * as Crypto from 'expo-crypto';
 import type { SQLiteDatabase } from 'expo-sqlite';
 
@@ -164,13 +165,6 @@ export async function findUsualFoodServing(
 
 function foodUsageKey(name: string, brand: string | null): string {
   return `${normalizeFoodSearch(name)}|${normalizeFoodSearch(brand ?? '')}`;
-}
-
-function foodTimeBand(hour: number): 'morning' | 'midday' | 'evening' | 'late' {
-  if (hour < 10) return 'morning';
-  if (hour < 15) return 'midday';
-  if (hour < 21) return 'evening';
-  return 'late';
 }
 
 export function rankFoodCatalogMatches(query: string, items: FoodCatalogItem[]): FoodCatalogItem[] {

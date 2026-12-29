@@ -127,6 +127,7 @@ export async function copyFoodHistoryToDay(db: SQLiteDatabase, input: {
   sourceDate?: string;
   mealId?: string;
   itemIds?: string[];
+  expectedItems?: FoodCopyDay['items'];
 }): Promise<{ count: number; mealIds: string[] }> {
   const targetDate = mealDateQueryKey(input.targetDate);
   if (targetDate > toLocalDateKey()) throw new Error('Copied food must use today or an earlier date.');
@@ -154,6 +155,12 @@ export async function copyFoodHistoryToDay(db: SQLiteDatabase, input: {
     values,
   );
   if (!rows.length) throw new Error('That past food is no longer available.');
+  const expected = input.expectedItems;
+  if (expected && (rows.length !== expected.length || rows.some((row, index) => {
+    const item = expected[index]!;
+    return row.itemId !== item.id || row.mealId !== item.mealId || row.name !== item.name
+      || row.quantity !== item.quantity || row.unit !== item.unit || row.caloriesKcal !== item.caloriesKcal;
+  }))) throw new Error('The meal changed. Review the food log before repeating it.');
   const meals = buildFoodCopyMeals(rows, targetDate);
   const mealIds = await saveMeals(db, meals);
   return { count: rows.length, mealIds };
