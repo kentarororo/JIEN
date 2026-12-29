@@ -273,7 +273,11 @@ export class MainThreadMemoryDatabase {
     if (this.closed) return;
     this.closed = true;
     this.persistence?.closeSync?.();
-    void this.sqlite.close(this.pointer)
+    // Reject queued work immediately, but let the active statement unwind first.
+    // Re-entering wa-sqlite while it awaits an IndexedDB lock can strand that
+    // lock in the displaced tab and block the next owner from opening the file.
+    void this.operationChain
+      .then(() => this.sqlite.close(this.pointer))
       .catch(() => undefined)
       .finally(() => this.vfs.close())
       .catch(() => undefined);
