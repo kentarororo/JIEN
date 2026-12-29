@@ -125,7 +125,7 @@ test('a full offline day of training and food syncs cleanly after reconnecting',
     for (const exercise of EXERCISES) {
       await page.getByRole('button', { name: new RegExp(`Complete sets for ${exercise}`) }).click();
     }
-    await page.getByRole('button', { name: 'Save completed workout', exact: true }).click();
+    await page.getByRole('button', { name: 'Finish workout', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Workout', exact: true })).toBeVisible();
     await expect(page.getByText('1,800', { exact: true }).first()).toBeVisible();
   });

@@ -24,7 +24,7 @@ test('failure and drop work survives save and plans start with fresh effort', as
   await page.getByRole('radio', { name: 'Drop', exact: true }).nth(1).click();
   await page.getByRole('radio', { name: 'Warm-up', exact: true }).nth(2).click();
   await page.getByRole('button', { name: /Complete sets for Goblet Squat/ }).click();
-  await page.getByRole('button', { name: 'Save completed workout' }).click();
+  await page.getByRole('button', { name: 'Finish workout' }).click();
   await expect(page.getByText('400', { exact: true })).toBeVisible();
   await expect(page.getByText('To failure · RPE —', { exact: true })).toBeVisible();
   await expect(page.getByText('Drop · RPE —', { exact: true })).toBeVisible();
@@ -67,7 +67,7 @@ test('signed-out startup remains usable at every supported width and theme', asy
     await page.setViewportSize({ width, height: width < 700 ? 844 : 900 });
     await page.emulateMedia({ colorScheme: width === 768 ? 'dark' : 'light', reducedMotion: 'reduce' });
     await page.goto('/');
-    await expect(page.getByRole('heading', { name: 'Your training record, on every device' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Training and food' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Continue with Google' })).toBeVisible();
     await expectNoHorizontalOverflow(page);
   }
@@ -77,7 +77,7 @@ test('mobile startup exposes touch-sized account controls without overflow', asy
   test.skip(testInfo.project.name === 'edge-desktop', 'Mobile engines own the touch startup check.');
   await fixJienClock(page);
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'Your training record, on every device' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Training and food' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Continue with Google' })).toBeVisible();
   await expectNoHorizontalOverflow(page);
   const undersizedTargets = await page.locator('[role="button"], [role="tab"]').evaluateAll((targets) => targets
@@ -211,7 +211,7 @@ test('completed workout choice builds an inspectable editable next plan', async 
     await reps.nth(index).fill('10');
   }
   await page.getByRole('button', { name: /Complete sets for Goblet Squat/ }).click();
-  await page.getByRole('button', { name: 'Save completed workout' }).click();
+  await page.getByRole('button', { name: 'Finish workout' }).click();
 
   const buildPlan = page.getByRole('button', { name: 'Build next workout plan', exact: true });
   await expect(buildPlan).toBeDisabled();
@@ -351,7 +351,7 @@ test('isolated daily loop persists records and hands SQLite to a newer tab', asy
   await page.getByRole('button', { name: /Complete sets for Goblet Squat/ }).click();
   await expect(page.getByText('This session’s muscle coverage')).toBeVisible();
   await expect(page.getByText('Quadriceps · 3 set credits')).toBeVisible();
-  await page.getByRole('button', { name: 'Save completed workout' }).click();
+  await page.getByRole('button', { name: 'Finish workout' }).click();
   await expect(page.getByRole('heading', { name: 'Workout', exact: true })).toBeVisible();
 
   await page.getByRole('tab', { name: 'Today' }).click();
@@ -427,7 +427,7 @@ test('isolated daily loop persists records and hands SQLite to a newer tab', asy
   await newerPage.getByRole('button', { name: 'Delete account', exact: true }).click();
   await newerPage.getByLabel('Type DELETE to continue').fill('DELETE');
   await newerPage.getByRole('button', { name: 'Permanently delete account' }).click();
-  await expect(newerPage.getByRole('heading', { name: 'Your training record, on every device' })).toBeVisible();
+  await expect(newerPage.getByRole('heading', { name: 'Training and food' })).toBeVisible();
 
   await newerPage.evaluate(({ key, value }) => {
     window.localStorage.setItem(key, JSON.stringify(value));
