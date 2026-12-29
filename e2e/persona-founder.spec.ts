@@ -325,7 +325,7 @@ test('persona 1 founder-type lifter: hawker food first, then a push day', async 
     }
     await m.tap(page.getByRole('button', { name: new RegExp(`Complete sets for ${exercise.name}`) }));
   }
-  await m.tap(page.getByRole('button', { name: 'Save completed workout', exact: true }));
+  await m.tap(page.getByRole('button', { name: 'Finish workout', exact: true }));
   await expect(page.getByRole('heading', { name: 'Log workout', exact: true })).toHaveCount(0);
   m.stop('(d) Push day: 5 machine/cable exercises, 16 sets incl. 1 drop set');
 
