@@ -1,9 +1,12 @@
-import { choiceStatus } from '@/lib/consent';
+import { subscribeDiagnostics } from '@/lib/db/runtime-diagnostics';
+import { allowReports, reportsEnabled, subscribeReports } from '@/lib/monitoring';
+import { provider } from '@/lib/monitoring/config';
+import { choiceStatus, permitsSync } from '@/lib/consent';
 import { readDecision } from '@/lib/db/consent';
 import { ScreenSkeleton } from '@/components/motion';
 import { useRouter } from 'expo-router';
 import { useSQLiteContext } from '@/lib/db/database-context';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { Alert, Linking, Platform, StyleSheet, Switch, View } from 'react-native';
 
 import { ListGroup, ListRow, Sheet } from '@/components/list';
@@ -38,6 +41,7 @@ export default function SettingsScreen() {
   const theme = useJienTheme();
   const loader = useCallback(() => loadSettings(db), [db]);
   const { data, error, loading, reload } = useScreenData(loader);
+  const sharing = useSyncExternalStore(subscribeReports, () => reportsEnabled(data?.privacy), () => false);
   const [settingsView, setSettingsView] = useState<'general' | 'reminders' | 'data'>('general');
   const [busy, setBusy] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -53,6 +57,7 @@ export default function SettingsScreen() {
     | { state: 'offline' | 'failed'; message: string }
   >({ state: 'idle' });
 
+  useEffect(() => subscribeDiagnostics(() => { void reload(); }), [reload]);
   useEffect(() => subscribeToAccountSyncHealth(() => { void reload(); }), [reload]);
 
   const selectSettingsView = (view: 'general' | 'reminders' | 'data') => {
@@ -343,11 +348,19 @@ export default function SettingsScreen() {
             : data?.account.configured ? <ListRow title="Sign in or create account" tone="accent" chevron onPress={() => router.push('/settings/account')} /> : null}
         </ListGroup>
 
-        <ListGroup header="App recovery" footer="Holds only recovery codes and timestamps, on this device. No training, nutrition, wellness, AI, account or exception details.">
+        <ListGroup header="App recovery" footer="Local history contains only recovery codes and timestamps. Clearing it leaves your saved records unchanged.">
           <ListRow
-            title={data?.diagnostics ? `${data.diagnostics.totalCount} app ${data.diagnostics.totalCount === 1 ? 'error' : 'errors'} recorded` : 'No app recovery errors recorded'}
-            subtitle={data?.diagnostics ? `Latest code: ${formatRecoveryCode(data.diagnostics.lastCode)} · ${formatSyncTimestamp(data.diagnostics.lastOccurredAt)}` : null}
+            title="Last error on this device"
+            subtitle={data?.diagnostics ? `${data.diagnostics.lastCode} · ${formatSyncTimestamp(data.diagnostics.lastOccurredAt)}` : 'No app recovery errors recorded'}
           />
+          {provider && permitsSync(data?.privacy ?? null) ? (
+            <ListRow
+              title="Share error reports"
+              subtitle="Until reload, send error codes, screen names and app version to Sentry. Network requests expose your IP address. No records or account details."
+              accessory={<Switch accessibilityLabel="Share error reports" value={sharing}
+                onValueChange={enabled => allowReports(enabled ? data?.privacy ?? null : null)} />}
+            />
+          ) : null}
           {data?.diagnostics ? <ListRow title="Clear recovery history" tone="accent" busy={busy === 'diagnostics'} onPress={confirmClearRecoveryHistory} /> : null}
         </ListGroup>
 
@@ -465,8 +478,4 @@ function formatSyncTimestamp(value: string): string {
     hour: 'numeric',
     minute: '2-digit',
   }).format(date);
-}
-
-function formatRecoveryCode(value: string): string {
-  return value.toLocaleLowerCase().replaceAll('_', ' ').replace(/(^|\s)\S/g, (letter) => letter.toLocaleUpperCase());
 }

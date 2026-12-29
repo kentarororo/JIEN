@@ -1,3 +1,4 @@
+import { allowReports } from '@/lib/monitoring';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import * as Network from 'expo-network';
 import { useRouter } from 'expo-router';
@@ -71,6 +72,7 @@ export function PrivacyChoices({ owner, initial, done }: {
     let saved = false;
     try {
       if ((await getAccountState()).user?.id !== owner) throw new Error();
+      if (dirty) allowReports(null);
       const next = dirty || choice?.conflict || !choice ? await saveDecision(db, owner, sync, ai) : choice;
       saved = true;
       setChoice(next);
@@ -152,6 +154,7 @@ export function ConsentBoundary({ children, settings = false }: PropsWithChildre
     let unsubscribe: (() => void) | undefined;
     try {
       const { data } = getSupabaseClient().auth.onAuthStateChange(event => {
+        if (event === 'SIGNED_OUT') allowReports(null);
         if (event === 'SIGNED_IN' || event === 'SIGNED_OUT') setTimeout(() => { if (active) void check(); }, 0);
       });
       unsubscribe = () => data.subscription.unsubscribe();

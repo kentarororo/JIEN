@@ -1,5 +1,6 @@
+import { capture } from '@/lib/monitoring';
 import { useSQLiteContext } from '@/lib/db/database-context';
-import { Component, createContext, type ErrorInfo, type PropsWithChildren, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { Component, createContext, type PropsWithChildren, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Platform, Pressable, StyleSheet, Text, useColorScheme, View } from 'react-native';
 
 import {
@@ -122,8 +123,8 @@ function WebSQLiteGateContent({ children }: PropsWithChildren) {
           state: 'unsupported',
           failure: describeWebSQLiteStartupFailure(cause),
         }),
-        onChannelWarning: (error) => console.warn('Web SQLite ownership channel is unavailable', error),
-        onTeardownError: (error) => console.error('Failed to close the web SQLite owner', error),
+        onChannelWarning: (error) => capture(error),
+        onTeardownError: (error) => capture(error),
       });
       coordinator.current = ownership;
 
@@ -219,10 +220,10 @@ export class WebSQLiteProviderErrorBoundary extends Component<PropsWithChildren,
     return { error };
   }
 
-  componentDidCatch(error: Error, info: ErrorInfo) {
+  componentDidCatch(error: Error) {
     if (!(error instanceof WebSQLiteProviderStartupError)) return;
     (this.context as WebSQLiteOwnershipContextValue | null)?.closeBeforeReload();
-    console.error('Web SQLite provider startup failed', error.cause, info.componentStack);
+    capture(error);
     const failure = describeWebSQLiteStartupFailure(error.cause);
     let shouldReload = false;
     try {

@@ -1,3 +1,4 @@
+import { RouteBoundary } from '@/components/app-error-boundary';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Tabs } from 'expo-router';
 
@@ -7,6 +8,11 @@ export default function TabLayout() {
   const { colors } = useJienTheme();
   return (
     <Tabs
+      screenLayout={({ children, route, navigation }) => (
+        <RouteBoundary colors={colors} path={'/' + route.name} focused={navigation.isFocused()}>
+          {children}
+        </RouteBoundary>
+      )}
       detachInactiveScreens
       tabBar={() => null}
       screenOptions={{
