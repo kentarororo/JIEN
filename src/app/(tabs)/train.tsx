@@ -95,7 +95,7 @@ export default function TrainScreen() {
       </View>
       {loading && !data ? <ScreenSkeleton layout="train" label="Loading workouts" /> : null}
       {error ? <StatePanel title="Workouts are unavailable" body={error} actionLabel="Try again" onAction={() => void reload()} /> : null}
-      {!loading && !error && data?.workouts.length === 0 && data.planned.length === 0 ? <EmptyState message="No workouts yet" actionLabel="Log workout" onAction={() => router.push('/workouts/new')} /> : null}
+      {!loading && !error && data?.workouts.length === 0 && data.planned.length === 0 ? <EmptyState message="No workouts yet" /> : null}
       {trainingView === 'overview' ? <>
       {data ? <Card accessibilityLabel="Next workout summary">
         <AppText style={styles.title}>Next workout</AppText>
@@ -122,7 +122,7 @@ export default function TrainScreen() {
       </View>
 
       {data ? <TrainingProgrammeCard progress={data.programme} adherence={data.adherence} onEdit={() => router.push('/workouts/programme' as never)} onPlan={() => router.push({ pathname: '/workouts/plan', params: { source: 'programme_targets' } } as never)} /> : null}
-      {data && !data.programme ? <MuscleAdvisoryCard advisory={data.advisory} onPlan={() => router.push({ pathname: '/workouts/plan', params: { source: 'advisory' } } as never)} onLog={() => router.push('/workouts/new')} /> : null}
+      {data && !data.programme ? <MuscleAdvisoryCard advisory={data.advisory} onPlan={() => router.push({ pathname: '/workouts/plan', params: { source: 'advisory' } } as never)} onLog={data.workouts.length ? () => router.push('/workouts/new') : undefined} /> : null}
       {data?.planned.length ? <>
         <SectionHeading title="Workout plans" detail={`${data.planned.length} saved session${data.planned.length === 1 ? '' : 's'}`} />
         <View style={styles.list}>{data.planned.map((workout) => (
@@ -516,7 +516,7 @@ function formatHistoryMonth(value: string): string {
   return new Intl.DateTimeFormat(undefined, { month: 'long', year: 'numeric' }).format(new Date(year, month - 1, 1));
 }
 
-function MuscleAdvisoryCard({ advisory, onPlan, onLog }: { advisory: MuscleGroupAdvisory; onPlan: () => void; onLog: () => void }) {
+function MuscleAdvisoryCard({ advisory, onPlan, onLog }: { advisory: MuscleGroupAdvisory; onPlan: () => void; onLog?: () => void }) {
   const { colors } = useJienTheme();
   const headline = advisory.status === 'focus'
     ? 'Muscle focus'
@@ -547,7 +547,7 @@ function MuscleAdvisoryCard({ advisory, onPlan, onLog }: { advisory: MuscleGroup
       </View> : null}
       <View style={styles.trainingTools}>
         <Button label={advisory.status === 'focus' ? 'Plan from this focus' : 'Plan next workout'} onPress={onPlan} variant="secondary" />
-        <Button accessibilityLabel="Log workout from muscle guidance" label="Log workout" onPress={onLog} variant="quiet" />
+        {onLog ? <Button accessibilityLabel="Log workout from muscle guidance" label="Log workout" onPress={onLog} variant="quiet" /> : null}
       </View>
       <AppText style={[styles.chartNote, { color: colors.textMuted }]}>Muscle guidance uses set credits, not cross-exercise weight totals. Primary targets count 1.0 and assisting targets 0.5.</AppText>
     </Card>

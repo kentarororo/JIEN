@@ -23,7 +23,7 @@ async function logGobletSquat(page: Page) {
     await marks.first().click();
     await page.waitForTimeout(25);
   }
-  await page.getByRole('button', { name: 'Save completed workout', exact: true }).click();
+  await page.getByRole('button', { name: 'Finish workout', exact: true }).click();
 }
 
 const visible = (locator: ReturnType<Page['locator']>) => locator.filter({ visible: true });
@@ -67,7 +67,7 @@ test('Train leads with content before setup buttons; exercise history leads with
   await recent.click();
   await page.getByRole('button', { name: 'Log from these values', exact: true }).click();
   await page.getByRole('button', { name: /Complete sets for Goblet Squat/ }).click();
-  await page.getByRole('button', { name: 'Save completed workout', exact: true }).click();
+  await page.getByRole('button', { name: 'Finish workout', exact: true }).click();
   await page.getByRole('button', { name: 'View exercise history', exact: true }).click();
 
   // AC3: key number and change are inside the first 200px of the hero card.
