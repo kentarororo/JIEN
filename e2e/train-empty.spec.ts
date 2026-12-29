@@ -1,9 +1,11 @@
 import { expect, test } from '@playwright/test';
-import { completeOnboarding, prepareIsolatedJienContext } from './helpers';
+import { completeOnboarding, fixJienClock, prepareIsolatedJienContext } from './helpers';
 
 for (const width of [390, 1366]) {
   test(`Train before the first workout has one logger and keeps the plan action at ${width}px (#331)`, async ({ context, page }, testInfo) => {
     await page.setViewportSize({ width, height: 844 });
+    // Noon in Singapore keeps today's default 18:00 plan in the future on every CI run.
+    await fixJienClock(page);
     await prepareIsolatedJienContext(context, page);
     await completeOnboarding(page);
     const train = page.getByRole('tab', { name: 'Train', exact: true });
@@ -30,3 +32,24 @@ for (const width of [390, 1366]) {
     await expect(page.getByText('Planned workout loaded', { exact: true })).toBeVisible();
   });
 }
+
+test('a past time today is rejected and a future time can still be saved (#326)', async ({ context, page }) => {
+  // The former real-clock fixture failed after 18:00 Singapore time.
+  await fixJienClock(page, 7 * 60 * 60 * 1000);
+  await prepareIsolatedJienContext(context, page);
+  await completeOnboarding(page);
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await page.getByRole('tab', { name: 'Train', exact: true }).click();
+  await button('Plan workout').click();
+  await button('Use Push routine starter').click();
+  await page.getByRole('radio', { name: 'Set date and time', exact: true }).click();
+  await button('Today').click();
+  await expect(page.getByLabel('Exact time', { exact: true }).filter({ visible: true })).toHaveValue('18:00');
+  await button('Save workout plan').click();
+  await expect(page.getByRole('alert')).toContainText('Choose a planned time in the future.');
+  await expect(button('Start workout')).toHaveCount(0);
+
+  await button('Late · 20:00').click();
+  await button('Save workout plan').click();
+  await expect(button('Start workout')).toBeVisible();
+});
