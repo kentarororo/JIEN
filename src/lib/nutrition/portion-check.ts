@@ -19,6 +19,8 @@ export type PortionCheck = {
 
 /** Portions this many times the food's usual one are worth a second look. */
 const PORTION_MULTIPLE = 8;
+// A bowl, plate or serving can represent an entire meal. Keep the higher threshold for pieces and weights.
+const MEAL_UNITS = new Set(['bowl', 'bowls', 'plate', 'plates', 'serving', 'servings']);
 /** Below this, even a large multiple is a small amount of food (a 50 g knob of butter). */
 const ENERGY_FLOOR_KCAL = 750;
 /** A kilogram or litre of one food is worth a second look whatever its energy. */
@@ -27,6 +29,7 @@ const MASS_OR_VOLUME_FLOOR = 1000;
 const MASS_OR_VOLUME_UNITS = new Set(['g', 'gram', 'grams', 'ml', 'millilitre', 'millilitres']);
 
 export function checkPortion(input: {
+  typedQuantity?: string;
   quantity: number;
   unit: string;
   referenceQuantity: number;
@@ -35,18 +38,29 @@ export function checkPortion(input: {
 }): PortionCheck | null {
   const { quantity, unit, referenceQuantity, referenceUnit, caloriesKcal } = input;
   if (!Number.isFinite(quantity) || quantity <= 0 || !Number.isFinite(caloriesKcal)) return null;
+  const unitKey = unit.trim().toLowerCase();
+  const mealUnit = MEAL_UNITS.has(unitKey);
+  const digits = input.typedQuantity?.trim();
+  // A missing decimal is ambiguous even for low-energy foods. Offer only an exact
+  // one- or two-place fraction that the editor can display without rounding.
+  if (mealUnit && digits && /^0[0-9]{1,2}$/.test(digits) && Number(digits) === quantity) {
+    return {
+      message: `${digits} means ${amountWithUnit(quantity, unit)}: ${formatAmount(Math.round(caloriesKcal))} kcal.`,
+      suggestedQuantity: Number(`0.${digits.slice(1)}`),
+    };
+  }
   const scale = servingScale(quantity, unit, referenceQuantity, referenceUnit);
   if (scale == null) return null;
-  const unitKey = unit.trim().toLocaleLowerCase();
   if (scale <= SMALL_PORTION_SHARE) return checkSmallPortion({ quantity, unit, unitKey, referenceQuantity, referenceUnit, caloriesKcal });
-  if (scale < PORTION_MULTIPLE) return null;
+  const manyServings = mealUnit && quantity > MOST_PORTIONS_OFFERED && scale > MOST_PORTIONS_OFFERED;
+  if (!manyServings && scale < PORTION_MULTIPLE) return null;
   const largeAmount = MASS_OR_VOLUME_UNITS.has(unitKey) && quantity >= MASS_OR_VOLUME_FLOOR;
   if (caloriesKcal < ENERGY_FLOOR_KCAL && !largeAmount) return null;
 
   const tenth = quantity / 10;
   const suggestedQuantity = Number.isInteger(quantity) && quantity % 10 === 0 && scale / 10 < PORTION_MULTIPLE ? tenth : null;
   const usual = amountWithUnit(referenceQuantity, referenceUnit);
-  const multiple = Math.round(scale);
+  const multiple = formatAmount(scale);
   return {
     message: `${amountWithUnit(quantity, unit)}: ${formatAmount(Math.round(caloriesKcal))} kcal, ${multiple}× the usual ${usual}.`,
     suggestedQuantity,
