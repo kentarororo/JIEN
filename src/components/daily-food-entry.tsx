@@ -142,10 +142,13 @@ export function DailyFoodEntry({ selection, date, onClose, onSaved, onLoggedAgai
     carbohydrateG: food.carbohydrateG * scale, fatG: food.fatG * scale,
     fibreG: food.fibreG == null ? null : food.fibreG * scale,
   };
-  // Soft check before saving (issues 76 and 139): an extra zero, or a count typed as grams.
+  // Keep the typed digits for the soft check. Only the parsed portion drives the preview and save.
   // It compares against the food's usual serving, not a saved or last-logged slip (2 g).
   const usual = useUsualServing(selection);
-  const portionCheck = valid ? checkPortion({ quantity: portion, unit, referenceQuantity: usual?.quantity ?? originalQuantity, referenceUnit: usual?.unit ?? originalUnit, caloriesKcal: totals.caloriesKcal }) : null;
+  const portionCheck = valid ? checkPortion({
+    quantity: portion, typedQuantity: quantity, unit, caloriesKcal: totals.caloriesKcal,
+    referenceQuantity: usual?.quantity ?? originalQuantity, referenceUnit: usual?.unit ?? originalUnit,
+  }) : null;
   // Logged rows: 1× is one bowl/serving, not "keep what's saved" (issue 127).
   const multiplierReference = selection.kind === 'logged' ? portionReference(originalQuantity, originalUnit) : originalQuantity;
   const useMultiplier = (multiplier: number) => {
