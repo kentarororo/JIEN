@@ -111,6 +111,8 @@ const newBlock = (exerciseId: string): DraftExercise => ({
   historyRequestId: null,
 });
 type UntickedPrompt = {
+  blocks: DraftExercise[];
+  unit: LoadUnit;
   untickedCount: number;
   offerMarkAll: boolean;
   /** Unticked rows that can't be saved, named so leaving them out is never silent. */
@@ -140,7 +142,7 @@ export default function NewWorkoutScreen() {
   // A set row that can't be ticked yet, shown under that exercise's Complete sets button.
   const [blockError, setBlockError] = useState<{ blockKey: string; message: string } | null>(null);
   // Filled-in rows nobody ticked: Save asks once instead of blocking (issue 78).
-  const [untickedPrompt, setUntickedPrompt] = useState<UntickedPrompt | null>(null);
+  const [pendingReview, setUntickedPrompt] = useState<UntickedPrompt | null>(null);
   // Save's own message sits beside the Save button, so a tap never looks like it did
   // nothing while the reason is thousands of pixels up the form (issue 236). It belongs
   // to the form as it was, so it clears as soon as a set changes.
@@ -246,6 +248,14 @@ export default function NewWorkoutScreen() {
     ...block,
     blankLoadIsBodyweight: blankLoadIsBodyweight(block.exerciseId),
   })), [blankLoadIsBodyweight]);
+  // Only offer to omit rows the user has just reviewed. History updates
+  // replace the block object but leave its immutable set list intact.
+  const untickedPrompt = pendingReview && pendingReview.unit === unit
+    && pendingReview.blocks.length === blocks.length
+    && pendingReview.blocks.every((previous, index) => {
+      const current = blocks[index];
+      return current && previous.key === current.key && previous.exerciseId === current.exerciseId && previous.sets === current.sets;
+    }) ? pendingReview : null;
   // Keep row numbers stable for validation and leave the live draft intact on save failure.
   const finishBlocks = useMemo(() => blocks.map((block) => ({
     ...block,
@@ -603,11 +613,11 @@ export default function NewWorkoutScreen() {
     } : block));
   };
 
-  const addSet = (blockKey: string) => {
+  const addSet = (blockKey: string, kind: 'working' | 'drop' = 'working') => {
     setFormError(null);
     setBlocks((current) => current.map((block) => block.key === blockKey ? {
       ...block,
-      sets: [...block.sets, newSet(latestValidWorkoutLoad(block.sets) ?? '')],
+      sets: [...block.sets, kind === 'drop' ? { ...newSet(), kind } : newSet(latestValidWorkoutLoad(block.sets) ?? '')],
     } : block));
   };
 
@@ -710,6 +720,8 @@ export default function NewWorkoutScreen() {
         setFormError(null);
         setSaveError(null);
         setUntickedPrompt({
+          blocks,
+          unit,
           untickedCount: pending.untickedSetCount,
           offerMarkAll: decision.offerMarkAll,
           unsaved: describeUnsavedUntickedRows(finishBlocks),
@@ -1076,9 +1088,12 @@ export default function NewWorkoutScreen() {
 
             <View style={styles.setActions}>
               <Button label="Add set" onPress={() => addSet(block.key)} variant="secondary" />
+              {selected && startedSets.some((set) => set.kind !== 'warmup' && isSavableWorkoutSet(set, bodyweightLoad)) ? (
+                <Button label="Add drop set" onPress={() => addSet(block.key, 'drop')} variant="secondary" />
+              ) : null}
               {loadFill.filledCount > 0 ? <Button label={`Fill ${loadFill.filledCount} blank load${loadFill.filledCount === 1 ? '' : 's'}`} onPress={() => fillBlankLoads(block.key)} variant="quiet" /> : null}
               <AppText style={[styles.setActionNote, { color: colors.textMuted }]}>{latestLoad
-                ? `A new set reuses ${latestLoad} ${unit}; reps and RPE stay blank.`
+                ? `Add set reuses ${latestLoad} ${unit}. Drop sets start blank.`
                 : bodyweightLoad
                 ? 'Leave Load blank for bodyweight, or enter any weight you add.'
                 : 'Enter one load to unlock quick fill. Existing loads are never overwritten.'}</AppText>

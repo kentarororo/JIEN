@@ -1,0 +1,25 @@
+diff --git a/src/app/workouts/new.tsx b/src/app/workouts/new.tsx
+index 64f7f00..78cf142 100644
+--- a/src/app/workouts/new.tsx
++++ b/src/app/workouts/new.tsx
+@@ -347,10 +347,12 @@ export default function NewWorkoutScreen() {
+       return updated ? next : current;
+     });
+     try {
++      performance.mark("read");
+       const recentSessions = await getRecentExerciseSessionSets(db, exerciseId, {
+         excludeWorkoutId: editWorkoutId,
+         beforeCompletedAt: editWorkoutId ? editStartedAt ?? undefined : undefined,
+       });
++      performance.mark("readEnd");
+       const rawHistory = recentSessions[0] ?? [];
+       const history = rawHistory.map((set) => ({
+         ...set,
+@@ -532,6 +534,7 @@ export default function NewWorkoutScreen() {
+   }
+
+   const setExercise = (blockKey: string, exerciseId: string, confirmed = false) => {
++    performance.mark("select");
+     const currentBlock = blocks.find(b => b.key === blockKey);
+     if (!confirmed && currentBlock?.exerciseId && currentBlock.exerciseId !== exerciseId &&
+         currentBlock.sets.some(set => !isRowEmpty(set))) {
