@@ -36,6 +36,7 @@ export class WellnessProviderError extends Error {
   code: 'AI_PROVIDER_TIMEOUT' | 'AI_PROVIDER_UNAVAILABLE' | 'AI_PROVIDER_CONFIGURATION_INVALID' | 'AI_EMPTY_RESPONSE';
   retryable: boolean;
   httpStatus: number;
+  providerStatus?: number;
 
   constructor(
     code: WellnessProviderError['code'],
@@ -195,7 +196,7 @@ function requestAnthropic(
 
 function providerHttpError(status: number): WellnessProviderError {
   const retryable = status === 408 || status === 429 || status >= 500;
-  return retryable
+  const error = retryable
     ? new WellnessProviderError(
       'AI_PROVIDER_UNAVAILABLE',
       'The AI service could not respond. Try again shortly.',
@@ -208,6 +209,8 @@ function providerHttpError(status: number): WellnessProviderError {
       false,
       503,
     );
+  error.providerStatus = status;
+  return error;
 }
 
 function extractGeminiResult(value: unknown): WellnessProviderResult | null {
