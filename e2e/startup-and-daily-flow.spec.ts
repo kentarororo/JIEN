@@ -423,7 +423,11 @@ test('isolated daily loop persists records and hands SQLite to a newer tab', asy
   // The handoff is complete. Release the old renderer before deleting and reopening the account.
   await page.close();
   await newerPage.getByRole('tab', { name: 'Settings' }).click();
-  await newerPage.getByRole('button', { name: 'Data', exact: true }).click();
+  await expect(newerPage.getByRole('heading', { name: 'Profile', exact: true })).toBeVisible();
+  const dataTab = newerPage.getByRole('button', { name: 'Data', exact: true });
+  if (testInfo.project.use.hasTouch) await dataTab.tap();
+  else await dataTab.click();
+  await expect(newerPage.getByRole('heading', { name: 'Account and sync', exact: true })).toBeVisible();
   await newerPage.getByRole('button', { name: 'Delete account', exact: true }).click();
   await newerPage.getByLabel('Type DELETE to continue').fill('DELETE');
   await newerPage.getByRole('button', { name: 'Permanently delete account' }).click();
