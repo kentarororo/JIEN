@@ -1,3 +1,4 @@
+import { LaunchScreen } from '@/components/launch-screen';
 import { useSQLiteContext } from '@/lib/db/database-context';
 import { Component, createContext, type ErrorInfo, type PropsWithChildren, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Platform, Pressable, StyleSheet, Text, useColorScheme, View } from 'react-native';
@@ -29,7 +30,6 @@ export function useWebSQLiteBeforeReload(): () => void {
 type OwnershipReadiness =
   | { state: 'preparing' }
   | { state: 'ready' }
-  | { state: 'displaced' }
   | { state: 'unsupported'; failure: ReturnType<typeof describeWebSQLiteStartupFailure> };
 
 function createPageId(): string {
@@ -66,12 +66,14 @@ async function retireLegacyIsolationServiceWorker(): Promise<void> {
     .map((registration) => registration.unregister()));
 }
 
-export function WebSQLiteGate({ children }: PropsWithChildren) {
+type GateProps = PropsWithChildren<{ onDisplaced: () => void }>;
+
+export function WebSQLiteGate({ children, onDisplaced }: GateProps) {
   if (Platform.OS !== 'web') return children;
-  return <WebSQLiteGateContent>{children}</WebSQLiteGateContent>;
+  return <WebSQLiteGateContent onDisplaced={onDisplaced}>{children}</WebSQLiteGateContent>;
 }
 
-function WebSQLiteGateContent({ children }: PropsWithChildren) {
+function WebSQLiteGateContent({ children, onDisplaced }: GateProps) {
   const [ownershipReadiness, setOwnershipReadiness] = useState<OwnershipReadiness>({
     state: 'preparing',
   });
@@ -117,7 +119,7 @@ function WebSQLiteGateContent({ children }: PropsWithChildren) {
           ? createOwnershipChannel
           : undefined,
         onReady: () => setOwnershipReadiness({ state: 'ready' }),
-        onDisplaced: () => setOwnershipReadiness({ state: 'displaced' }),
+        onDisplaced,
         onFailure: (cause) => setOwnershipReadiness({
           state: 'unsupported',
           failure: describeWebSQLiteStartupFailure(cause),
@@ -138,7 +140,7 @@ function WebSQLiteGateContent({ children }: PropsWithChildren) {
         failure: describeWebSQLiteStartupFailure(cause),
       });
     }
-  }, []);
+  }, [onDisplaced]);
 
   if (ownershipReadiness.state === 'ready') {
     return (
@@ -148,29 +150,35 @@ function WebSQLiteGateContent({ children }: PropsWithChildren) {
     );
   }
 
-  const retry = () => {
-    closeBeforeReload();
-    try {
-      window.sessionStorage.removeItem(BOOT_RELOAD_KEY);
-    } catch {
-      // Reload remains a non-destructive retry when session storage is restricted.
-    }
-    window.location.reload();
-  };
-  const handoffFailure = ownershipReadiness.state === 'displaced'
-    ? {
-        code: 'LOCAL_STORAGE_HANDED_OFF',
-        message: 'A newer tab is using local storage. No local data was deleted. Move control back to this tab to continue here.',
-      }
-    : null;
-  const failure = handoffFailure
-    ?? (ownershipReadiness.state === 'unsupported' ? ownershipReadiness.failure : null);
-
   return (
     <WebSQLiteStartupPanel
-      actionLabel={handoffFailure ? 'Use this tab' : 'Try again'}
-      failure={failure}
-      onRetry={retry}
+      failure={ownershipReadiness.state === 'unsupported' ? ownershipReadiness.failure : null}
+      onRetry={() => {
+        closeBeforeReload();
+        reloadForOwnership();
+      }}
+    />
+  );
+}
+
+function reloadForOwnership() {
+  try {
+    window.sessionStorage.removeItem(BOOT_RELOAD_KEY);
+  } catch {
+    // Reload remains a non-destructive retry when session storage is restricted.
+  }
+  window.location.reload();
+}
+
+export function WebSQLiteHandoffPanel() {
+  return (
+    <WebSQLiteStartupPanel
+      actionLabel="Use this tab"
+      failure={{
+        code: 'LOCAL_STORAGE_HANDED_OFF',
+        message: 'A newer tab is using local storage. No local data was deleted. Move control back to this tab to continue here.',
+      }}
+      onRetry={reloadForOwnership}
     />
   );
 }
@@ -260,7 +268,7 @@ export class WebSQLiteProviderErrorBoundary extends Component<PropsWithChildren,
 }
 
 function WebSQLiteStartupPanel({
-  actionLabel = 'Try again',
+  actionLabel = 'Retry',
   failure,
   onRetry,
 }: {
@@ -270,39 +278,29 @@ function WebSQLiteStartupPanel({
 }) {
   const colorScheme = useColorScheme();
   const { colors } = resolveTheme(colorScheme);
-  const isPreparing = failure == null;
+  if (!failure) return <LaunchScreen />;
 
   return (
     <View style={[styles.screen, { backgroundColor: colors.canvas }]}>
       <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-        <Text style={[styles.eyebrow, { color: colors.accent }]}>WEB TESTER STARTUP</Text>
         <Text accessibilityRole="header" style={[styles.title, { color: colors.text }]}>
-          {isPreparing ? 'Preparing JIEN...' : 'JIEN could not start'}
+          {failure.code === 'LOCAL_STORAGE_HANDED_OFF' ? 'JIEN is open in another tab' : 'JIEN could not start'}
         </Text>
         <Text style={[styles.body, { color: colors.textMuted }]}>
-          {isPreparing
-            ? 'Opening local storage. This page may retry once automatically.'
-            : failure?.message}
+          {failure.message}
         </Text>
-        {failure ? (
-          <>
-            <Text selectable style={[styles.code, { color: colors.warning }]}>Startup code: {failure.code}</Text>
-            {failure.detail ? (
-              <Text selectable style={[styles.detail, { color: colors.textMuted }]}>{failure.detail}</Text>
-            ) : null}
-            <Pressable
-              accessibilityRole="button"
-              onPress={onRetry}
-              style={({ pressed }) => [
-                styles.button,
-                { backgroundColor: colors.accent },
-                pressed && styles.pressed,
-              ]}
-            >
-              <Text style={[styles.buttonLabel, { color: colors.textOnAccent }]}>{actionLabel}</Text>
-            </Pressable>
-          </>
-        ) : null}
+        <Text selectable style={[styles.code, { color: colors.warning }]}>Startup code: {failure.code}</Text>
+        <Pressable
+          accessibilityRole="button"
+          onPress={onRetry}
+          style={({ pressed }) => [
+            styles.button,
+            { backgroundColor: colors.accent },
+            pressed && styles.pressed,
+          ]}
+        >
+          <Text style={[styles.buttonLabel, { color: colors.textOnAccent }]}>{actionLabel}</Text>
+        </Pressable>
       </View>
     </View>
   );
@@ -319,11 +317,9 @@ const styles = StyleSheet.create({
     padding: spacing.xl,
     gap: spacing.sm,
   },
-  eyebrow: { ...typography.caption, fontWeight: '700', letterSpacing: 0.6 },
   title: { ...typography.title, fontWeight: '700' },
   body: { ...typography.body },
   code: { ...typography.caption },
-  detail: { ...typography.caption },
   button: {
     minHeight: 48,
     borderRadius: radii.control,
@@ -332,5 +328,5 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   buttonLabel: { ...typography.body, fontWeight: '700' },
-  pressed: { opacity: 0.72 },
+  pressed: { opacity: 0.7, transform: [{ scale: 0.98 }] },
 });

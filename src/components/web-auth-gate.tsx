@@ -1,3 +1,5 @@
+import { WelcomeLinks } from './welcome-links';
+import { LaunchScreen } from '@/components/launch-screen';
 import type { Session, SupabaseClient } from '@supabase/supabase-js';
 import { useEffect, useState, type PropsWithChildren } from 'react';
 import { ActivityIndicator, Image, ScrollView, useWindowDimensions, Platform, Pressable, StyleSheet, Text, TextInput, useColorScheme, View } from 'react-native';
@@ -9,14 +11,14 @@ import {
   qaSignInFailureMessage,
   qaSignInInputError,
 } from '@/lib/auth/web-auth-state';
-import { getSupabaseClient } from '@/lib/db';
+import { getSupabaseClient } from '@/lib/db/supabase';
 import { radii, resolveTheme, spacing, typography } from '@/theme/tokens';
 
 type GateState =
   | { kind: 'loading' }
   | { kind: 'signed_out' }
   | { kind: 'offline' }
-  | { kind: 'error'; message: string }
+  | { kind: 'error' }
   | { kind: 'ready'; session: Session };
 
 export function WebAuthGate({ children }: PropsWithChildren) {
@@ -42,8 +44,8 @@ function WebAuthGateContent({ children }: PropsWithChildren) {
       void client.auth.getSession().then(({ data, error }) => {
         if (error) throw error;
         resolveSession(data.session);
-      }).catch((cause) => {
-        if (active) setState({ kind: 'error', message: cause instanceof Error ? cause.message : 'Could not restore your session.' });
+      }).catch(() => {
+        if (active) setState({ kind: 'error' });
       });
       const { data } = client.auth.onAuthStateChange((_event, session) => resolveSession(session));
       const onOnlineChange = () => {
@@ -64,23 +66,25 @@ function WebAuthGateContent({ children }: PropsWithChildren) {
         window.removeEventListener('online', onOnlineChange);
         window.removeEventListener('offline', onOnlineChange);
       };
-    } catch (cause) {
-      setState({ kind: 'error', message: cause instanceof Error ? cause.message : 'Account service is unavailable.' });
+    } catch {
+      setState({ kind: 'error' });
       return () => { active = false; };
     }
   }, [attempt]);
 
   if (state.kind === 'ready') return children;
-  return <WebAccountPanel state={state} onRetry={() => setAttempt((value) => value + 1)} />;
+  return <WebAccountPanel state={state} onRetry={() => {
+    setState({ kind: 'loading' });
+    setAttempt((value) => value + 1);
+  }} />;
 }
 
 function WebAccountPanel({ state, onRetry }: { state: Exclude<GateState, { kind: 'ready' }>; onRetry: () => void }) {
   const { colors } = resolveTheme(useColorScheme());
   const [busy, setBusy] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
-  const loading = state.kind === 'loading';
+
   const offline = state.kind === 'offline';
-  const error = authError ?? (state.kind === 'error' ? state.message : null);
   const qaEntry = typeof window !== 'undefined' && isQaSignInPath(window.location.pathname);
 
   const signIn = async () => {
@@ -92,6 +96,7 @@ function WebAccountPanel({ state, onRetry }: { state: Exclude<GateState, { kind:
   };
 
   const wide = useWindowDimensions().width >= 800;
+  if (state.kind === 'loading') return <LaunchScreen />;
   if (state.kind === 'signed_out' && !qaEntry) {
     return (
       <ScrollView style={{backgroundColor: colors.canvas}} contentContainerStyle={styles.landing}>
@@ -101,52 +106,76 @@ function WebAccountPanel({ state, onRetry }: { state: Exclude<GateState, { kind:
               <Image source={{uri:'/icons/icon-192.png'}} style={styles.mark} />
               <Text style={[styles.brand, {color: colors.accent}]}>JIEN</Text>
             </View>
-            <Text accessibilityRole="header" style={[styles.headline,{color: colors.text}]}>Your training record, on every device</Text>
-            <Text style={[styles.body,{color: colors.textMuted}]}>Log a meal, repeat a set and see how your weekly training lines up with food and weight. Keep logging offline.</Text>
+            <Text accessibilityRole="header" style={[styles.headline,{color: colors.text}]}>Training and food</Text>
+            <Text style={[styles.body,{color: colors.textMuted}]}>Track your sets, log meals and compare your weekly progress. Keep logging offline after setup.</Text>
             <View style={{gap: spacing.xs}}>
               <Pressable accessibilityRole="button" disabled={busy} onPress={() => void signIn()}
                 style={({pressed}) => [styles.button,{backgroundColor:colors.accent},pressed && styles.pressed]}>
                 {busy ? <ActivityIndicator color={colors.textOnAccent}/> : <Text style={[styles.buttonLabel,{color: colors.textOnAccent}]}>Continue with Google</Text>}
               </Pressable>
-              <Text style={[styles.note,{color: colors.textMuted}]}>Create an account or sign in.</Text>
-              {error ? <Text accessibilityRole="alert" style={[styles.error,{color: colors.danger}]}>{error}</Text> : null}
+              <Text style={[styles.note,{color: colors.textMuted}]}>Sign in or create an account to start logging.</Text>
+              {authError ? <Text accessibilityRole="alert" style={[styles.error,{color: colors.danger}]}>{authError}</Text> : null}
             </View>
+            <WelcomeLinks />
           </View>
-          <View style={[styles.preview,{backgroundColor:colors.accentSoft}]}>
-            <Image accessibilityLabel="Example Food log with three foods and remaining macros" source={{uri:'/food-preview.png'}} resizeMode="contain" style={styles.previewImage} />
-          </View>
+          <FoodPreview />
         </View>
       </ScrollView>
     );
   }
 
+  const recover = offline || state.kind === 'error';
   return (
-    <View style={[styles.screen, { backgroundColor: colors.canvas }]}>
+    <ScrollView style={{ backgroundColor: colors.canvas }} contentContainerStyle={styles.screen} keyboardShouldPersistTaps="handled">
       <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-        <Text style={[styles.brand, { color: colors.accent }]}>JIEN</Text>
-        {loading ? <ActivityIndicator color={colors.accent} /> : null}
         <Text accessibilityRole="header" style={[styles.title, { color: colors.text }]}>
-          {offline ? 'Connect to continue' : loading ? 'Restoring your session' : 'Your training record, on every device'}
+          {offline ? 'Connect to continue' : recover ? 'Session unavailable' : 'Sign in to JIEN'}
         </Text>
         <Text style={[styles.body, { color: colors.textMuted }]}>
-          {offline
-            ? 'Reconnect to verify this browser’s account.'
-            : qaEntry
-              ? 'Tester sign-in. Use the account Ken set up for you.'
-              : 'The web tester stores one account-scoped local database and syncs it after Google sign-in.'}
+          {offline ? 'Reconnect to verify your account. No records were deleted.'
+            : recover ? 'Your session could not be restored. No records were deleted.'
+            : 'Use your email and password.'}
         </Text>
-        {error ? <Text accessibilityRole="alert" style={[styles.error, { color: colors.danger }]}>{error}</Text> : null}
-        {!loading && !offline && qaEntry ? <QaPasswordSignIn /> : null}
-        {!loading && !offline && !qaEntry ? (
-          <Pressable accessibilityRole="button" disabled={busy} onPress={() => void signIn()} style={({ pressed }) => [styles.button, { backgroundColor: colors.accent }, pressed && styles.pressed]}>
-            {busy ? <ActivityIndicator color={colors.textOnAccent} /> : <Text style={[styles.buttonLabel, { color: colors.textOnAccent }]}>Continue with Google</Text>}
+        {recover ? (
+          <Pressable accessibilityRole="button" onPress={onRetry}
+            style={({ pressed }) => [styles.button, { backgroundColor: colors.accent }, pressed && styles.pressed]}>
+            <Text style={[styles.buttonLabel, { color: colors.textOnAccent }]}>Retry</Text>
           </Pressable>
-        ) : null}
-        {(offline || state.kind === 'error') ? (
-          <Pressable accessibilityRole="button" onPress={onRetry} style={[styles.button, { borderColor: colors.border, borderWidth: 1 }]}>
-            <Text style={[styles.buttonLabel, { color: colors.text }]}>Try again</Text>
-          </Pressable>
-        ) : null}
+        ) : <QaPasswordSignIn />}
+      </View>
+    </ScrollView>
+  );
+}
+
+function FoodPreview() {
+  const { colors } = resolveTheme(useColorScheme());
+  return (
+    <View accessibilityRole="image" accessibilityLabel="Example Food log with three foods and remaining macros"
+      style={[styles.preview, { backgroundColor: colors.accentSoft }]}>
+      <View style={[styles.paper, { backgroundColor: colors.surface }]}>
+        <Text style={[styles.title, { color: colors.text }]}>Food</Text>
+        <View style={styles.metric}>
+          <Text style={[styles.headline, { color: colors.text }]}>1,234</Text>
+          <Text style={[styles.label, { color: colors.textMuted }]}>of 2,020 kcal</Text>
+          <View style={[styles.track, { backgroundColor: colors.accentSoft }]}>
+            <View style={[styles.track, { width: '61%', backgroundColor: colors.accent }]} />
+          </View>
+          <Text style={[styles.label, { color: colors.accent }]}>786 kcal left</Text>
+        </View>
+        <View style={styles.metric}>
+          <Text style={[styles.label, { color: colors.text }]}>Protein · 50 of 130 g</Text>
+          <View style={[styles.track, { backgroundColor: colors.successSoft }]}>
+            <View style={[styles.track, { width: '38%', backgroundColor: colors.success }]} />
+          </View>
+        </View>
+        <View>
+          {[['Katong laksa', 757], ['Teh tarik', 190], ['Kaya toast with two eggs', 287]].map(([food, kcal]) => (
+            <View key={food} style={[styles.foodRow, { borderColor: colors.border }]}>
+              <Text style={[styles.label, { color: colors.text, flexShrink: 1 }]}>{food}</Text>
+              <Text style={[styles.body, { color: colors.textMuted }]}>{kcal} kcal</Text>
+            </View>
+          ))}
+        </View>
       </View>
     </View>
   );
@@ -210,16 +239,19 @@ function QaPasswordSignIn() {
 const styles = StyleSheet.create({
   landing: { flexGrow:1, justifyContent:'center', alignItems:'center', padding:spacing.xl },
   spread: { width:'100%', maxWidth:1080, gap:spacing.xl, alignItems:'center' },
-  intro: { width:'100%', maxWidth:400, gap:spacing.lg },
+  intro: { flexShrink:1, width:'100%', maxWidth:400, gap:spacing.lg },
   mark: {width:48,height:48,borderRadius:radii.control},
   headline: {...typography.display, fontWeight:'700'},
   note: {...typography.label,textAlign:'center'},
   preview: {width:'100%',maxWidth:320, padding:spacing.md, borderRadius:radii.sheet},
-  previewImage: {width:'100%',aspectRatio:390/844,borderRadius:radii.card},
+  paper: { padding: spacing.md, gap: spacing.md, borderRadius: radii.card },
+  metric: { gap: spacing.xs },
+  track: { height: spacing.xs, borderRadius: radii.pill },
+  foodRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: spacing.sm, paddingVertical: spacing.xs, borderTopWidth: StyleSheet.hairlineWidth },
   form: { gap: spacing.sm },
   label: { ...typography.label, fontWeight: '600' },
   input: { ...typography.body, minHeight: 48, borderWidth: StyleSheet.hairlineWidth, borderRadius: radii.control, paddingHorizontal: spacing.md },
-  screen: { flex: 1, padding: spacing.lg, justifyContent: 'center' },
+  screen: { flexGrow: 1, padding: spacing.lg, justifyContent: 'center' },
   card: { width: '100%', maxWidth: 520, alignSelf: 'center', borderWidth: StyleSheet.hairlineWidth, borderRadius: radii.card, padding: spacing.xl, gap: spacing.md },
   brand: { ...typography.bodyLarge, fontWeight: '700', letterSpacing: 1.2 },
   title: { ...typography.title, fontWeight: '700' },
@@ -227,5 +259,5 @@ const styles = StyleSheet.create({
   error: { ...typography.label, fontWeight: '600' },
   button: { minHeight: 48, borderRadius: radii.control, paddingHorizontal: spacing.lg, alignItems: 'center', justifyContent: 'center' },
   buttonLabel: { ...typography.body, fontWeight: '700' },
-  pressed: { opacity: 0.72 },
+  pressed: { opacity: 0.7, transform: [{ scale: 0.98 }] },
 });

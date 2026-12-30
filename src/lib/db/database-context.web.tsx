@@ -1,3 +1,4 @@
+import { LaunchScreen } from '@/components/launch-screen';
 import type { SQLiteDatabase } from 'expo-sqlite';
 import {
   createContext,
@@ -65,7 +66,7 @@ export function SQLiteProvider({
     onError?.(error);
     throw error;
   }
-  if (!database) return null;
+  if (!database) return <LaunchScreen />;
   return <DatabaseContext.Provider value={database}>{children}</DatabaseContext.Provider>;
 }
 

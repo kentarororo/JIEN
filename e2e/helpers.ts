@@ -227,7 +227,7 @@ export async function completeOnboarding(page: Page) {
       if (await onboarding.isVisible().catch(() => false) || await today.isVisible().catch(() => false)) break;
       if (!(await restore.isVisible().catch(() => false))) break;
     }
-    const tryAgain = page.getByRole('button', { name: 'Try again', exact: true });
+    const tryAgain = page.getByRole('button', { name: 'Retry', exact: true });
     if (await tryAgain.isVisible().catch(() => false)) {
       await tryAgain.click().catch(() => undefined);
       await page.waitForTimeout(1_000);

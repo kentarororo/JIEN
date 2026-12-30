@@ -1,3 +1,4 @@
+import { LaunchScreen } from '@/components/launch-screen';
 import { useSQLiteContext } from '@/lib/db/database-context';
 import type { SQLiteDatabase } from 'expo-sqlite';
 import { useCallback, useEffect, useState, type PropsWithChildren } from 'react';
@@ -54,11 +55,13 @@ function WebCloudHydrationGateContent({ children }: PropsWithChildren) {
       if (canOpen) await webDatabase.resumePersistenceAsync?.();
       setState({ result, canOpen, error: null });
     } catch {
-      setState({ result: null, canOpen: false, error: 'Local data recovery failed. Refresh the page, then try again.' });
+      setState({ result: null, canOpen: false, error: 'Local records could not be opened. No records were deleted.' });
     }
   }, [db]);
   useEffect(() => { void hydrate(); }, [hydrate]);
   if (state.canOpen) return children;
+
+  if (!state.result && !state.error) return <LaunchScreen />;
 
   const copy = hydrationCopy(state.result);
   return (
@@ -66,9 +69,8 @@ function WebCloudHydrationGateContent({ children }: PropsWithChildren) {
       <StatePanel
         title={state.error ? 'Local data recovery required' : copy.title}
         body={state.error ?? copy.body}
-        loading={state.result == null && !state.error}
-        actionLabel={state.result || state.error ? 'Try again' : undefined}
-        onAction={state.result || state.error ? () => void hydrate() : undefined}
+        actionLabel="Retry"
+        onAction={() => void hydrate()}
       />
     </View>
   );
