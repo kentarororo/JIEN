@@ -17,7 +17,10 @@
       "favicon": "./public/icons/icon-192.png"
     },
     "plugins": [
-      "expo-router",
+      [
+        "expo-router",
+        { "asyncRoutes": { "web": "production" } }
+      ],
       "expo-splash-screen",
       "expo-sqlite",
       "expo-notifications",

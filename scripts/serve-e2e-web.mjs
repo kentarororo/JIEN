@@ -1,3 +1,4 @@
+import { createGzip } from 'node:zlib';
 import { createReadStream, existsSync, statSync } from 'node:fs';
 import { createServer } from 'node:http';
 import path from 'node:path';
@@ -36,14 +37,17 @@ const server = createServer((request, response) => {
     response.writeHead(400).end('Invalid path');
     return;
   }
+  const gzip = process.env.JIEN_GZIP === '1' && /\bgzip\b/.test(request.headers['accept-encoding'] ?? '');
   response.writeHead(200, {
+    ...(gzip ? { 'Content-Encoding': 'gzip' } : {}),
     'Cache-Control': 'no-store',
     'Content-Type': mimeTypes.get(path.extname(filePath)) ?? 'application/octet-stream',
     'Cross-Origin-Embedder-Policy': 'require-corp',
     'Cross-Origin-Opener-Policy': 'same-origin',
     'Permissions-Policy': 'cross-origin-isolated=(self)',
   });
-  createReadStream(filePath).pipe(response);
+  const stream = createReadStream(filePath);
+  (gzip ? stream.pipe(createGzip()) : stream).pipe(response);
 });
 
 server.listen(port, host, () => {

@@ -1,9 +1,11 @@
+import Head from 'expo-router/head';
+import { LaunchScreen } from '@/components/launch-screen';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Stack, useGlobalSearchParams, usePathname, useRouter } from 'expo-router';
 import { SQLiteProvider, useSQLiteContext } from '@/lib/db/database-context';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Platform, Pressable, StyleSheet, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, View } from 'react-native';
 
 import { AppErrorBoundary } from '@/components/app-error-boundary';
 import { AppRuntime } from '@/components/app-runtime';
@@ -18,6 +20,7 @@ import {
   reportWebSQLiteProviderError,
   WebSQLiteDatabaseLifecycle,
   WebSQLiteGate,
+  WebSQLiteHandoffPanel,
   WebSQLiteProviderErrorBoundary,
 } from '@/components/web-sqlite-gate';
 import {
@@ -27,9 +30,9 @@ import {
 } from '@/lib/auth/oauth';
 import { migrateDatabase, recordRuntimeDiagnostic } from '@/lib/db';
 import { configureNotificationHandling } from '@/lib/notifications';
-import { registerOfflineAppShell } from '@/lib/pwa';
+import { prepareDailyRoutes, registerOfflineAppShell } from '@/lib/pwa';
 import { syncWebChrome } from '@/lib/ui/app-shell';
-import { JienThemeProvider, themes, useJienTheme } from '@/theme';
+import { JienThemeProvider, useJienTheme } from '@/theme';
 
 configureNotificationHandling();
 
@@ -122,6 +125,7 @@ function DatabaseApp() {
 }
 
 function DatabaseRuntime() {
+  useEffect(prepareDailyRoutes, []);
   const db = useSQLiteContext();
   const recordError = useCallback((error: Error) => {
     void recordRuntimeDiagnostic(db, error).catch(() => undefined);
@@ -138,18 +142,33 @@ function DatabaseRuntime() {
 }
 
 export default function RootLayout() {
+  return (
+    <>
+      {Platform.OS === 'web' ? <Head><title>JIEN | Training and food</title></Head> : null}
+      <Startup />
+    </>
+  );
+}
+
+function Startup() {
   const pathname = usePathname();
   const params = useGlobalSearchParams<{
     code?: string | string[];
     error?: string | string[];
     error_description?: string | string[];
   }>();
-  // Match the static server render on web and, critically, do not let SQLite
-  // begin loading until the browser URL has been checked for an OAuth return.
+  // Ownership belongs to the document. A cross-tab sign-out and sign-in
+  // must not remount a displaced owner when the auth gate changes state.
+  const [displaced, setDisplaced] = useState(false);
+  const onDisplaced = useCallback(() => setDisplaced(true), []);
+  // Check the browser URL for an OAuth return before loading SQLite.
   const [webUrlReady, setWebUrlReady] = useState(Platform.OS !== 'web');
 
   useEffect(() => {
-    if (Platform.OS === 'web') setWebUrlReady(true);
+    if (Platform.OS === 'web') {
+      document.body.removeAttribute('data-jien-boot');
+      setWebUrlReady(true);
+    }
   }, []);
 
   useEffect(() => {
@@ -158,7 +177,7 @@ export default function RootLayout() {
 
   if (!webUrlReady) {
     // On web the page canvas behind this already matches light or dark mode.
-    return <View style={[styles.boot, Platform.OS !== 'web' && { backgroundColor: themes.light.colors.canvas }]}><ActivityIndicator color={themes.light.colors.accent} /></View>;
+    return <LaunchScreen />;
   }
 
   let callbackRequest: OAuthCallbackRequest | null = null;
@@ -173,17 +192,20 @@ export default function RootLayout() {
     };
   }
 
+  if (!callbackRequest && displaced) return <WebSQLiteHandoffPanel />;
+
+  // Web auth uses browser storage. Only an authenticated tab needs to
+  // request ownership of SQLite and wait for the previous owner to yield.
   return (
     <AppErrorBoundary scope="startup">
       {callbackRequest
         ? <OAuthCallbackCompletion request={callbackRequest} />
-        : <WebSQLiteGate><WebAuthGate><DatabaseApp /></WebAuthGate></WebSQLiteGate>}
+        : <WebAuthGate><WebSQLiteGate onDisplaced={onDisplaced}><DatabaseApp /></WebSQLiteGate></WebAuthGate>}
     </AppErrorBoundary>
   );
 }
 
 const styles = StyleSheet.create({
   app: { flex: 1 },
-  boot: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   headerBack: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
 });
