@@ -1,7 +1,8 @@
+import { LaunchScreen } from '@/components/launch-screen';
 import { Redirect, useRouter } from 'expo-router';
 import { useSQLiteContext } from '@/lib/db/database-context';
 import { useCallback, useEffect, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Platform, StyleSheet, View } from 'react-native';
 
 import { AccountAuthControls } from '@/components/account-auth-controls';
 import { AppText, Button, Card, Screen, StatePanel } from '@/components/ui';
@@ -37,7 +38,9 @@ export default function IndexRoute() {
   useEffect(() => { void load(); }, [load]);
 
   if (error) return <Screen><StatePanel title="Setup is unavailable" body={error} actionLabel="Try again" onAction={() => void load()} /></Screen>;
-  if (decision == null) return <Screen><StatePanel title="Preparing JIEN" body="Checking this device and your signed-in account." loading /></Screen>;
+  if (decision == null) return Platform.OS === 'web'
+    ? <LaunchScreen />
+    : <Screen><StatePanel title="Opening JIEN" body="Checking this device and your signed-in account." loading /></Screen>;
   if (decision.kind === 'app') return <Redirect href="/(tabs)/today" />;
   if (decision.kind === 'onboarding') return <Redirect href="/onboarding" />;
 

@@ -1,3 +1,4 @@
+import { LaunchScreen } from '@/components/launch-screen';
 import { useSQLiteContext } from '@/lib/db/database-context';
 import { Component, createContext, type ErrorInfo, type PropsWithChildren, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Platform, Pressable, StyleSheet, Text, useColorScheme, View } from 'react-native';
@@ -270,39 +271,33 @@ function WebSQLiteStartupPanel({
 }) {
   const colorScheme = useColorScheme();
   const { colors } = resolveTheme(colorScheme);
-  const isPreparing = failure == null;
+  if (!failure) return <LaunchScreen />;
 
   return (
     <View style={[styles.screen, { backgroundColor: colors.canvas }]}>
       <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-        <Text style={[styles.eyebrow, { color: colors.accent }]}>WEB TESTER STARTUP</Text>
+        <Text style={[styles.eyebrow, { color: colors.accent }]}>JIEN</Text>
         <Text accessibilityRole="header" style={[styles.title, { color: colors.text }]}>
-          {isPreparing ? 'Preparing JIEN...' : 'JIEN could not start'}
+          JIEN could not start
         </Text>
         <Text style={[styles.body, { color: colors.textMuted }]}>
-          {isPreparing
-            ? 'Opening local storage. This page may retry once automatically.'
-            : failure?.message}
+          {failure.message}
         </Text>
-        {failure ? (
-          <>
-            <Text selectable style={[styles.code, { color: colors.warning }]}>Startup code: {failure.code}</Text>
-            {failure.detail ? (
-              <Text selectable style={[styles.detail, { color: colors.textMuted }]}>{failure.detail}</Text>
-            ) : null}
-            <Pressable
-              accessibilityRole="button"
-              onPress={onRetry}
-              style={({ pressed }) => [
-                styles.button,
-                { backgroundColor: colors.accent },
-                pressed && styles.pressed,
-              ]}
-            >
-              <Text style={[styles.buttonLabel, { color: colors.textOnAccent }]}>{actionLabel}</Text>
-            </Pressable>
-          </>
+        <Text selectable style={[styles.code, { color: colors.warning }]}>Startup code: {failure.code}</Text>
+        {failure.detail ? (
+          <Text selectable style={[styles.detail, { color: colors.textMuted }]}>{failure.detail}</Text>
         ) : null}
+        <Pressable
+          accessibilityRole="button"
+          onPress={onRetry}
+          style={({ pressed }) => [
+            styles.button,
+            { backgroundColor: colors.accent },
+            pressed && styles.pressed,
+          ]}
+        >
+          <Text style={[styles.buttonLabel, { color: colors.textOnAccent }]}>{actionLabel}</Text>
+        </Pressable>
       </View>
     </View>
   );

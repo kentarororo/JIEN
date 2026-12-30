@@ -30,6 +30,8 @@ export function shellCss(): string {
   return [
     `html, body { background-color: ${shellColours.light}; overscroll-behavior: none; -webkit-text-size-adjust: 100%; }`,
     `@media (prefers-color-scheme: dark) { html, body { background-color: ${shellColours.dark}; } }`,
+    `.launch-brand { font: 700 28px/34px system-ui; letter-spacing: 1.2px; color: ${themes.light.colors.accent}; }`,
+    `@media (prefers-color-scheme: dark) { .launch-brand { color: ${themes.dark.colors.accent}; } }`,
     'body { -webkit-tap-highlight-color: transparent; }',
     // Buttons and tabs behave like controls: a long press doesn't select their label.
     '[role="button"], [role="tab"], [role="tablist"], [role="button"] *, [role="tab"] * { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }',
