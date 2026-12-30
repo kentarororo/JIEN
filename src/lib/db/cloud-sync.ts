@@ -1,5 +1,6 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 
+import { accountDeletionPending, pauseForAccountDeletion } from './account-deletion-guard';
 import { hasAccountConflict, needsFullReconciliation, preserveLocalAiMetadata, serializeCloudValue } from './cloud-sync-mappers';
 import { withExclusiveTransaction } from './exclusive-transaction';
 import { getSetting, setSetting } from './settings';
@@ -330,10 +331,20 @@ async function runAccountSync(
   }
 }
 
+export async function pauseAccountSyncForDeletion(db: SQLiteDatabase, userId: string) {
+  await pauseForAccountDeletion(db, activeAccountSyncs.get(db));
+  const owner = await getSetting(db, ACCOUNT_OWNER_KEY);
+  if (hasAccountConflict(owner, userId)) throw new Error('Account changed');
+}
+
 export async function syncAccountData(
   db: SQLiteDatabase,
   options: { trigger?: SyncRetryTrigger } = {},
 ): Promise<AccountSyncResult> {
+  if (accountDeletionPending(db)) {
+    return { state: 'action_required', pushed: 0, pulled: 0, profileRestored: false,
+      code: 'DELETION_PENDING', error: 'Sync paused for account deletion.' };
+  }
   const activeAccountSync = activeAccountSyncs.get(db);
   if (activeAccountSync) return activeAccountSync;
   const nextAccountSync = (async () => {

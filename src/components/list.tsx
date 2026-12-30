@@ -169,17 +169,19 @@ export function Sheet({
   title,
   onClose,
   closeLabel = 'Close',
+  dismissible = true,
   children,
-}: PropsWithChildren<{ visible: boolean; title: string; onClose: () => void; closeLabel?: string }>) {
+}: PropsWithChildren<{ visible: boolean; title: string; onClose: () => void; closeLabel?: string; dismissible?: boolean }>) {
   const { colors } = useJienTheme();
   return (
-    <Modal visible={visible} transparent animationType={Platform.OS === 'web' ? 'none' : 'slide'} onRequestClose={onClose}>
+    <Modal visible={visible} transparent animationType={Platform.OS === 'web' ? 'none' : 'slide'} onRequestClose={dismissible ? onClose : undefined}>
       <View style={styles.sheetOverlay}>
         <Pressable
           accessible={false}
           importantForAccessibility="no"
           focusable={false}
           tabIndex={-1}
+          disabled={!dismissible}
           onPress={onClose}
           style={[StyleSheet.absoluteFill, { backgroundColor: colors.overlay }]}
         />
@@ -192,7 +194,7 @@ export function Sheet({
         >
           <View style={styles.sheetHeader}>
             <AppText role="heading" aria-level={2} style={styles.sheetTitle}>{title}</AppText>
-            <Button label={closeLabel} onPress={onClose} variant="quiet" />
+            {dismissible ? <Button label={closeLabel} onPress={onClose} variant="quiet" /> : null}
           </View>
           <ScrollView style={styles.sheetScroll} contentContainerStyle={styles.sheetContent} keyboardShouldPersistTaps="handled">
             {children}

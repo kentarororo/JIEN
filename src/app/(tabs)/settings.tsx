@@ -1,19 +1,24 @@
 import { ScreenSkeleton } from '@/components/motion';
+import { getNetworkStateAsync, useNetworkState } from 'expo-network';
 import { useRouter } from 'expo-router';
 import { useSQLiteContext } from '@/lib/db/database-context';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Linking, Platform, StyleSheet, Switch, View } from 'react-native';
 
 import { ListGroup, ListRow, Sheet } from '@/components/list';
 import { AppText, Button, Field, Pill, Screen, ScreenHeading, StatePanel } from '@/components/ui';
 import { useScreenData } from '@/hooks/use-screen-data';
 import { getAccountState, signOut } from '@/lib/auth';
-import { AccountDeletionDeviceError, finishAccountDeletionOnDevice } from '@/lib/account-deletion';
+import { CONNECTION_REQUIRED, deletionAction, deletionFailure } from '@/lib/account-deletion-state';
+import { resumeAfterDeletion } from '@/lib/db/account-deletion-guard';
+import { pauseAccountSyncForDeletion } from '@/lib/db/cloud-sync';
+import { EdgeFunctionError } from '@/lib/db/supabase';
+import { finishAccountDeletionOnDevice } from '@/lib/account-deletion';
 import { exportAllJson, exportNutritionCsv, exportToGoogleSheets, exportWorkoutsCsv, GoogleSheetsExportError } from '@/lib/export';
 import { clearRuntimeDiagnostics, deleteCloudAccount, getAccountSyncHealth, getRuntimeDiagnostics, getSyncStatus, getUserProfile, listNotificationPreferences, saveNotificationPreference, subscribeToAccountSyncHealth, syncAccountData } from '@/lib/db';
 import { reconcileMealGapNotification, reconcileSyncAttentionNotification, reconcileWorkoutPlanNotification } from '@/lib/notifications';
 import { APPEARANCE_OPTIONS, appearanceLabel } from '@/lib/ui/list-model';
-import { radii, spacing, typography, useJienTheme } from '@/theme';
+import { radii, spacing, useJienTheme } from '@/theme';
 
 async function loadSettings(db: ReturnType<typeof useSQLiteContext>) {
   const [sync, syncHealth, diagnostics, notifications, account, profile] = await Promise.all([getSyncStatus(db), getAccountSyncHealth(db), getRuntimeDiagnostics(db), listNotificationPreferences(db), getAccountState(), getUserProfile(db)]);
@@ -39,7 +44,11 @@ export default function SettingsScreen() {
   const [busy, setBusy] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [messageTone, setMessageTone] = useState<'success' | 'warning'>('success');
-  const [showDeleteAccount, setShowDeleteAccount] = useState(false);
+  const network = useNetworkState();
+  const offline = network.isConnected === false || network.isInternetReachable === false;
+  const deleting = useRef(false);
+  const [deletionOwner, setDeletionOwner] = useState<string | null>(null);
+  const [deletionError, setDeletionError] = useState<string | null>(null);
   const [appearanceOpen, setAppearanceOpen] = useState(false);
   const [deleteConfirmation, setDeleteConfirmation] = useState('');
   const [cloudDeletedForUserId, setCloudDeletedForUserId] = useState<string | null>(null);
@@ -191,42 +200,46 @@ export default function SettingsScreen() {
     );
   };
 
-  const performAccountDeletion = async () => {
-    const userId = cloudDeletedForUserId ?? data?.account.user?.id;
-    if (!userId) {
-      Alert.alert('Account not deleted', 'Sign in before deleting this account.');
-      return;
-    }
+  const action = deletionAction(deleteConfirmation, offline, !!deletionError, !!cloudDeletedForUserId);
+  const closeDeletion = () => {
+    if (deleting.current || cloudDeletedForUserId) return;
+    setDeletionOwner(null);
+    setDeleteConfirmation('');
+    setDeletionError(null);
+  };
 
+  const performAccountDeletion = async () => {
+    const userId = cloudDeletedForUserId ?? deletionOwner;
+    if (!userId || deleting.current || action.disabled) return;
+    deleting.current = true;
     setBusy('delete-account');
-    setMessage(null);
+    setDeletionError(null);
+    let cleanupPending = !!cloudDeletedForUserId;
     try {
-      if (!cloudDeletedForUserId) {
-        if (deleteConfirmation.trim() !== 'DELETE') return;
-        await deleteCloudAccount();
+      if (!cleanupPending) {
+        await pauseAccountSyncForDeletion(db, userId);
+        const connection = await getNetworkStateAsync();
+        if (connection.isConnected === false || connection.isInternetReachable === false) {
+          setDeletionError(CONNECTION_REQUIRED);
+          return;
+        }
+        await deleteCloudAccount(userId);
+        cleanupPending = true;
         setCloudDeletedForUserId(userId);
       }
-
-      try {
-        await finishAccountDeletionOnDevice(db, userId);
-      } catch (cause) {
-        const cleanupCode = cause instanceof AccountDeletionDeviceError
-          ? ` Cleanup code: ${cause.code}.`
-          : '';
-        showMessage(
-          `Your account and cloud records were deleted, but this device still needs to finish clearing its local copy.${cleanupCode} Keep JIEN open and tap “Finish clearing this device”.`,
-          'warning',
-        );
-        return;
-      }
-
+      await finishAccountDeletionOnDevice(db, userId);
+      cleanupPending = false;
+      setDeletionOwner(null);
+      setDeleteConfirmation('');
+      setCloudDeletedForUserId(null);
       if (Platform.OS !== 'web') router.replace('/onboarding');
     } catch (cause) {
-      Alert.alert(
-        'Account not deleted',
-        cause instanceof Error ? cause.message : 'The account service did not confirm deletion. Please try again.',
-      );
+      setDeletionError(cleanupPending
+        ? 'Your account was deleted. Keep this screen open and retry clearing this device.'
+        : deletionFailure(cause instanceof EdgeFunctionError ? cause.code : undefined));
     } finally {
+      if (!cleanupPending) resumeAfterDeletion(db);
+      deleting.current = false;
       setBusy(null);
     }
   };
@@ -374,53 +387,53 @@ export default function SettingsScreen() {
           <ListRow title="Import workout history" subtitle="Preview a Hevy or Strong CSV and resolve exercise names before saving. Re-importing the same file will not duplicate sessions." chevron onPress={() => router.push('/settings/import-workouts' as never)} />
         </ListGroup>
 
-        {data?.account.user || cloudDeletedForUserId ? (
-          <ListGroup footer={!showDeleteAccount && !cloudDeletedForUserId ? 'Deletes your account and cloud records, then clears JIEN records from this device. This cannot be undone.' : undefined}>
-            {!showDeleteAccount && !cloudDeletedForUserId ? (
-              <ListRow title="Delete account" tone="danger" onPress={() => setShowDeleteAccount(true)} />
-            ) : (
-              <View style={styles.deleteConfirmation}>
-                <AppText role="heading" aria-level={2} style={[styles.deleteTitle, { color: theme.colors.danger }]}>Delete this JIEN account</AppText>
-                {cloudDeletedForUserId ? (
-                  <AppText style={{ color: theme.colors.danger }}>
-                    Cloud deletion is complete. Finish clearing this device to remove its remaining local copy.
-                  </AppText>
-                ) : <>
-                  <AppText style={{ color: theme.colors.textMuted }}>
-                    Deletes your account and cloud records, then clears JIEN records from this device. This cannot be undone. Download your full data JSON first if you want a copy.
-                  </AppText>
-                  <Field
-                    label="Type DELETE to continue"
-                    value={deleteConfirmation}
-                    onChangeText={setDeleteConfirmation}
-                    autoCapitalize="characters"
-                    autoCorrect={false}
-                  />
-                </>}
-                <View style={styles.dataActions}>
-                  <Button
-                    label={cloudDeletedForUserId ? 'Finish clearing this device' : 'Permanently delete account'}
-                    onPress={() => void performAccountDeletion()}
-                    disabled={!cloudDeletedForUserId && deleteConfirmation.trim() !== 'DELETE'}
-                    busy={busy === 'delete-account'}
-                    variant="danger"
-                  />
-                  {!cloudDeletedForUserId ? (
-                    <Button
-                      label="Cancel"
-                      onPress={() => {
-                        setShowDeleteAccount(false);
-                        setDeleteConfirmation('');
-                      }}
-                      disabled={busy === 'delete-account'}
-                      variant="quiet"
-                    />
-                  ) : null}
-                </View>
-              </View>
-            )}
-          </ListGroup>
-        ) : null}
+        <ListGroup header="Your data" footer={offline && data?.account.user ? CONNECTION_REQUIRED : undefined}>
+          <ListRow
+            title="Delete account"
+            subtitle={data?.account.user ? undefined : 'Sign in to delete your account.'}
+            tone="danger"
+            disabled={!data?.account.user || offline || !!busy || sheetExport.state === 'exporting'}
+            onPress={() => setDeletionOwner(data?.account.user?.id ?? null)}
+          />
+        </ListGroup>
+        <Sheet
+          visible={!!deletionOwner}
+          title={cloudDeletedForUserId ? 'Clear this device' : 'Delete account?'}
+          closeLabel="Cancel"
+          dismissible={!cloudDeletedForUserId && busy !== 'delete-account'}
+          onClose={closeDeletion}
+        >
+          {!cloudDeletedForUserId ? <>
+            <AppText>
+              This permanently deletes your JIEN account, synced records and saved AI key. It also clears records on this device, including unsynced changes.
+            </AppText>
+            <AppText style={{ color: theme.colors.danger }}>This cannot be undone.</AppText>
+            <Field
+              label="Type DELETE to continue"
+              value={deleteConfirmation}
+              editable={!busy}
+              onChangeText={setDeleteConfirmation}
+              autoCapitalize="characters"
+              autoCorrect={false}
+            />
+          </> : null}
+          <View accessibilityLiveRegion="polite">
+            {busy === 'delete-account' ? (
+              <AppText>{cloudDeletedForUserId ? 'Clearing this device…' : 'Deleting account…'}</AppText>
+            ) : offline && !cloudDeletedForUserId ? (
+              <AppText style={{ color: theme.colors.danger }}>{CONNECTION_REQUIRED}</AppText>
+            ) : deletionError ? (
+              <AppText role="alert" style={{ color: theme.colors.danger }}>{deletionError}</AppText>
+            ) : null}
+          </View>
+          <Button
+            label={cloudDeletedForUserId ? 'Finish clearing this device' : action.retry ? 'Retry' : 'Permanently delete account'}
+            onPress={() => void performAccountDeletion()}
+            disabled={action.disabled}
+            busy={busy === 'delete-account'}
+            variant="danger"
+          />
+        </Sheet>
       </> : null}
     </Screen>
   );
@@ -430,8 +443,6 @@ const styles = StyleSheet.create({
   viewSwitcher: { alignSelf: 'stretch', flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', borderRadius: radii.pill, padding: spacing.xxs, gap: spacing.xxs },
   message: { padding: spacing.md, borderRadius: radii.card },
   dataActions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
-  deleteConfirmation: { padding: spacing.md, gap: spacing.md },
-  deleteTitle: { ...typography.bodyLarge, fontWeight: '700' },
 });
 
 function syncHealthLabel(data: Awaited<ReturnType<typeof loadSettings>> | null): string {

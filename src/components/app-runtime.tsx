@@ -12,6 +12,7 @@ import {
   processPendingMealPhotoJobs,
   syncAccountData,
 } from '@/lib/db';
+import { runBackgroundReconciliation } from '@/lib/db/account-deletion-guard';
 import { subscribeToQueuedLocalWrites } from '@/lib/db/write-sync-signal';
 import {
   getDeliveredNotificationType,
@@ -34,15 +35,17 @@ export function AppRuntime() {
     }
     syncing.current = true;
     try {
-      do {
-        rerunRequested.current = false;
-        await externalizeLegacyMealPhotoPayloads(db).catch(() => undefined);
-        await syncAccountData(db, { trigger }).catch(() => undefined);
-        await Promise.allSettled([
-          processPendingMealPhotoJobs(db),
-          reconcileContextualNotifications(db),
-        ]);
-      } while (rerunRequested.current);
+      await runBackgroundReconciliation(db, async () => {
+        do {
+          rerunRequested.current = false;
+          await externalizeLegacyMealPhotoPayloads(db).catch(() => undefined);
+          await syncAccountData(db, { trigger }).catch(() => undefined);
+          await Promise.allSettled([
+            processPendingMealPhotoJobs(db),
+            reconcileContextualNotifications(db),
+          ]);
+        } while (rerunRequested.current);
+      });
     } finally {
       syncing.current = false;
     }
