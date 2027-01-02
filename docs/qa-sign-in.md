@@ -9,18 +9,29 @@ email and password instead:
 Normal visitors never see this form. `/` still shows Google sign-in only.
 
 ## Who can sign in
-Supabase decides, not the repo. With email sign-ups switched off, only accounts Ken
-creates by hand can sign in. Nothing in this repo holds an email, password or list.
+Use an existing, confirmed QA account with email and password sign-in enabled.
+This repo cannot check the live Supabase dashboard settings.
 
 A QA account is an ordinary JIEN account: same local database, sync, AI, export and
 deletion paths. That's what makes the testing real.
 
+## What each proof covers
+- **Existing QA account.** Sign in at `/qa-sign-in` with email and password on one
+  device. Sync a test entry, then sign in with the same account on a second device
+  and check that the entry is restored. This does not prove first-time Google sign-in.
+- **First-time Google sign-in.** With Ken's go-ahead, use an authorised disposable
+  Google account that has never used JIEN. Choose "Continue with Google" on `/`
+  and check that Google OAuth creates a new JIEN account and signs it in.
+
 ## Ken's one-time setup (about 5 minutes)
-1. **Supabase → Authentication → Sign In / Providers → Email**: turn the Email provider
-   **on**, and turn **"Allow new users to sign up" off**. (Google sign-in is unaffected.)
-2. **Authentication → Users → Add user → Create new user**: enter the tester email
-   (a plus-address works, e.g. `you+jien-qa1@gmail.com`), set a password, tick
-   **Auto Confirm User**.
+1. Leave the project-wide **Allow new users to sign up** setting as Ken has it for
+   public sign-in. Only Ken decides whether to change auth settings.
+   [Supabase documents](https://supabase.com/docs/guides/auth/general-configuration)
+   that disabling this setting limits sign-in to existing users, which can block
+   a new Google user from registering.
+2. Ken can create a tester by hand under **Authentication → Users → Add user → Create new user**.
+   Enter the tester email, set a password and select **Auto Confirm User**.
+   This requires no change to the sign-up setting.
 3. **SQL editor**, to flag it as a QA account so it can be excluded from analytics and
    wiped later:
    ```sql
